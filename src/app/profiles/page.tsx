@@ -1,0 +1,137 @@
+import { Suspense } from "react";
+import { listDeletedProfiles, listProfiles, PROFILE_COLORS } from "@/profiles";
+import { getActiveProfile } from "@/server/profile-context";
+import {
+  createProfileAction,
+  deleteProfileAction,
+  duplicateProfileAction,
+  purgeProfileAction,
+  restoreProfileAction,
+  switchProfileAction,
+  updateProfileAction,
+} from "@/app/actions/profiles";
+import { ActionForm } from "@/components/action-form";
+import { Button, Card, Dot, Empty, Input, PageHeader, Select } from "@/components/ui";
+
+export default function ProfilesPage({ searchParams }: PageProps<"/profiles">) {
+  return (
+    <>
+      <PageHeader
+        title="Profiles"
+        subtitle="Each profile is a separate person with its own data file. Profiles never see each other's data."
+      />
+      <Suspense fallback={<p className="text-sm text-slate-500">Loading…</p>}>
+        <ProfilesContent searchParams={searchParams} />
+      </Suspense>
+    </>
+  );
+}
+
+function ColorSelect({ defaultValue }: { defaultValue?: string }) {
+  return (
+    <Select name="color" defaultValue={defaultValue} aria-label="Color">
+      {PROFILE_COLORS.map((c) => (
+        <option key={c} value={c}>
+          {c}
+        </option>
+      ))}
+    </Select>
+  );
+}
+
+async function ProfilesContent({ searchParams }: { searchParams: PageProps<"/profiles">["searchParams"] }) {
+  const welcome = (await searchParams).welcome === "1";
+  const profiles = listProfiles();
+  const deleted = listDeletedProfiles();
+  const active = await getActiveProfile();
+
+  return (
+    <div className="grid gap-6">
+      <Card title={welcome && profiles.length === 0 ? "Welcome — create your first profile" : "New profile"}>
+        <ActionForm action={createProfileAction} className="flex flex-wrap items-center gap-2" resetOnSuccess>
+          <Input name="name" placeholder="Name, e.g. Alex" required maxLength={60} />
+          <ColorSelect />
+          <Button type="submit">Create</Button>
+        </ActionForm>
+      </Card>
+
+      <Card title="Your profiles">
+        {profiles.length === 0 ? (
+          <Empty>No profiles yet.</Empty>
+        ) : (
+          <ul className="divide-y divide-slate-200 dark:divide-slate-800">
+            {profiles.map((p) => (
+              <li key={p.id} className="grid gap-3 py-4">
+                <div className="flex items-center gap-2">
+                  <Dot color={p.color} />
+                  <span className="font-medium">{p.name}</span>
+                  {active?.id === p.id ? (
+                    <span className="rounded bg-slate-100 px-1.5 text-xs text-slate-600 dark:bg-slate-800 dark:text-slate-300">active</span>
+                  ) : (
+                    <form action={switchProfileAction}>
+                      <input type="hidden" name="id" value={p.id} />
+                      <Button variant="ghost" className="text-xs">
+                        Switch to
+                      </Button>
+                    </form>
+                  )}
+                  <span className="ml-auto text-xs text-slate-400">created {p.createdAt.slice(0, 10)}</span>
+                </div>
+                <details>
+                  <summary className="cursor-pointer text-sm text-slate-500">Edit, duplicate or delete</summary>
+                  <div className="mt-3 grid gap-4 pl-4">
+                    <ActionForm action={updateProfileAction} className="flex flex-wrap items-center gap-2">
+                      <input type="hidden" name="id" value={p.id} />
+                      <Input name="name" defaultValue={p.name} required maxLength={60} aria-label="Name" />
+                      <ColorSelect defaultValue={p.color} />
+                      <Button variant="secondary">Save</Button>
+                    </ActionForm>
+                    <ActionForm action={duplicateProfileAction} className="flex flex-wrap items-center gap-2">
+                      <input type="hidden" name="id" value={p.id} />
+                      <Input name="name" placeholder={`${p.name} – what if`} required maxLength={60} aria-label="Copy name" />
+                      <Button variant="secondary">Duplicate</Button>
+                      <span className="text-xs text-slate-500">Copies all data — useful for what-if scenarios.</span>
+                    </ActionForm>
+                    <ActionForm action={deleteProfileAction} className="flex flex-wrap items-center gap-2">
+                      <input type="hidden" name="id" value={p.id} />
+                      <input type="hidden" name="name" value={p.name} />
+                      <Input name="confirm" placeholder={`Type "${p.name}" to confirm`} aria-label="Confirm name" />
+                      <Button variant="danger">Delete</Button>
+                      <span className="text-xs text-slate-500">Moves to trash; restorable until purged.</span>
+                    </ActionForm>
+                  </div>
+                </details>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
+
+      {deleted.length > 0 && (
+        <Card title="Trash">
+          <ul className="divide-y divide-slate-200 dark:divide-slate-800">
+            {deleted.map((d) => (
+              <li key={d.trashId} className="flex flex-wrap items-center gap-2 py-3">
+                <Dot color={d.profile.color} />
+                <span>{d.profile.name}</span>
+                <span className="text-xs text-slate-400">deleted {new Date(d.deletedAt).toLocaleString()}</span>
+                <div className="ml-auto flex gap-2">
+                  <form action={restoreProfileAction}>
+                    <input type="hidden" name="trashId" value={d.trashId} />
+                    <Button variant="secondary">Restore</Button>
+                  </form>
+                  <form action={purgeProfileAction}>
+                    <input type="hidden" name="trashId" value={d.trashId} />
+                    <Button variant="danger" title="Permanently delete — cannot be undone">
+                      Delete forever
+                    </Button>
+                  </form>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+    </div>
+  );
+}
