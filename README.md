@@ -13,7 +13,7 @@ A local-first personal finance app that answers the questions a spreadsheet make
 | ![CSV import](docs/screenshots/import.png) **CSV import**: bank presets, manual mapping, dedupe | |
 
 ## Features
-- **Cards & rewards.** Best card for each spending category today, using a bundled catalog of card reward structures. Handles fixed categories, quarterly rotating categories (enter the quarter, activate it), Citi-Custom-Cash-style "top category" rules, spend caps and shared caps.
+- **Cards & rewards.** Best card for each spending category today, using a bundled catalog of card reward structures. Handles fixed categories, quarterly rotating categories (a Q1–Q4 grid filled from a bundled calendar, with optional AI lookup of newly announced quarters that you approve; activation deadlines, and Discover-style non-retroactive activation), Citi-Custom-Cash-style "top category" rules, spend caps and shared caps.
 - **Promotions.** Tracks 0% intro APRs, balance transfers and sign-up bonus progress, with dashboard alerts as they approach their end.
 - **Debt payoff.** Credit cards and loans together; avalanche vs snowball with an adjustable monthly budget and freed-up minimums rolling over.
 - **Retirement.** 401(k) employer-match gap, yearly IRS limits (stored as data), Roth IRA goal check and a compounding projection chart.

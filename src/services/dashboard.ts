@@ -1,4 +1,5 @@
 /** Dashboard read model: load the profile's data, run it through the engine. */
+import { categoryLabel } from "@/core/categories";
 import type { DB } from "@/db/client";
 import {
   accounts,
@@ -38,6 +39,7 @@ export async function loadDashboard(db: DB, today = todayFn()) {
     .filter((c) => acctById.has(c.accountId))
     .map((c) => ({
       id: c.id,
+      productId: c.cardProductId,
       name: `${productById.get(c.cardProductId ?? -1)?.name ?? acctById.get(c.accountId)!.name} ••${c.last4}`,
       balanceCents: bal(c.accountId),
       creditLimitCents: c.creditLimitCents,
@@ -65,16 +67,7 @@ export async function loadDashboard(db: DB, today = todayFn()) {
   const alerts = buildAlerts({
     today,
     cards: cardViews,
-    activations: promos
-      .filter((p) => p.kind === "activation" && p.startsOn && p.endsOn && cardById.has(p.creditCardId))
-      .map((p) => ({
-        ruleId: p.rewardRuleId ?? p.id,
-        cardName: cardById.get(p.creditCardId)!.name,
-        category: rules.find((r) => r.id === p.rewardRuleId)?.category ?? "bonus",
-        startsOn: p.startsOn!,
-        endsOn: p.endsOn!,
-        activated: !!p.activated,
-      })),
+    activations: activationGroups(promos, rules, cardById),
     promotions: promos.filter((p) => p.kind !== "activation").map((p) => ({
       id: p.id,
       cardName: cardById.get(p.creditCardId)?.name ?? "Card",
@@ -88,7 +81,9 @@ export async function loadDashboard(db: DB, today = todayFn()) {
     recurring: recurring.filter((r) => r.active).map((r) => ({ id: r.id, name: r.name, amountCents: r.amountCents, nextChargeOn: r.nextChargeOn })),
   });
 
+  const thisQuarter = rotatingThisQuarter(rules, promos, cardViews, today);
   return {
+    thisQuarter,
     isEmpty: live.length === 0 && income.length === 0 && recurring.length === 0,
     netWorth: nw,
     netWorthSeries: monthlyNetWorth(live, snaps, today),
@@ -98,4 +93,50 @@ export async function loadDashboard(db: DB, today = todayFn()) {
     cashFlow,
     alerts,
   };
+}
+
+type PromoRow = typeof cardPromotions.$inferSelect;
+type RuleRow = typeof rewardRules.$inferSelect;
+const catLabel = categoryLabel;
+
+/** One activation reminder per card per quarter (a quarter has several category rules). */
+function activationGroups(promos: PromoRow[], rules: RuleRow[], cardById: Map<number, { name: string }>) {
+  const groups = new Map<string, { ruleId: number; cardName: string; categories: string[]; startsOn: string; endsOn: string; activated: boolean; activateBy: string | null; activationOpensOn: string | null; retroactive: boolean }>();
+  for (const p of promos) {
+    if (p.kind !== "activation" || !p.startsOn || !p.endsOn || !cardById.has(p.creditCardId)) continue;
+    const rule = rules.find((r) => r.id === p.rewardRuleId);
+    const key = `${p.creditCardId}|${p.startsOn}`;
+    const g = groups.get(key) ?? {
+      ruleId: p.rewardRuleId ?? p.id,
+      cardName: cardById.get(p.creditCardId)!.name,
+      categories: [],
+      startsOn: p.startsOn,
+      endsOn: p.endsOn,
+      activated: true,
+      activateBy: rule?.activateBy ?? null,
+      activationOpensOn: rule?.activationOpensOn ?? null,
+      retroactive: rule?.activationRetroactive ?? true,
+    };
+    g.categories.push(catLabel(rule?.category ?? "bonus"));
+    g.activated &&= !!p.activated;
+    groups.set(key, g);
+  }
+  return [...groups.values()].map((g) => ({ ...g, category: g.categories.join(", ") }));
+}
+
+/** Current quarter's rotating categories for each rotating card held, for a one-line summary. */
+function rotatingThisQuarter(rules: RuleRow[], promos: PromoRow[], cards: { id: number; name: string; productId: number | null }[], today: string) {
+  const out: { cardName: string; categories: string[]; activated: boolean; activateBy: string | null }[] = [];
+  for (const c of cards) {
+    const current = rules.filter((r) => r.kind === "rotating" && r.cardProductId === c.productId && r.startsOn! <= today && today <= r.endsOn!);
+    if (!current.length) continue;
+    const acts = promos.filter((p) => p.kind === "activation" && p.creditCardId === c.id && current.some((r) => r.id === p.rewardRuleId));
+    out.push({
+      cardName: c.name,
+      categories: current.map((r) => catLabel(r.category)),
+      activated: !current[0].requiresActivation || (acts.length > 0 && acts.every((p) => p.activated)),
+      activateBy: current[0].activateBy,
+    });
+  }
+  return out;
 }

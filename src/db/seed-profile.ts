@@ -2,10 +2,11 @@
 import type { DB } from "./client";
 import { yearlyLimits } from "./schema";
 import { syncCatalog } from "@/catalog/sync";
+import { syncRotatingCalendar } from "@/catalog/rotating";
 
 /**
  * IRS limits (dollars). Update yearly; values for a year are only added if missing,
- * so user edits are never overwritten. 2027 limits: add when the IRS publishes them.
+ * so user edits are never overwritten.
  */
 export const IRS_LIMITS: { year: number; kind: (typeof yearlyLimits.$inferInsert)["kind"]; dollars: number }[] = [
   { year: 2026, kind: "401k_employee", dollars: 24_500 },
@@ -29,4 +30,5 @@ export async function seedProfile(db: DB) {
     .values(IRS_LIMITS.map((l) => ({ year: l.year, kind: l.kind, amountCents: l.dollars * 100 })))
     .onConflictDoNothing();
   await syncCatalog(db);
+  await syncRotatingCalendar(db);
 }

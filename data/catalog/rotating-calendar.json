@@ -1,0 +1,48 @@
+{
+  "version": 1,
+  "quarters": [
+    {
+      "product": "chase-freedom-flex",
+      "year": 2026,
+      "quarter": 4,
+      "categories": ["groceries", "dining", "merchant:american_red_cross"],
+      "activateBy": "2026-12-14",
+      "activationRetroactive": true,
+      "confidence": "likely",
+      "sourceUrl": "https://creditcards.chase.com/cash-back-credit-cards/freedom/flex",
+      "notes": "Grocery stores, restaurants, American Red Cross donations. $1,500 combined cap."
+    },
+    {
+      "product": "chase-freedom-flex",
+      "year": 2027,
+      "quarter": 1,
+      "categories": ["groceries", "streaming"],
+      "activationOpensOn": "2026-12-15",
+      "activateBy": "2027-03-14",
+      "activationRetroactive": true,
+      "confidence": "likely",
+      "sourceUrl": "https://awardwallet.com/credit-cards/chase-ultimate-rewards/chase-freedom-categories/",
+      "notes": "Revealed in Chase activation emails; not yet on Chase's categories page."
+    },
+    {
+      "product": "discover-it-cash-back",
+      "year": 2026,
+      "quarter": 4,
+      "categories": ["dining", "entertainment", "utilities"],
+      "activationRetroactive": false,
+      "confidence": "likely",
+      "sourceUrl": "https://awardwallet.com/news/cash-back/discover-cashback-calendar/",
+      "notes": "Restaurants, entertainment, utilities (not via third parties such as a landlord/HOA). Discover's calendar page didn't load; deadline not published there."
+    },
+    {
+      "product": "discover-it-cash-back",
+      "year": 2027,
+      "quarter": 1,
+      "categories": ["groceries", "home_improvement", "merchant:department_stores"],
+      "activationRetroactive": false,
+      "confidence": "likely",
+      "sourceUrl": "https://awardwallet.com/news/cash-back/discover-cashback-calendar/",
+      "notes": "Grocery, home improvement, department stores. Activate before spending: Discover's bonus is not retroactive."
+    }
+  ]
+}

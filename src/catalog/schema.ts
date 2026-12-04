@@ -41,6 +41,8 @@ const rotating = z
     capCents: z.number().int().positive().optional(),
     capPeriod: capPeriod.optional(),
     requiresActivation: z.boolean(),
+    /** false: bonus applies only from the activation date (Discover). Default true. */
+    activationRetroactive: z.boolean().optional(),
     capGroup: z.string().min(1).optional(),
     notes: z.string().optional(),
   })
@@ -89,4 +91,25 @@ export type CatalogIntroOffer = z.infer<typeof introOffer>;
 /** Validate untrusted JSON into a typed catalog; throws ZodError on any violation. */
 export function loadCatalog(json: unknown): Catalog {
   return catalogSchema.parse(json);
+}
+
+// ---------------------------------------------------------------- rotating-category calendar
+
+const calendarQuarter = z.object({
+  product: z.string().min(1),
+  year: z.number().int().min(2000).max(2100),
+  quarter: z.number().int().min(1).max(4),
+  categories: z.array(category).min(1).max(8),
+  activationOpensOn: isoDate.optional(),
+  activateBy: isoDate.optional(),
+  activationRetroactive: z.boolean().default(true),
+  confidence: z.enum(["verified", "likely", "uncertain"]),
+  sourceUrl: z.string().url(),
+  notes: z.string().optional(),
+});
+export const rotatingCalendarSchema = z.object({ version: z.literal(1), quarters: z.array(calendarQuarter) });
+export type CalendarQuarter = z.infer<typeof calendarQuarter>;
+
+export function loadRotatingCalendar(json: unknown) {
+  return rotatingCalendarSchema.parse(json);
 }

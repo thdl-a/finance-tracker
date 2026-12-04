@@ -342,3 +342,22 @@ describe("IRA tax-year window", () => {
     expect(openIraTaxYears("2027-04-16")).toEqual([{ taxYear: 2027, deadline: "2028-04-15" }]);
   });
 });
+
+describe("non-retroactive activation", () => {
+  it("earns the bonus only from the activation date", async () => {
+    const { rewardState } = await import("./rewards");
+    const rule = { id: 7, kind: "rotating" as const, category: "dining", rate: 0.05, capCents: 150_000, capPeriod: "quarter" as const, startsOn: "2027-01-01", endsOn: "2027-03-31", requiresActivation: true };
+    const card = (retro: boolean) => ({
+      id: 1, name: "D", baseRate: 0.01, centsPerPoint: 1,
+      rules: [{ ...rule, activationRetroactive: retro }],
+      activatedRuleIds: new Set([7]),
+      activatedOn: new Map([[7, "2027-02-01"]]),
+    });
+    const txns = [
+      { date: "2027-01-15", amountUsdCents: 10_000, category: "dining", cardId: 1 },
+      { date: "2027-02-15", amountUsdCents: 10_000, category: "dining", cardId: 1 },
+    ];
+    expect(rewardState([card(true)], txns).earned.get(1)).toBe(1_000);
+    expect(rewardState([card(false)], txns).earned.get(1)).toBe(600);
+  });
+});

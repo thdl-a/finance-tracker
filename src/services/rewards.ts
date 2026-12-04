@@ -8,8 +8,12 @@ import type { DB } from "@/db/client";
 import { recordChanges } from "@/db/history";
 import { accounts, balanceSnapshots, cardProducts, cardPromotions, creditCards, rewardRules, transactions } from "@/db/schema";
 import { latestBalances } from "@/core/networth";
-import { quarterOf, type ISODate } from "@/core/dates";
-import { CATEGORY_KEYS, type CategoryKey } from "@/core/categories";
+import { today, type ISODate } from "@/core/dates";
+import { isKnownCategory } from "@/catalog/schema";
+import { activationReminder, quarterBounds, quarterRuleValues } from "@/catalog/rotating";
+
+const isoDateOpt = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional();
+import { CATEGORY_KEYS } from "@/core/categories";
 import { bestCardsFor, quoteContext, rewardState, type CardForRewards, type RewardRule } from "@/core/rewards";
 
 type ProductRow = typeof cardProducts.$inferSelect;
@@ -28,6 +32,7 @@ function toRule(r: RuleRow): RewardRule {
     startsOn: r.startsOn,
     endsOn: r.endsOn,
     requiresActivation: r.requiresActivation,
+    activationRetroactive: r.activationRetroactive,
   };
 }
 
@@ -63,7 +68,9 @@ export async function loadRewards(db: DB, today: ISODate) {
     const product = c.cardProductId ? productById.get(c.cardProductId) : undefined;
     const productRules = product ? rules.filter((r) => r.cardProductId === product.id) : [];
     const cardPromos = promos.filter((p) => p.creditCardId === c.id);
-    const activated = new Set(cardPromos.filter((p) => p.kind === "activation" && p.activated && p.rewardRuleId).map((p) => p.rewardRuleId!));
+    const activations = cardPromos.filter((p) => p.kind === "activation" && p.activated && p.rewardRuleId);
+    const activated = new Set(activations.map((p) => p.rewardRuleId!));
+    const activatedOn = new Map(activations.filter((p) => p.activatedOn).map((p) => [p.rewardRuleId!, p.activatedOn!]));
     const engine: CardForRewards = {
       id: c.id,
       name: `${product?.name ?? acctById.get(c.accountId)!.name} ••${c.last4}`,
@@ -72,6 +79,7 @@ export async function loadRewards(db: DB, today: ISODate) {
       statementDay: c.statementDay,
       rules: productRules.map(toRule),
       activatedRuleIds: activated,
+      activatedOn,
     };
     return {
       card: c,
@@ -117,67 +125,54 @@ export const QuarterInput = z.object({
   cardProductId: z.number().int(),
   year: z.number().int().min(2000).max(2100),
   quarter: z.number().int().min(1).max(4),
-  categories: z.array(z.enum(CATEGORY_KEYS as [CategoryKey, ...CategoryKey[]])).min(1).max(6),
+  categories: z.array(z.string().refine(isKnownCategory, "unknown category")).min(1).max(8),
+  activationOpensOn: isoDateOpt,
+  activateBy: isoDateOpt,
+  activationRetroactive: z.boolean().optional(),
+  notes: z.string().max(500).optional(),
+  source: z.enum(["manual", "ai"]).default("manual"),
 });
 
 /**
- * Add a rotating quarter's categories for a product (from the issuer's announcement), using the
- * product's rotating template for rate/cap. Creates an un-activated activation reminder on each of
- * the user's cards of that product.
+ * Add a rotating quarter's categories for a product (typed in, or an approved AI draft), using the
+ * product's rotating template for rate/cap. Activation reminders are created for each card held.
  */
 export async function addRotatingQuarter(db: DB, input: z.input<typeof QuarterInput>) {
   const v = QuarterInput.parse(input);
   const [product] = await db.select().from(cardProducts).where(eq(cardProducts.id, v.cardProductId));
   if (!product?.rotating) throw new Error("This card has no rotating-category program.");
-  const q = quarterOf(`${v.year}-${String((v.quarter - 1) * 3 + 1).padStart(2, "0")}-01`);
-  const t = product.rotating;
+  const q = quarterBounds(v.year, v.quarter);
   const holders = await db.select().from(creditCards).where(eq(creditCards.cardProductId, product.id));
   const existing = await db
     .select()
     .from(rewardRules)
     .where(and(eq(rewardRules.cardProductId, product.id), eq(rewardRules.kind, "rotating"), eq(rewardRules.startsOn, q.start)));
   const already = new Set(existing.map((r) => r.category));
+  const meta = {
+    activationOpensOn: v.activationOpensOn,
+    activateBy: v.activateBy,
+    activationRetroactive: v.activationRetroactive ?? existing[0]?.activationRetroactive ?? product.rotating.activationRetroactive ?? true,
+    notes: v.notes,
+  };
 
   return recordChanges(db, `Added Q${v.quarter} ${v.year} categories: ${product.name}`, async (rec) => {
     for (const category of v.categories) {
       if (already.has(category)) continue;
-      const rule = await rec.insert(rewardRules, {
-        cardProductId: product.id,
-        kind: "rotating",
-        category,
-        rate: t.rate,
-        // A quarter's categories share one cap unless the program defines its own group (e.g. yearly).
-        capCents: t.capCents ?? null,
-        capPeriod: t.capPeriod ?? null,
-        capGroup: t.capGroup ?? `${product.slug ?? product.id}-${v.year}q${v.quarter}`,
-        startsOn: q.start,
-        endsOn: q.end,
-        requiresActivation: t.requiresActivation,
-        source: "manual",
-      });
-      for (const c of holders) {
-        await rec.insert(cardPromotions, {
-          creditCardId: c.id,
-          kind: "activation",
-          rewardRuleId: rule.id,
-          activated: false,
-          startsOn: q.start,
-          endsOn: q.end,
-          description: `Activate Q${v.quarter} ${v.year}: ${category}`,
-        });
-      }
+      const rule = await rec.insert(rewardRules, quarterRuleValues(product, v.year, v.quarter, category, v.source, meta));
+      for (const c of holders) await rec.insert(cardPromotions, activationReminder(c.id, rule));
     }
   });
 }
 
 /** Mark a quarter activated (all of that quarter's category reminders on the card). */
-export async function setQuarterActivated(db: DB, creditCardId: number, startsOn: ISODate, activated: boolean) {
+export async function setQuarterActivated(db: DB, creditCardId: number, startsOn: ISODate, activated: boolean, activatedOn?: ISODate) {
   const rows = await db
     .select()
     .from(cardPromotions)
     .where(and(eq(cardPromotions.creditCardId, creditCardId), eq(cardPromotions.kind, "activation"), eq(cardPromotions.startsOn, startsOn)));
+  const on = activated ? (activatedOn ?? today()) : null;
   return recordChanges(db, `${activated ? "Activated" : "Un-activated"} quarter starting ${startsOn}`, async (rec) => {
-    for (const r of rows) await rec.update(cardPromotions, r.id, { activated });
+    for (const r of rows) await rec.update(cardPromotions, r.id, { activated, activatedOn: on });
   });
 }
 

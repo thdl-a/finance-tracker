@@ -29,6 +29,8 @@ export interface RewardRule {
   startsOn?: ISODate | null;
   endsOn?: ISODate | null;
   requiresActivation?: boolean;
+  /** false: the bonus counts only from the activation date (Discover). Default true (Chase). */
+  activationRetroactive?: boolean;
 }
 
 export interface CardForRewards {
@@ -41,6 +43,17 @@ export interface CardForRewards {
   statementDay?: number | null;
   /** Reward-rule ids the user has activated (rotating quarters). */
   activatedRuleIds?: Set<number>;
+  /** When each rule was activated; used for non-retroactive programs. */
+  activatedOn?: Map<number, ISODate>;
+}
+
+/** Does `rule` pay its bonus on `date` for this card, as far as activation is concerned? */
+export function isActivatedFor(card: CardForRewards, rule: RewardRule, date: ISODate): boolean {
+  if (!rule.requiresActivation) return true;
+  if (!card.activatedRuleIds?.has(rule.id)) return false;
+  if (rule.activationRetroactive !== false) return true;
+  const on = card.activatedOn?.get(rule.id);
+  return !on || on <= date;
 }
 
 export function isRuleActive(rule: RewardRule, date: ISODate): boolean {
@@ -106,7 +119,7 @@ export function quoteCard(card: CardForRewards, category: string, date: ISODate,
       topNote = leader ? " (your top category this cycle)" : " if it ends up your top category this cycle";
     }
 
-    const activated = !rule.requiresActivation || card.activatedRuleIds?.has(rule.id) === true;
+    const activated = isActivatedFor(card, rule, date);
     let capRemaining: number | undefined;
     if (rule.capCents != null) {
       capRemaining = Math.max(0, rule.capCents - (ctx.spent?.(capKey(rule, date, card.statementDay)) ?? 0));
@@ -190,7 +203,7 @@ export function rewardState(cards: CardForRewards[], txns: SpendTxn[]) {
     const rules = card.rules
       .filter((r) => {
         if (!isRuleActive(r, t.date)) return false;
-        if (r.requiresActivation && !card.activatedRuleIds?.has(r.id)) return false;
+        if (!isActivatedFor(card, r, t.date)) return false;
         if (r.kind === "top_category") {
           return winners.get(`${card.id}|${r.id}|${topPeriodStart(r, t.date, card.statementDay)}`) === t.category;
         }

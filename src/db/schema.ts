@@ -102,6 +102,7 @@ export const cardProducts = sqliteTable(
       capCents?: number;
       capPeriod?: "month" | "quarter" | "year" | "billing_cycle";
       requiresActivation: boolean;
+      activationRetroactive?: boolean;
       capGroup?: string;
       notes?: string;
     }>(),
@@ -140,6 +141,12 @@ export const rewardRules = sqliteTable("reward_rules", {
   startsOn: text("starts_on"),
   endsOn: text("ends_on"),
   requiresActivation: integer("requires_activation", { mode: "boolean" }).notNull().default(false),
+  /** Rotating quarters: issuer's activation window. */
+  activationOpensOn: text("activation_opens_on"),
+  activateBy: text("activate_by"),
+  /** true (Chase): activating any time before the deadline counts for the whole quarter.
+   *  false (Discover): the bonus applies only to purchases from the activation date on. */
+  activationRetroactive: integer("activation_retroactive", { mode: "boolean" }).notNull().default(true),
   notes: text("notes"),
   source: text("source", { enum: OFFER_SOURCES }).notNull().default("manual"),
   verifiedAt: text("verified_at"),
@@ -182,6 +189,8 @@ export const cardPromotions = sqliteTable("card_promotions", {
   /** activation: which reward rule (rotating quarter) this activation is for. */
   rewardRuleId: integer("reward_rule_id").references(() => rewardRules.id, { onDelete: "cascade" }),
   activated: integer("activated", { mode: "boolean" }),
+  /** Date the user activated (matters for non-retroactive programs). */
+  activatedOn: text("activated_on"),
   startsOn: text("starts_on"),
   endsOn: text("ends_on"),
   completed: integer("completed", { mode: "boolean" }).notNull().default(false),

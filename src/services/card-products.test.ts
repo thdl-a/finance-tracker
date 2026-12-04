@@ -112,6 +112,8 @@ describe("saveDraftAsProduct", () => {
     await syncCatalog(db);
     const [p] = await db.select().from(cardProducts).where(eq(cardProducts.slug, "chase-freedom-flex"));
     expect(p).toMatchObject({ name: "My Edited Freedom Flex", source: "ai" });
-    expect(await db.select().from(rewardRules).where(eq(rewardRules.cardProductId, p.id))).toHaveLength(1);
+    // Rotating quarters from the shared calendar still apply; the product's own rules are untouched.
+    const rules = await db.select().from(rewardRules).where(eq(rewardRules.cardProductId, p.id));
+    expect(rules.filter((r) => r.kind !== "rotating")).toHaveLength(1);
   });
 });

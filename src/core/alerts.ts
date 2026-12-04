@@ -21,7 +21,18 @@ export interface AlertInputs {
     dueDay?: number | null;
     autopay?: boolean;
   }[];
-  activations: { ruleId: number; cardName: string; category: string; startsOn: ISODate; endsOn: ISODate; activated: boolean }[];
+  activations: {
+    ruleId: number;
+    cardName: string;
+    category: string;
+    startsOn: ISODate;
+    endsOn: ISODate;
+    activated: boolean;
+    activateBy?: ISODate | null;
+    activationOpensOn?: ISODate | null;
+    /** false: bonus only counts from the activation date. */
+    retroactive?: boolean;
+  }[];
   promotions: {
     id: number;
     cardName: string;
@@ -42,17 +53,24 @@ export function buildAlerts(i: AlertInputs): Alert[] {
   const { today } = i;
 
   for (const a of i.activations) {
-    if (a.activated || a.endsOn < today) continue;
+    const deadline = a.activateBy ?? a.endsOn;
+    if (a.activated || deadline < today) continue;
     const startsIn = daysBetween(today, a.startsOn);
-    if (startsIn > 14) continue;
+    const opened = a.activationOpensOn ? a.activationOpensOn <= today : startsIn <= 14;
+    if (!opened) continue;
+    const daysLeft = daysBetween(today, deadline);
+    const live = startsIn <= 0;
+    const losing = live && a.retroactive === false;
+    const by = a.activateBy ? ` by ${a.activateBy}` : "";
     alerts.push({
       kind: "activation",
-      severity: startsIn <= 0 ? "critical" : "warning",
-      message:
-        startsIn <= 0
-          ? `${a.cardName}: ${a.category} bonus is live but not activated`
-          : `${a.cardName}: activate ${a.category} bonus (starts in ${startsIn} days)`,
-      date: a.startsOn,
+      severity: losing || (live && daysLeft <= 7) ? "critical" : "warning",
+      message: losing
+        ? `${a.cardName}: activate now — ${a.category} 5% only counts from the day you activate`
+        : live
+          ? `${a.cardName}: ${a.category} bonus is live but not activated — activate${by}`
+          : `${a.cardName}: activate ${a.category} bonus${by} (starts in ${startsIn} days)`,
+      date: a.activateBy ?? a.startsOn,
       refId: a.ruleId,
     });
   }

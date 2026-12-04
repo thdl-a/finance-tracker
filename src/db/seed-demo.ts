@@ -227,14 +227,19 @@ export async function seedDemo(): Promise<{ profileId: string; dataDir: string }
     })
   ).result;
 
-  // Rotating quarter for the Freedom Flex: enter this quarter's categories, then activate them.
+  // Rotating quarter for the Freedom Flex: the bundled calendar usually covers this quarter; if it
+  // doesn't (e.g. a demo run far in the future), enter categories by hand. Then activate.
   const q = quarterOf(today);
-  await rewards.addRotatingQuarter(db, {
-    cardProductId: productId("chase-freedom-flex"),
-    year: q.year,
-    quarter: q.quarter,
-    categories: ["groceries", "home_improvement"],
-  });
+  const overview = await rewards.loadRewards(db, today);
+  const flexView = overview.views.find((v) => v.card.id === flex.id)!;
+  if (!flexView.rules.some((r) => r.kind === "rotating" && r.startsOn === q.start)) {
+    await rewards.addRotatingQuarter(db, {
+      cardProductId: productId("chase-freedom-flex"),
+      year: q.year,
+      quarter: q.quarter,
+      categories: ["groceries", "home_improvement"],
+    });
+  }
   await rewards.setQuarterActivated(db, flex.id, q.start, true);
 
   // ---------------------------------------------------------------- loans

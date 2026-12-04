@@ -2,6 +2,7 @@
  * Write services for setup and day-to-day edits. Every function validates its input with zod and
  * writes through `recordChanges`, so each user action is one undoable history entry.
  */
+import { ensureActivationReminders } from "@/catalog/rotating";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import type { DB } from "@/db/client";
@@ -115,7 +116,7 @@ export async function addCreditCard(db: DB, input: CardInput) {
     : undefined;
   if (v.cardProductId && !product) throw new Error("Unknown card product");
   const display = v.nickname || product?.name || "Credit card";
-  return recordChanges(db, `Added card: ${display} ••${v.last4}`, async (rec) => {
+  const res = await recordChanges(db, `Added card: ${display} ••${v.last4}`, async (rec) => {
     const a = await rec.insert(accounts, {
       name: display,
       type: "credit_card",
@@ -144,6 +145,8 @@ export async function addCreditCard(db: DB, input: CardInput) {
     for (const p of v.promotions) await rec.insert(cardPromotions, { creditCardId: card.id, ...p });
     return card;
   });
+  await ensureActivationReminders(db); // reminders for quarters already entered for this product
+  return res;
 }
 
 // ---------------------------------------------------------------- loans

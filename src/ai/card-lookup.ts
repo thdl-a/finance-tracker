@@ -157,13 +157,13 @@ export async function lookupCard(opts: CardLookupOptions): Promise<CardLookupRes
 const MAX_TOKENS = 16_000;
 const MAX_CONTINUATIONS = 3;
 
-function createClient(apiKeyOpt: string | undefined, timeout: number): LookupClient {
+export function createClient(apiKeyOpt: string | undefined, timeout: number): LookupClient {
   const apiKey = (apiKeyOpt ?? process.env.ANTHROPIC_API_KEY ?? "").trim();
   if (!apiKey) throw new CardLookupError("missing_api_key", MISSING_KEY_MESSAGE);
   return new Anthropic({ apiKey, timeout, maxRetries: 1 });
 }
 
-function mapApiError(err: unknown): CardLookupError {
+export function mapApiError(err: unknown): CardLookupError {
   if (err instanceof CardLookupError) return err;
   if (err instanceof Anthropic.AuthenticationError || err instanceof Anthropic.PermissionDeniedError) {
     return new CardLookupError("invalid_api_key", "Anthropic rejected the API key. Check ANTHROPIC_API_KEY in .env.local.");
@@ -184,7 +184,7 @@ function mapApiError(err: unknown): CardLookupError {
   return new CardLookupError("api_error", err instanceof Error ? err.message : "Unexpected error during lookup.");
 }
 
-function assertUsable(res: Anthropic.Message) {
+export function assertUsable(res: Anthropic.Message) {
   if (res.stop_reason === "refusal") throw new CardLookupError("refused", "Claude declined this request. Try rephrasing the card name.");
   if (res.stop_reason === "max_tokens") throw new CardLookupError("truncated", "The answer was cut off. Try again.");
   if (res.stop_reason === "pause_turn") throw new CardLookupError("timeout", "The lookup needed too many search steps. Try a more specific card name.");
@@ -229,7 +229,7 @@ export function isIssuerUrl(url: string, issuer: string): boolean {
   return !!token && host.replace(/[^a-z0-9.]/g, "").split(".").some((label) => label.includes(token));
 }
 
-function buildTools(domains: string[]): Anthropic.ToolUnion[] {
+export function buildTools(domains: string[]): Anthropic.ToolUnion[] {
   const restrict = domains.length ? { allowed_domains: domains } : {};
   return [
     { type: "web_search_20260209", name: "web_search", max_uses: 6, ...restrict },
@@ -237,7 +237,7 @@ function buildTools(domains: string[]): Anthropic.ToolUnion[] {
   ];
 }
 
-const CATEGORY_LIST = Object.entries(CATEGORIES)
+export const CATEGORY_LIST = Object.entries(CATEGORIES)
   .map(([k, label]) => `${k} (${label})`)
   .join(", ");
 
@@ -333,13 +333,13 @@ export const CARD_JSON_SCHEMA = {
 
 // ---------------------------------------------------------------- response handling
 
-function textOf(res: Anthropic.Message): string {
+export function textOf(res: Anthropic.Message): string {
   const texts = res.content.flatMap((b) => (b.type === "text" ? [b.text] : []));
   // Structured output is the final text block; earlier text blocks (if any) are narration around tool calls.
   return texts.length ? texts[texts.length - 1] : "";
 }
 
-function stripNulls(v: unknown): unknown {
+export function stripNulls(v: unknown): unknown {
   if (Array.isArray(v)) return v.map(stripNulls);
   if (v && typeof v === "object") {
     return Object.fromEntries(Object.entries(v).filter(([, x]) => x !== null).map(([k, x]) => [k, stripNulls(x)]));
@@ -347,7 +347,7 @@ function stripNulls(v: unknown): unknown {
   return v;
 }
 
-function parseJson(raw: string): unknown {
+export function parseJson(raw: string): unknown {
   const t = raw.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
   return JSON.parse(t);
 }
@@ -372,7 +372,7 @@ const asRecord = (v: unknown): Record<string, unknown> | null => (v && typeof v 
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 
 /** Gather every page the model searched or fetched (and cited), de-duplicated by URL. */
-function collectSources(content: Anthropic.ContentBlock[], into: Map<string, LookupSource>) {
+export function collectSources(content: Anthropic.ContentBlock[], into: Map<string, LookupSource>) {
   const add = (url: unknown, title: unknown) => {
     const u = str(url);
     if (!/^https?:\/\//i.test(u)) return;
@@ -422,7 +422,7 @@ function applyTrustPolicy(card: CatalogCard, sources: LookupSource[], today: str
 
 // ---------------------------------------------------------------- small helpers
 
-function hostOf(url: string): string | null {
+export function hostOf(url: string): string | null {
   try {
     return new URL(url).hostname.toLowerCase().replace(/^www\./, "");
   } catch {

@@ -1,0 +1,255 @@
+import { addQuarterAction, approveQuarterDraftAction, dismissQuarterDraftAction, toggleActivationAction } from "@/app/actions/rewards";
+import { ActionForm } from "@/components/action-form";
+import { Button, Card, cx, Input } from "@/components/ui";
+import { CATEGORIES, merchantLabel, type CategoryKey } from "@/core/categories";
+import { daysBetween, quarterOf } from "@/core/dates";
+import { formatMoney, formatPct } from "@/core/money";
+import { quarterBounds } from "@/catalog/rotating";
+import { rotatingPrograms, type RewardsData } from "@/services/rewards";
+import { draftKey, LOOKAHEAD_DAYS, type DraftRecord } from "@/services/rotating-drafts";
+import { AutoLookup } from "./auto-lookup";
+
+const label = (k: string) => CATEGORIES[k as CategoryKey] ?? merchantLabel(k);
+const short = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+
+type Col = { year: number; quarter: number; start: string; end: string };
+
+/** This year's four quarters, plus next year's Q1 once we're in Q4. */
+function columns(today: string): Col[] {
+  const q = quarterOf(today);
+  const cols: Col[] = [1, 2, 3, 4].map((n) => quarterBounds(q.year, n));
+  if (q.quarter === 4) cols.push(quarterBounds(q.year + 1, 1));
+  return cols;
+}
+
+export function RotatingGrid({ data, drafts, lookupOk }: { data: RewardsData; drafts: Map<string, DraftRecord>; lookupOk: boolean }) {
+  const programs = rotatingPrograms(data);
+  if (programs.length === 0) return null;
+  const today = data.today;
+  const cols = columns(today);
+
+  return (
+    <Card title="Rotating categories">
+      <p className="mb-3 text-xs text-slate-500">
+        Filled in from the app&apos;s quarterly calendar{lookupOk ? ", and looked up automatically about a month before each quarter (you approve before it's used)" : ""}. Activation happens on the issuer&apos;s site — mark it here once done.
+      </p>
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[56rem] table-fixed border-separate border-spacing-1 text-sm">
+          <thead>
+            <tr className="text-left text-xs uppercase text-slate-500">
+              <th className="w-44 px-2">Card</th>
+              {cols.map((c) => {
+                const current = c.start <= today && today <= c.end;
+                return (
+                  <th key={c.start} className={cx("rounded px-2 py-1", current && "bg-slate-100 text-slate-900 dark:bg-slate-800 dark:text-slate-100")}>
+                    Q{c.quarter} {c.year}
+                    <span className="block font-normal normal-case">
+                      {short(c.start)} – {short(c.end)}
+                      {current && " · now"}
+                    </span>
+                  </th>
+                );
+              })}
+            </tr>
+          </thead>
+          <tbody>
+            {programs.map(({ product, cards }) => {
+              const tpl = product.rotating!;
+              return (
+                <tr key={product.id} className="align-top">
+                  <td className="px-2 py-2">
+                    <p className="font-medium">{product.name}</p>
+                    <p className="text-xs text-slate-500">
+                      {formatPct(tpl.rate)}
+                      {tpl.capCents ? ` on ${formatMoney(tpl.capCents)}/${tpl.capPeriod}` : ""}
+                      {tpl.requiresActivation ? (tpl.activationRetroactive === false ? " · activate before spending" : " · activate each quarter") : ""}
+                    </p>
+                    <p className="text-xs text-slate-500">{cards.map((v) => `••${v.card.last4}`).join(", ")}</p>
+                  </td>
+                  {cols.map((c) => (
+                    <QuarterCell key={c.start} col={c} today={today} productId={product.id} cards={cards} drafts={drafts} lookupOk={lookupOk} />
+                  ))}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </Card>
+  );
+}
+
+function QuarterCell({
+  col,
+  today,
+  productId,
+  cards,
+  drafts,
+  lookupOk,
+}: {
+  col: Col;
+  today: string;
+  productId: number;
+  cards: RewardsData["views"];
+  drafts: Map<string, DraftRecord>;
+  lookupOk: boolean;
+}) {
+  const past = col.end < today;
+  const current = col.start <= today && today <= col.end;
+  const rules = cards[0].rules.filter((r) => r.kind === "rotating" && r.startsOn === col.start);
+  const cellCls = cx("rounded border p-2", current ? "border-slate-400 dark:border-slate-500" : "border-slate-200 dark:border-slate-800", past && "opacity-60");
+
+  if (rules.length === 0) {
+    if (past) return <td className={cellCls} data-quarter={col.start} data-current={current || undefined}><span className="text-xs text-slate-400">—</span></td>;
+    const rec = drafts.get(draftKey(productId, col.year, col.quarter));
+    const soon = current || daysBetween(today, col.start) <= LOOKAHEAD_DAYS;
+    return (
+      <td className={cellCls} data-quarter={col.start} data-current={current || undefined}>
+        {rec?.status === "found" ? (
+          <DraftReview productId={productId} col={col} rec={rec} />
+        ) : (
+          <>
+            <p className="text-xs text-slate-500">{soon ? "Not entered yet" : "Usually announced about a month before"}</p>
+            {lookupOk && (soon || rec) && (
+              <AutoLookup productId={productId} year={col.year} quarter={col.quarter} auto={soon} lastStatus={rec} />
+            )}
+          </>
+        )}
+        <details className="mt-1">
+          <summary className="cursor-pointer text-xs text-slate-500">Enter manually</summary>
+          <QuarterForm productId={productId} col={col} />
+        </details>
+      </td>
+    );
+  }
+
+  const r0 = rules[0];
+  const sourceLabel = r0.source === "catalog" ? "calendar" : r0.source === "ai" ? "AI, approved" : "you";
+  return (
+    <td className={cellCls} data-quarter={col.start} data-current={current || undefined}>
+      <ul className="flex flex-wrap gap-1">
+        {rules.map((r) => (
+          <li key={r.id} className="rounded bg-slate-100 px-1.5 py-0.5 text-xs dark:bg-slate-800">
+            {label(r.category)}
+          </li>
+        ))}
+      </ul>
+      {!past && (
+        <p className="mt-1 text-xs text-slate-500">
+          {r0.activationOpensOn && today < r0.activationOpensOn
+            ? `Activation opens ${short(r0.activationOpensOn)}`
+            : r0.activateBy
+              ? `Activate by ${short(r0.activateBy)}`
+              : r0.requiresActivation
+                ? "Activate on the issuer's site"
+                : ""}
+          {r0.requiresActivation && !r0.activationRetroactive && " · not retroactive"}
+        </p>
+      )}
+      {r0.requiresActivation && (
+        <div className="mt-1 flex flex-wrap gap-1">
+          {cards.map((v) => {
+            const acts = v.promotions.filter((p) => p.kind === "activation" && p.startsOn === col.start);
+            const on = acts.length > 0 && acts.every((p) => p.activated);
+            if (past) {
+              return (
+                <span key={v.card.id} className="text-xs text-slate-500">
+                  ••{v.card.last4} {on ? "✓" : "✗"}
+                </span>
+              );
+            }
+            return (
+              <form key={v.card.id} action={toggleActivationAction}>
+                <input type="hidden" name="creditCardId" value={v.card.id} />
+                <input type="hidden" name="startsOn" value={col.start} />
+                <input type="hidden" name="activated" value={on ? "0" : "1"} />
+                <button
+                  className={cx(
+                    "rounded-full border px-2 py-0.5 text-xs",
+                    on
+                      ? "border-green-600 bg-green-50 text-green-800 dark:bg-green-950 dark:text-green-200"
+                      : "border-amber-400 bg-amber-50 text-amber-900 dark:bg-amber-950 dark:text-amber-100",
+                  )}
+                  title={on ? "Click to mark as not activated" : "Click once you've activated with the issuer"}
+                >
+                  ••{v.card.last4}: {on ? `✓ activated${acts[0]?.activatedOn ? ` ${short(acts[0].activatedOn)}` : ""}` : "not activated — mark done"}
+                </button>
+              </form>
+            );
+          })}
+        </div>
+      )}
+      <p className="mt-1 text-[11px] text-slate-400" title={r0.notes ?? undefined}>
+        source: {sourceLabel}
+      </p>
+    </td>
+  );
+}
+
+function DraftReview({ productId, col, rec }: { productId: number; col: Col; rec: Extract<DraftRecord, { status: "found" }> }) {
+  const d = rec.draft;
+  return (
+    <div className="grid gap-1">
+      <p className="text-xs font-medium text-amber-800 dark:text-amber-300">
+        Found — review ({d.confidence === "verified" ? "issuer page" : d.confidence === "likely" ? "rewards tracker" : "unconfirmed"})
+      </p>
+      <ActionForm action={approveQuarterDraftAction} className="grid gap-1">
+        <input type="hidden" name="productId" value={productId} />
+        <input type="hidden" name="year" value={col.year} />
+        <input type="hidden" name="quarter" value={col.quarter} />
+        {d.categories.map((k, i) => (
+          <label key={k} className="flex items-center gap-1 text-xs">
+            <input type="checkbox" name="categories" value={k} defaultChecked /> {label(k)}
+            {d.categoryLabels[i] && d.categoryLabels[i].toLowerCase() !== label(k).toLowerCase() && (
+              <span className="text-slate-400">({d.categoryLabels[i]})</span>
+            )}
+          </label>
+        ))}
+        {d.activateBy && <p className="text-xs text-slate-500">Activate by {short(d.activateBy)}</p>}
+        {d.sourceUrl && (
+          <a href={d.sourceUrl} target="_blank" rel="noreferrer" className="truncate text-xs underline">
+            source
+          </a>
+        )}
+        <div className="flex gap-1">
+          <Button variant="secondary" className="px-2 py-0.5 text-xs">
+            Approve
+          </Button>
+        </div>
+      </ActionForm>
+      <form action={dismissQuarterDraftAction}>
+        <input type="hidden" name="productId" value={productId} />
+        <input type="hidden" name="year" value={col.year} />
+        <input type="hidden" name="quarter" value={col.quarter} />
+        <button className="text-xs text-slate-500 underline">Dismiss</button>
+      </form>
+    </div>
+  );
+}
+
+function QuarterForm({ productId, col }: { productId: number; col: Col }) {
+  const options = (Object.keys(CATEGORIES) as CategoryKey[]).filter((k) => k !== "other" && k !== "housing" && k !== "insurance");
+  return (
+    <ActionForm action={addQuarterAction} className="mt-1 grid gap-1">
+      <input type="hidden" name="cardProductId" value={productId} />
+      <input type="hidden" name="year" value={col.year} />
+      <input type="hidden" name="quarter" value={col.quarter} />
+      <div className="grid gap-0.5">
+        {options.map((k) => (
+          <label key={k} className="flex items-center gap-1 text-xs">
+            <input type="checkbox" name="categories" value={k} /> {CATEGORIES[k]}
+          </label>
+        ))}
+      </div>
+      <label className="text-xs text-slate-500">
+        Activate by
+        <Input name="activateBy" type="date" min={col.start} max={col.end} className="mt-0.5 w-full px-1 py-0.5 text-xs" />
+      </label>
+      <div>
+        <Button variant="secondary" className="px-2 py-0.5 text-xs">
+          Save Q{col.quarter}
+        </Button>
+      </div>
+    </ActionForm>
+  );
+}

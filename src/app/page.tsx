@@ -50,6 +50,23 @@ async function Dashboard() {
             />
             <Stat label="Monthly leftover" value={formatMoney(d.cashFlow.leftoverCents)} hint={`${formatMoney(d.cashFlow.incomeCents)} net income / mo`} />
           </div>
+          {d.thisQuarter.length > 0 && (
+            <p className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+              <Link href="/cards" className="font-medium underline">
+                This quarter&apos;s 5%:
+              </Link>
+              {d.thisQuarter.map((q) => (
+                <span key={q.cardName}>
+                  {q.cardName}: {q.categories.join(", ")}{" "}
+                  {q.activated ? (
+                    <span className="text-green-700 dark:text-green-400">✓</span>
+                  ) : (
+                    <span className="text-amber-700 dark:text-amber-400">(activate{q.activateBy ? ` by ${q.activateBy}` : ""})</span>
+                  )}
+                </span>
+              ))}
+            </p>
+          )}
           {d.netWorthSeries.length >= 2 && (
             <Card title="Net worth over time">
               <NetWorthChart data={d.netWorthSeries} />

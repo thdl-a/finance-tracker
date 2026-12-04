@@ -106,7 +106,8 @@
         "capCents": 150000,
         "capPeriod": "quarter",
         "requiresActivation": true,
-        "notes": "Quarterly categories announced by Discover; activate each quarter. $1,500 per quarter max (up to $75 back), per Discover. Q4 2026: restaurants, entertainment, utilities; Q1 2027: grocery, home improvement, department stores."
+        "notes": "Quarterly categories announced by Discover; activate each quarter. $1,500 per quarter max (up to $75 back), per Discover. Q4 2026: restaurants, entertainment, utilities; Q1 2027: grocery, home improvement, department stores.",
+        "activationRetroactive": false
       },
       "introOffers": [
         {
@@ -222,7 +223,8 @@
         "capPeriod": "year",
         "requiresActivation": true,
         "capGroup": "citi-dividend-annual",
-        "notes": "Rotating 5% categories each quarter (Q2 2026: Citi Travel and groceries); enroll each quarter. Secondary sources cite $300/yr cash back cap, i.e. $6,000 of spend at 5%, shared across quarters."
+        "notes": "Rotating 5% categories each quarter (Q2 2026: Citi Travel and groceries); enroll each quarter. Secondary sources cite $300/yr cash back cap, i.e. $6,000 of spend at 5%, shared across quarters.",
+        "activationRetroactive": true
       },
       "sourceUrl": "https://www.nerdwallet.com/credit-cards/learn/citi-dividend",
       "notes": "Legacy product closed to new applicants and not available by product change (secondary sources: NerdWallet, AwardWallet, Doctor of Credit). Rotating 5% with enrollment and about $300/yr cash back cap, 1% base, $0 fee. Citi issuer page not retrievable, so not verified; check your cardmember agreement."
@@ -342,7 +344,8 @@
         "capCents": 150000,
         "capPeriod": "quarter",
         "requiresActivation": true,
-        "notes": "Activate each quarter; 5% on up to $1,500 combined per quarter. Q4 2026: grocery (excl. Walmart/Target), dining, American Red Cross; Q1 2027: grocery and top streaming."
+        "notes": "Activate each quarter; 5% on up to $1,500 combined per quarter. Q4 2026: grocery (excl. Walmart/Target), dining, American Red Cross; Q1 2027: grocery and top streaming.",
+        "activationRetroactive": true
       },
       "introOffers": [
         {

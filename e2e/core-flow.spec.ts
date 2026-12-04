@@ -58,16 +58,21 @@ test("create profile → setup → dashboard → update balance → undo", async
   // …and the sidebar offers Redo too.
   await expect(page.getByRole("complementary").getByRole("button", { name: /Redo/ })).toBeVisible();
 
-  // Cards & rewards: enter this quarter's Freedom Flex categories, then mark activated.
+  // Cards & rewards: this quarter's Freedom Flex categories come from the bundled calendar when it
+  // covers today; otherwise enter them by hand. Then mark the quarter activated.
   await page.goto("/cards");
-  await expect(page.getByRole("heading", { name: "Cards & rewards" })).toBeVisible();
-  const firstQuarter = page.locator("form", { hasText: "Not entered yet" }).first();
-  await firstQuarter.getByLabel("Groceries").check();
-  await firstQuarter.getByRole("button", { name: /Save Q/ }).click();
-  await expect(page.getByText("not activated — mark done").first()).toBeVisible();
-  await page.getByText("not activated — mark done").first().click();
-  await expect(page.getByText("✓ activated").first()).toBeVisible();
-  const groceriesRow = page.locator("tr", { hasText: "Groceries" });
-  await expect(groceriesRow).toContainText("Freedom Flex");
-  await expect(groceriesRow).toContainText("5%");
+  await expect(page.getByRole("heading", { name: "Rotating categories" })).toBeVisible();
+  const current = page.locator('td[data-current="true"]').first();
+  if (await current.getByText("Enter manually").count()) {
+    await current.getByText("Enter manually").click();
+    await current.getByLabel("Groceries").check();
+    await current.getByRole("button", { name: /Save Q/ }).click();
+  }
+  await current.getByRole("button", { name: /not activated — mark done/ }).click();
+  await expect(current.getByText(/✓ activated/)).toBeVisible();
+  if (await current.getByText("Groceries", { exact: true }).count()) {
+    const groceriesRow = page.locator("tr", { hasText: "Groceries" }).first();
+    await expect(groceriesRow).toContainText("Freedom Flex");
+    await expect(groceriesRow).toContainText("5%");
+  }
 });

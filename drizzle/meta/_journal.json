@@ -36,6 +36,13 @@
       "when": 1796416266261,
       "tag": "0004_ira_contributions",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1796418620121,
+      "tag": "0005_rotating_activation_window",
+      "breakpoints": true
     }
   ]
 }
