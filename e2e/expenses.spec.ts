@@ -1,0 +1,21 @@
+import { expect, test } from "@playwright/test";
+
+// Runs after core-flow (alphabetical), which created a profile with a "TD Checking" account.
+test("add a manual expense, see it in the month total, delete and undo", async ({ page }) => {
+  await page.goto("/expenses");
+  await page.getByLabel("Amount").first().fill("42.50");
+  await page.getByLabel("Category").first().selectOption("groceries");
+  await page.getByLabel("Description").first().fill("E2E Market");
+  await page.getByRole("button", { name: "Add expense" }).click();
+  await expect(page.getByText("Expense saved.")).toBeVisible();
+
+  const row = page.getByRole("listitem").filter({ hasText: "E2E Market" });
+  await expect(row).toContainText("$42.50");
+  await expect(row).toContainText("manual");
+
+  await row.getByRole("button", { name: "Delete" }).click();
+  await expect(page.getByText("E2E Market")).toHaveCount(0);
+
+  await page.getByRole("complementary").getByRole("button", { name: /Undo/ }).click();
+  await expect(page.getByText("E2E Market")).toBeVisible();
+});

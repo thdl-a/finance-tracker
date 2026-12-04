@@ -3,6 +3,8 @@ import { expect, test } from "@playwright/test";
 // Smoke: every screen renders without a server error. Runs after core-flow created a profile.
 for (const [path, heading] of [
   ["/import", /Import/],
+  ["/expenses", /Expenses/],
+  ["/setup?step=housing", /Setup/],
   ["/cards", /Cards/],
   ["/debt", /Debt/],
   ["/retirement", /Retirement/],
