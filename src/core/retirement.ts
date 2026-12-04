@@ -1,0 +1,95 @@
+/** Retirement math: 401k match, projections, Roth IRA goal feasibility. Monthly compounding. */
+
+export function employerMatchAnnualCents(
+  grossAnnualCents: number,
+  employeePct: number,
+  matchRate: number,
+  matchUpToPct: number,
+): number {
+  return Math.round(grossAnnualCents * Math.min(employeePct, matchUpToPct) * matchRate);
+}
+
+/** % of salary you must contribute to get the full match, and the match you're leaving on the table. */
+export function matchGap(grossAnnualCents: number, employeePct: number, matchRate: number, matchUpToPct: number) {
+  const got = employerMatchAnnualCents(grossAnnualCents, employeePct, matchRate, matchUpToPct);
+  const max = employerMatchAnnualCents(grossAnnualCents, matchUpToPct, matchRate, matchUpToPct);
+  return { pctForFullMatch: matchUpToPct, missedMatchCents: max - got, fullMatch: max === got };
+}
+
+export interface ProjectionPoint {
+  month: number;
+  balanceCents: number;
+  contributedCents: number;
+}
+
+export function projectBalance({
+  startCents,
+  monthlyContributionCents,
+  annualReturn,
+  months,
+}: {
+  startCents: number;
+  monthlyContributionCents: number;
+  annualReturn: number;
+  months: number;
+}): ProjectionPoint[] {
+  const r = annualReturn / 12;
+  let balance = startCents;
+  let contributed = 0;
+  const points: ProjectionPoint[] = [{ month: 0, balanceCents: startCents, contributedCents: 0 }];
+  for (let m = 1; m <= months; m++) {
+    balance = balance * (1 + r) + monthlyContributionCents;
+    contributed += monthlyContributionCents;
+    points.push({ month: m, balanceCents: Math.round(balance), contributedCents: contributed });
+  }
+  return points;
+}
+
+/** Monthly contribution needed to grow `startCents` to `goalCents` in `months` (end-of-month deposits). */
+export function requiredMonthlyContribution(startCents: number, goalCents: number, annualReturn: number, months: number): number {
+  if (months <= 0) return Math.max(0, goalCents - startCents);
+  const i = annualReturn / 12;
+  if (i === 0) return Math.max(0, Math.ceil((goalCents - startCents) / months));
+  const growth = Math.pow(1 + i, months);
+  const pmt = ((goalCents - startCents * growth) * i) / (growth - 1);
+  return Math.max(0, Math.ceil(pmt));
+}
+
+export function contributionRoom(limitCents: number, contributedCents: number): number {
+  return Math.max(0, limitCents - contributedCents);
+}
+
+/**
+ * Is a Roth IRA goal reachable within annual contribution limits?
+ * Uses the current year's limit for all future years (conservative: limits usually rise).
+ */
+export function rothGoalCheck({
+  startCents,
+  goalCents,
+  annualReturn,
+  months,
+  annualLimitCents,
+  contributedThisYearCents,
+  monthsLeftThisYear,
+}: {
+  startCents: number;
+  goalCents: number;
+  annualReturn: number;
+  months: number;
+  annualLimitCents: number;
+  contributedThisYearCents: number;
+  monthsLeftThisYear: number;
+}) {
+  const requiredMonthly = requiredMonthlyContribution(startCents, goalCents, annualReturn, months);
+  const maxMonthly = Math.floor(annualLimitCents / 12);
+  const roomThisYear = contributionRoom(annualLimitCents, contributedThisYearCents);
+  const thisYearNeeded = requiredMonthly * Math.min(monthsLeftThisYear, months);
+  return {
+    requiredMonthlyCents: requiredMonthly,
+    maxMonthlyAtLimitCents: maxMonthly,
+    roomThisYearCents: roomThisYear,
+    feasible: requiredMonthly <= maxMonthly && thisYearNeeded <= roomThisYear,
+    projectedAtMaxCents: projectBalance({ startCents, monthlyContributionCents: maxMonthly, annualReturn, months }).at(-1)!
+      .balanceCents,
+  };
+}

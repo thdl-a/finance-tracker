@@ -1,0 +1,326 @@
+/**
+ * Database schema (SQLite via libSQL + Drizzle).
+ *
+ * Conventions:
+ *  - Money is stored as INTEGER cents (`*_cents`). Never floats.
+ *  - Rates (APR, APY, return, reward rate) are stored as REAL decimals: 0.2499 = 24.99%.
+ *  - Dates are ISO strings: `YYYY-MM-DD` for calendar dates, full ISO for timestamps.
+ *  - Balances are never overwritten: every update appends a `balance_snapshots` row.
+ *    "Current balance" = latest snapshot. Everything else is derived in `src/core`.
+ *  - Card data is limited to issuer/product/network/last4. Never full PANs or CVVs.
+ */
+import { sql } from "drizzle-orm";
+import { index, integer, real, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+
+const id = () => integer("id").primaryKey({ autoIncrement: true });
+const createdAt = () =>
+  text("created_at")
+    .notNull()
+    .default(sql`(strftime('%Y-%m-%dT%H:%M:%fZ','now'))`);
+
+export const ACCOUNT_TYPES = [
+  "checking",
+  "savings",
+  "hysa",
+  "brokerage",
+  "hsa",
+  "401k",
+  "roth_ira",
+  "credit_card",
+  "loan",
+  "asset", // car, home value, etc.
+] as const;
+export type AccountType = (typeof ACCOUNT_TYPES)[number];
+
+export const FREQUENCIES = ["weekly", "biweekly", "semimonthly", "monthly", "quarterly", "annual"] as const;
+export type Frequency = (typeof FREQUENCIES)[number];
+
+export const CURRENCIES = ["USD", "CAD", "GBP", "EUR"] as const;
+export type Currency = (typeof CURRENCIES)[number];
+
+export const OFFER_SOURCES = ["catalog", "ai", "manual"] as const;
+
+// ---------------------------------------------------------------- accounts
+
+export const accounts = sqliteTable("accounts", {
+  id: id(),
+  name: text("name").notNull(),
+  type: text("type", { enum: ACCOUNT_TYPES }).notNull(),
+  institution: text("institution"),
+  /** Liabilities (credit cards, loans) store positive balances = amount owed. */
+  isLiability: integer("is_liability", { mode: "boolean" }).notNull().default(false),
+  /** APY for savings, expected annual return for investments. */
+  annualRate: real("annual_rate"),
+  currency: text("currency", { enum: CURRENCIES }).notNull().default("USD"),
+  archived: integer("archived", { mode: "boolean" }).notNull().default(false),
+  notes: text("notes"),
+  createdAt: createdAt(),
+});
+
+export const balanceSnapshots = sqliteTable(
+  "balance_snapshots",
+  {
+    id: id(),
+    accountId: integer("account_id")
+      .notNull()
+      .references(() => accounts.id, { onDelete: "cascade" }),
+    asOf: text("as_of").notNull(), // YYYY-MM-DD
+    balanceCents: integer("balance_cents").notNull(),
+    /** For credit cards: statement balance, if known (balanceCents = current balance). */
+    statementBalanceCents: integer("statement_balance_cents"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("balance_snapshots_account_date").on(t.accountId, t.asOf)],
+);
+
+// ---------------------------------------------------------------- card catalog
+
+export const cardProducts = sqliteTable(
+  "card_products",
+  {
+    id: id(),
+    /** Stable key from data/catalog, e.g. "chase-freedom-flex". Null for user-created. */
+    slug: text("slug"),
+    issuer: text("issuer").notNull(),
+    name: text("name").notNull(),
+    network: text("network", { enum: ["visa", "mastercard", "amex", "discover"] }).notNull(),
+    annualFeeCents: integer("annual_fee_cents").notNull().default(0),
+    rewardCurrency: text("reward_currency", { enum: ["cash", "points", "miles"] }).notNull().default("cash"),
+    /** Value of one point/mile in cents (cash back = 1). */
+    centsPerPoint: real("cents_per_point").notNull().default(1),
+    /** Default reward rate on everything not covered by a rule (0.01 = 1%). */
+    baseRate: real("base_rate").notNull().default(0.01),
+    source: text("source", { enum: OFFER_SOURCES }).notNull().default("manual"),
+    verifiedAt: text("verified_at"),
+    sourceUrl: text("source_url"),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("card_products_slug").on(t.slug)],
+);
+
+/** Flat, tiered and rotating rewards. Rotating = rules with startsOn/endsOn + requiresActivation. */
+export const rewardRules = sqliteTable("reward_rules", {
+  id: id(),
+  cardProductId: integer("card_product_id")
+    .notNull()
+    .references(() => cardProducts.id, { onDelete: "cascade" }),
+  category: text("category").notNull(), // reward category key, see src/core/categories.ts
+  rate: real("rate").notNull(), // 0.05 = 5%
+  capCents: integer("cap_cents"), // spend cap at `rate`; above cap earns baseRate
+  capPeriod: text("cap_period", { enum: ["month", "quarter", "year"] }),
+  startsOn: text("starts_on"),
+  endsOn: text("ends_on"),
+  requiresActivation: integer("requires_activation", { mode: "boolean" }).notNull().default(false),
+  notes: text("notes"),
+  source: text("source", { enum: OFFER_SOURCES }).notNull().default("manual"),
+  verifiedAt: text("verified_at"),
+});
+
+// ---------------------------------------------------------------- user's cards
+
+export const creditCards = sqliteTable("credit_cards", {
+  id: id(),
+  accountId: integer("account_id")
+    .notNull()
+    .unique()
+    .references(() => accounts.id, { onDelete: "cascade" }),
+  cardProductId: integer("card_product_id").references(() => cardProducts.id),
+  last4: text("last4").notNull(),
+  creditLimitCents: integer("credit_limit_cents").notNull(),
+  apr: real("apr").notNull(),
+  statementDay: integer("statement_day"), // 1-31
+  dueDay: integer("due_day"), // 1-31
+  minPaymentCents: integer("min_payment_cents"),
+  autopay: integer("autopay", { mode: "boolean" }).notNull().default(false),
+  openedOn: text("opened_on"),
+});
+
+export const PROMOTION_KINDS = ["intro_apr", "balance_transfer", "signup_bonus", "activation", "other"] as const;
+
+export const cardPromotions = sqliteTable("card_promotions", {
+  id: id(),
+  creditCardId: integer("credit_card_id")
+    .notNull()
+    .references(() => creditCards.id, { onDelete: "cascade" }),
+  kind: text("kind", { enum: PROMOTION_KINDS }).notNull(),
+  description: text("description"),
+  /** intro_apr / balance_transfer: promo APR (usually 0). */
+  promoApr: real("promo_apr"),
+  /** signup_bonus: spend target and bonus value. */
+  spendTargetCents: integer("spend_target_cents"),
+  spendProgressCents: integer("spend_progress_cents"),
+  bonusValueCents: integer("bonus_value_cents"),
+  /** activation: which reward rule (rotating quarter) this activation is for. */
+  rewardRuleId: integer("reward_rule_id").references(() => rewardRules.id, { onDelete: "cascade" }),
+  activated: integer("activated", { mode: "boolean" }),
+  startsOn: text("starts_on"),
+  endsOn: text("ends_on"),
+  completed: integer("completed", { mode: "boolean" }).notNull().default(false),
+});
+
+// ---------------------------------------------------------------- loans
+
+export const LOAN_TYPES = ["student", "auto", "mortgage", "personal", "other"] as const;
+
+export const loans = sqliteTable("loans", {
+  id: id(),
+  accountId: integer("account_id")
+    .notNull()
+    .unique()
+    .references(() => accounts.id, { onDelete: "cascade" }),
+  loanType: text("loan_type", { enum: LOAN_TYPES }).notNull().default("other"),
+  rate: real("rate").notNull(),
+  monthlyPaymentCents: integer("monthly_payment_cents").notNull(),
+  extraPaymentCents: integer("extra_payment_cents").notNull().default(0),
+  dueDay: integer("due_day"),
+  originalPrincipalCents: integer("original_principal_cents"),
+  termMonths: integer("term_months"),
+  startDate: text("start_date"),
+});
+
+// ---------------------------------------------------------------- income
+
+export const incomeSources = sqliteTable("income_sources", {
+  id: id(),
+  name: text("name").notNull(), // employer or "Side income"
+  kind: text("kind", { enum: ["salary", "hourly", "bonus", "side", "other"] }).notNull().default("salary"),
+  grossAnnualCents: integer("gross_annual_cents"),
+  payFrequency: text("pay_frequency", { enum: FREQUENCIES }).notNull().default("biweekly"),
+  nextPayday: text("next_payday"),
+  /** Typical net (take-home) per paycheck. */
+  netPerPaycheckCents: integer("net_per_paycheck_cents"),
+  /** Optional per-paycheck breakdown. */
+  pretax401kCents: integer("pretax_401k_cents"),
+  roth401kCents: integer("roth_401k_cents"),
+  healthCents: integer("health_cents"),
+  hsaFsaCents: integer("hsa_fsa_cents"),
+  taxesCents: integer("taxes_cents"),
+  otherDeductionsCents: integer("other_deductions_cents"),
+  depositAccountId: integer("deposit_account_id").references(() => accounts.id),
+  active: integer("active", { mode: "boolean" }).notNull().default(true),
+});
+
+export const paychecks = sqliteTable("paychecks", {
+  id: id(),
+  incomeSourceId: integer("income_source_id")
+    .notNull()
+    .references(() => incomeSources.id, { onDelete: "cascade" }),
+  payDate: text("pay_date").notNull(),
+  grossCents: integer("gross_cents").notNull(),
+  netCents: integer("net_cents").notNull(),
+  pretax401kCents: integer("pretax_401k_cents"),
+  roth401kCents: integer("roth_401k_cents"),
+  employerMatchCents: integer("employer_match_cents"),
+  taxesCents: integer("taxes_cents"),
+  otherDeductionsCents: integer("other_deductions_cents"),
+});
+
+// ---------------------------------------------------------------- retirement
+
+export const retirementSettings = sqliteTable("retirement_settings", {
+  id: id(),
+  accountId: integer("account_id")
+    .notNull()
+    .unique()
+    .references(() => accounts.id, { onDelete: "cascade" }),
+  /** 401k: % of gross. Roth IRA: unused (use annualContributionCents). */
+  traditionalPct: real("traditional_pct"),
+  rothPct: real("roth_pct"),
+  /** e.g. 100% match up to 4% of salary: matchRate 1.0, matchUpToPct 0.04. */
+  matchRate: real("match_rate"),
+  matchUpToPct: real("match_up_to_pct"),
+  /** Roth IRA planned contribution per year, and how much is in for the current tax year. */
+  annualContributionCents: integer("annual_contribution_cents"),
+  contributedThisYearCents: integer("contributed_this_year_cents"),
+  goalCents: integer("goal_cents"),
+  goalDate: text("goal_date"),
+  expectedReturn: real("expected_return").notNull().default(0.07),
+  vestedPct: real("vested_pct"),
+});
+
+/** IRS limits per year — data, not code. Update annually. */
+export const yearlyLimits = sqliteTable(
+  "yearly_limits",
+  {
+    id: id(),
+    year: integer("year").notNull(),
+    kind: text("kind", { enum: ["401k_employee", "401k_catchup", "ira", "ira_catchup", "hsa_self", "hsa_family"] }).notNull(),
+    amountCents: integer("amount_cents").notNull(),
+  },
+  (t) => [uniqueIndex("yearly_limits_year_kind").on(t.year, t.kind)],
+);
+
+// ---------------------------------------------------------------- savings & recurring
+
+export const savingsGoals = sqliteTable("savings_goals", {
+  id: id(),
+  name: text("name").notNull(),
+  targetCents: integer("target_cents").notNull(),
+  targetDate: text("target_date"),
+  linkedAccountId: integer("linked_account_id").references(() => accounts.id, { onDelete: "set null" }),
+  monthlyContributionCents: integer("monthly_contribution_cents"),
+  priority: integer("priority").notNull().default(0),
+});
+
+export const recurringExpenses = sqliteTable("recurring_expenses", {
+  id: id(),
+  name: text("name").notNull(),
+  kind: text("kind", { enum: ["subscription", "bill"] }).notNull().default("subscription"),
+  amountCents: integer("amount_cents").notNull(),
+  currency: text("currency", { enum: CURRENCIES }).notNull().default("USD"),
+  frequency: text("frequency", { enum: FREQUENCIES }).notNull().default("monthly"),
+  nextChargeOn: text("next_charge_on"),
+  paidWithAccountId: integer("paid_with_account_id").references(() => accounts.id, { onDelete: "set null" }),
+  category: text("category").notNull().default("other"),
+  active: integer("active", { mode: "boolean" }).notNull().default(true),
+});
+
+// ---------------------------------------------------------------- transactions
+
+export const transactions = sqliteTable(
+  "transactions",
+  {
+    id: id(),
+    date: text("date").notNull(),
+    /** Positive = money out (expense), negative = money in (refund/income). Original currency. */
+    amountCents: integer("amount_cents").notNull(),
+    currency: text("currency", { enum: CURRENCIES }).notNull().default("USD"),
+    amountUsdCents: integer("amount_usd_cents").notNull(),
+    fxRate: real("fx_rate"),
+    merchant: text("merchant"),
+    category: text("category").notNull().default("other"),
+    accountId: integer("account_id").references(() => accounts.id, { onDelete: "set null" }),
+    source: text("source", { enum: ["manual", "csv", "plaid"] }).notNull().default("manual"),
+    /** Provider id (Plaid) or content hash (CSV) for de-duplication. */
+    externalId: text("external_id"),
+    notes: text("notes"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("transactions_date").on(t.date),
+    uniqueIndex("transactions_source_external").on(t.source, t.externalId),
+  ],
+);
+
+// ---------------------------------------------------------------- FX
+
+export const fxRates = sqliteTable(
+  "fx_rates",
+  {
+    id: id(),
+    base: text("base", { enum: CURRENCIES }).notNull(),
+    quote: text("quote", { enum: CURRENCIES }).notNull(),
+    rate: real("rate").notNull(),
+    asOf: text("as_of").notNull(), // ISO timestamp of the provider's quote
+    provider: text("provider").notNull(),
+    fetchedAt: createdAt(),
+  },
+  (t) => [uniqueIndex("fx_rates_pair_asof").on(t.base, t.quote, t.asOf)],
+);
+
+// ---------------------------------------------------------------- settings
+
+export const appSettings = sqliteTable("app_settings", {
+  key: text("key").primaryKey(),
+  value: text("value").notNull(),
+});

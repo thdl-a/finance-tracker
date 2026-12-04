@@ -1,0 +1,126 @@
+/** Rule-based alerts derived from current data. Pure: give it the facts and today's date. */
+import { daysBetween, nextDayOfMonth, type ISODate } from "./dates";
+
+export type Severity = "info" | "warning" | "critical";
+
+export interface Alert {
+  kind: "activation" | "intro_apr_ending" | "payment_due" | "signup_bonus" | "subscription_charge" | "goal_behind" | "utilization";
+  severity: Severity;
+  message: string;
+  date?: ISODate;
+  refId?: number;
+}
+
+export interface AlertInputs {
+  today: ISODate;
+  cards: {
+    id: number;
+    name: string;
+    balanceCents: number;
+    creditLimitCents: number;
+    dueDay?: number | null;
+    autopay?: boolean;
+  }[];
+  activations: { ruleId: number; cardName: string; category: string; startsOn: ISODate; endsOn: ISODate; activated: boolean }[];
+  promotions: {
+    id: number;
+    cardName: string;
+    kind: string;
+    endsOn?: ISODate | null;
+    spendTargetCents?: number | null;
+    spendProgressCents?: number | null;
+    completed?: boolean;
+    cardBalanceCents?: number;
+  }[];
+  recurring: { id: number; name: string; amountCents: number; nextChargeOn?: ISODate | null }[];
+}
+
+const money = (c: number) => `$${(c / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+export function buildAlerts(i: AlertInputs): Alert[] {
+  const alerts: Alert[] = [];
+  const { today } = i;
+
+  for (const a of i.activations) {
+    if (a.activated || a.endsOn < today) continue;
+    const startsIn = daysBetween(today, a.startsOn);
+    if (startsIn > 14) continue;
+    alerts.push({
+      kind: "activation",
+      severity: startsIn <= 0 ? "critical" : "warning",
+      message:
+        startsIn <= 0
+          ? `${a.cardName}: ${a.category} bonus is live but not activated`
+          : `${a.cardName}: activate ${a.category} bonus (starts in ${startsIn} days)`,
+      date: a.startsOn,
+      refId: a.ruleId,
+    });
+  }
+
+  for (const p of i.promotions) {
+    if (p.completed || !p.endsOn || p.endsOn < today) continue;
+    const days = daysBetween(today, p.endsOn);
+    if ((p.kind === "intro_apr" || p.kind === "balance_transfer") && days <= 60 && (p.cardBalanceCents ?? 0) > 0) {
+      alerts.push({
+        kind: "intro_apr_ending",
+        severity: days <= 14 ? "critical" : "warning",
+        message: `${p.cardName}: promo APR ends in ${days} days with ${money(p.cardBalanceCents ?? 0)} balance`,
+        date: p.endsOn,
+        refId: p.id,
+      });
+    }
+    if (p.kind === "signup_bonus" && p.spendTargetCents && days <= 30) {
+      const left = p.spendTargetCents - (p.spendProgressCents ?? 0);
+      if (left > 0) {
+        alerts.push({
+          kind: "signup_bonus",
+          severity: days <= 7 ? "critical" : "warning",
+          message: `${p.cardName}: spend ${money(left)} more in ${days} days for the sign-up bonus`,
+          date: p.endsOn,
+          refId: p.id,
+        });
+      }
+    }
+  }
+
+  for (const c of i.cards) {
+    if (c.dueDay && c.balanceCents > 0) {
+      const due = nextDayOfMonth(today, c.dueDay);
+      const days = daysBetween(today, due);
+      if (days <= 7) {
+        alerts.push({
+          kind: "payment_due",
+          severity: c.autopay ? "info" : days <= 2 ? "critical" : "warning",
+          message: `${c.name}: payment due ${days === 0 ? "today" : `in ${days} days`}${c.autopay ? " (autopay on)" : ""}`,
+          date: due,
+          refId: c.id,
+        });
+      }
+    }
+    if (c.creditLimitCents > 0 && c.balanceCents / c.creditLimitCents >= 0.3) {
+      alerts.push({
+        kind: "utilization",
+        severity: c.balanceCents / c.creditLimitCents >= 0.5 ? "warning" : "info",
+        message: `${c.name}: ${Math.round((c.balanceCents / c.creditLimitCents) * 100)}% utilization`,
+        refId: c.id,
+      });
+    }
+  }
+
+  for (const r of i.recurring) {
+    if (!r.nextChargeOn) continue;
+    const days = daysBetween(today, r.nextChargeOn);
+    if (days >= 0 && days <= 7) {
+      alerts.push({
+        kind: "subscription_charge",
+        severity: "info",
+        message: `${r.name}: ${money(r.amountCents)} charges ${days === 0 ? "today" : `in ${days} days`}`,
+        date: r.nextChargeOn,
+        refId: r.id,
+      });
+    }
+  }
+
+  const rank: Record<Severity, number> = { critical: 0, warning: 1, info: 2 };
+  return alerts.sort((a, b) => rank[a.severity] - rank[b.severity] || (a.date ?? "9").localeCompare(b.date ?? "9"));
+}
