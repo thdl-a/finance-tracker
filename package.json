@@ -19,6 +19,7 @@
     "profile": "tsx src/profiles/cli.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.17.0",
     "@hookform/resolvers": "^7.0.10",
     "@libsql/client": "^0.18.0",
     "drizzle-orm": "^0.45.4",
