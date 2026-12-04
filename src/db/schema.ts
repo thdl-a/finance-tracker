@@ -83,7 +83,8 @@ export const cardProducts = sqliteTable(
     slug: text("slug"),
     issuer: text("issuer").notNull(),
     name: text("name").notNull(),
-    network: text("network", { enum: ["visa", "mastercard", "amex", "discover"] }).notNull(),
+    /** "store" = closed-loop store card (e.g. My Best Buy), not on a payment network. */
+    network: text("network", { enum: ["visa", "mastercard", "amex", "discover", "store"] }).notNull(),
     annualFeeCents: integer("annual_fee_cents").notNull().default(0),
     rewardCurrency: text("reward_currency", { enum: ["cash", "points", "miles"] }).notNull().default("cash"),
     /** Value of one point/mile in cents (cash back = 1). */
@@ -92,22 +93,37 @@ export const cardProducts = sqliteTable(
     baseRate: real("base_rate").notNull().default(0.01),
     source: text("source", { enum: OFFER_SOURCES }).notNull().default("manual"),
     verifiedAt: text("verified_at"),
+    confidence: text("confidence", { enum: ["verified", "likely", "uncertain"] }),
     sourceUrl: text("source_url"),
+    openToNewApplicants: integer("open_to_new_applicants", { mode: "boolean" }),
+    notes: text("notes"),
     createdAt: createdAt(),
   },
   (t) => [uniqueIndex("card_products_slug").on(t.slug)],
 );
 
-/** Flat, tiered and rotating rewards. Rotating = rules with startsOn/endsOn + requiresActivation. */
+export const CAP_PERIODS = ["month", "quarter", "year", "billing_cycle"] as const;
+
+/**
+ * Reward rules.
+ *  - fixed: a category always earns `rate` (optionally capped).
+ *  - rotating: a dated quarter (startsOn/endsOn) that usually requires activation.
+ *  - top_category: earns `rate` on whichever of `eligibleCategories` has the most spend (Citi Custom Cash).
+ * Rules sharing a `capGroup` share one cap (e.g. Citi Dividend's annual cap across quarters).
+ */
 export const rewardRules = sqliteTable("reward_rules", {
   id: id(),
   cardProductId: integer("card_product_id")
     .notNull()
     .references(() => cardProducts.id, { onDelete: "cascade" }),
+  kind: text("kind", { enum: ["fixed", "rotating", "top_category"] }).notNull().default("fixed"),
   category: text("category").notNull(), // reward category key, see src/core/categories.ts
+  /** JSON array of category keys, for top_category rules. */
+  eligibleCategories: text("eligible_categories", { mode: "json" }).$type<string[]>(),
   rate: real("rate").notNull(), // 0.05 = 5%
   capCents: integer("cap_cents"), // spend cap at `rate`; above cap earns baseRate
-  capPeriod: text("cap_period", { enum: ["month", "quarter", "year"] }),
+  capPeriod: text("cap_period", { enum: CAP_PERIODS }),
+  capGroup: text("cap_group"),
   startsOn: text("starts_on"),
   endsOn: text("ends_on"),
   requiresActivation: integer("requires_activation", { mode: "boolean" }).notNull().default(false),
@@ -316,6 +332,35 @@ export const fxRates = sqliteTable(
     fetchedAt: createdAt(),
   },
   (t) => [uniqueIndex("fx_rates_pair_asof").on(t.base, t.quote, t.asOf)],
+);
+
+// ---------------------------------------------------------------- change history (undo)
+
+/** One user action (e.g. "Updated balances") = one batch of row-level changes. */
+export const changeBatches = sqliteTable("change_batches", {
+  id: id(),
+  label: text("label").notNull(),
+  createdAt: createdAt(),
+  /** Set on a batch once it has been reverted, pointing at the batch that reverted it. */
+  revertedByBatchId: integer("reverted_by_batch_id"),
+  /** Set on a revert batch, pointing at the batch it reverted. */
+  revertOfBatchId: integer("revert_of_batch_id"),
+});
+
+export const changeLog = sqliteTable(
+  "change_log",
+  {
+    id: id(),
+    batchId: integer("batch_id")
+      .notNull()
+      .references(() => changeBatches.id, { onDelete: "cascade" }),
+    tableName: text("table_name").notNull(),
+    rowPk: text("row_pk").notNull(),
+    action: text("action", { enum: ["insert", "update", "delete"] }).notNull(),
+    before: text("before", { mode: "json" }).$type<Record<string, unknown> | null>(),
+    after: text("after", { mode: "json" }).$type<Record<string, unknown> | null>(),
+  },
+  (t) => [index("change_log_batch").on(t.batchId)],
 );
 
 // ---------------------------------------------------------------- settings

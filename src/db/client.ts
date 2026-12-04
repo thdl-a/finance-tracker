@@ -1,25 +1,92 @@
+/**
+ * Database connections. Each profile has its own SQLite file; connections are cached per profile
+ * and migrations run automatically the first time a profile is opened in a process.
+ */
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
 import { createClient, type Client } from "@libsql/client";
 import { drizzle, type LibSQLDatabase } from "drizzle-orm/libsql";
+import { migrate } from "drizzle-orm/libsql/migrator";
 import * as schema from "./schema";
-import { databaseUrl } from "./env";
+import { migrationsDir } from "./env";
 
 export type DB = LibSQLDatabase<typeof schema>;
 
-export function createDb(url = databaseUrl(), encryptionKey = process.env.DATABASE_ENCRYPTION_KEY || undefined): {
+export interface OpenDb {
   db: DB;
   client: Client;
-} {
-  const client = createClient({ url, encryptionKey });
-  return { db: drizzle(client, { schema }), client };
+  file: string;
 }
 
-// Reuse one connection across hot reloads in dev.
-const globalForDb = globalThis as unknown as { __financeDb?: { db: DB; client: Client } };
+export function fileUrl(file: string): string {
+  // libSQL wants forward slashes, also on Windows.
+  return "file:" + file.split(path.sep).join("/");
+}
 
-export function getDb(): DB {
-  if (!globalForDb.__financeDb) {
-    globalForDb.__financeDb = createDb();
-    void globalForDb.__financeDb.client.execute("PRAGMA foreign_keys = ON");
+export function openDbFile(file: string, encryptionKey?: string): OpenDb {
+  const client = createClient({ url: fileUrl(file), encryptionKey: encryptionKey || undefined });
+  return { db: drizzle(client, { schema }), client, file };
+}
+
+/** Number of migrations in the journal that this database hasn't applied yet. */
+export async function pendingMigrationCount(client: Client): Promise<number> {
+  const journalPath = path.join(migrationsDir(), "meta", "_journal.json");
+  if (!existsSync(journalPath)) return 0;
+  const journal = JSON.parse(readFileSync(journalPath, "utf8")) as { entries: unknown[] };
+  const exists = await client.execute(
+    "SELECT name FROM sqlite_master WHERE type='table' AND name='__drizzle_migrations'",
+  );
+  if (exists.rows.length === 0) return journal.entries.length;
+  const applied = await client.execute("SELECT COUNT(*) AS n FROM __drizzle_migrations");
+  return journal.entries.length - Number(applied.rows[0].n);
+}
+
+export async function migrateDb(open: OpenDb): Promise<void> {
+  await migrate(open.db, { migrationsFolder: migrationsDir() });
+}
+
+// ---------------------------------------------------------------- per-profile cache
+
+const cache = globalThis as unknown as { __financeDbs?: Map<string, Promise<OpenDb>> };
+const conns = (cache.__financeDbs ??= new Map());
+
+export type BeforeMigrateHook = (profileId: string, open: OpenDb) => Promise<void>;
+let beforeMigrate: BeforeMigrateHook | undefined;
+/** Registered by the profiles module so it can take a restore point before schema upgrades. */
+export function setBeforeMigrateHook(hook: BeforeMigrateHook) {
+  beforeMigrate = hook;
+}
+
+export function getCachedConnection(profileId: string, file: string, encryptionKey?: string): Promise<OpenDb> {
+  let p = conns.get(profileId);
+  if (!p) {
+    p = (async () => {
+      const existed = existsSync(file);
+      const open = openDbFile(file, encryptionKey);
+      await open.client.execute("PRAGMA foreign_keys = ON");
+      if ((await pendingMigrationCount(open.client)) > 0) {
+        if (beforeMigrate && existed) await beforeMigrate(profileId, open);
+        await migrateDb(open);
+      }
+      return open;
+    })();
+    p.catch(() => conns.delete(profileId));
+    conns.set(profileId, p);
   }
-  return globalForDb.__financeDb.db;
+  return p;
+}
+
+export async function closeConnection(profileId: string): Promise<void> {
+  const p = conns.get(profileId);
+  if (!p) return;
+  conns.delete(profileId);
+  try {
+    (await p).client.close();
+  } catch {
+    // already closed / failed to open
+  }
+}
+
+export async function closeAllConnections(): Promise<void> {
+  await Promise.all([...conns.keys()].map(closeConnection));
 }

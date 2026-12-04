@@ -1,0 +1,23 @@
+/** Reference data every new profile starts with. Idempotent. Not recorded in undo history. */
+import type { DB } from "./client";
+import { yearlyLimits } from "./schema";
+
+/**
+ * IRS limits (dollars). Update yearly; values for a year are only added if missing,
+ * so user edits are never overwritten. 2027 limits: add when the IRS publishes them.
+ */
+export const IRS_LIMITS: { year: number; kind: (typeof yearlyLimits.$inferInsert)["kind"]; dollars: number }[] = [
+  { year: 2026, kind: "401k_employee", dollars: 24_500 },
+  { year: 2026, kind: "401k_catchup", dollars: 8_000 },
+  { year: 2026, kind: "ira", dollars: 7_500 },
+  { year: 2026, kind: "ira_catchup", dollars: 1_100 },
+  { year: 2026, kind: "hsa_self", dollars: 4_400 },
+  { year: 2026, kind: "hsa_family", dollars: 8_750 },
+];
+
+export async function seedProfile(db: DB) {
+  await db
+    .insert(yearlyLimits)
+    .values(IRS_LIMITS.map((l) => ({ year: l.year, kind: l.kind, amountCents: l.dollars * 100 })))
+    .onConflictDoNothing();
+}

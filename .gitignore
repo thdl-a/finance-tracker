@@ -42,7 +42,9 @@ yarn-error.log*
 next-env.d.ts
 
 # ---- personal financial data: NEVER commit ----
-/data/*.db
+/data/*
+!/data/.gitkeep
+/ci-data/
 *.db
 *.db-journal
 *.db-wal

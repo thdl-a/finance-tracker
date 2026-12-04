@@ -33,7 +33,10 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
-      - run: npm run db:migrate
+      - name: Profile + migration smoke test
+        run: |
+          npm run profile -- create "CI"
+          npm run db:migrate
         env:
-          DATABASE_URL: file:./data/ci.db
+          DATA_DIR: ./ci-data
       - run: npm run build
