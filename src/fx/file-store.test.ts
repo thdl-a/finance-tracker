@@ -5,7 +5,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { createFileRateStore } from "./file-store";
 
 const dir = mkdtempSync(path.join(tmpdir(), "fx-store-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
+afterAll(() => rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
 
 describe("file rate store", () => {
   it("persists latest and history across instances", async () => {

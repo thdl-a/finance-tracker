@@ -4,6 +4,7 @@
  */
 import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
 import path from "node:path";
+import { withFileRetry } from "./fs-retry";
 import { closeConnection, setBeforeMigrateHook, type OpenDb } from "@/db/client";
 import { getProfile, openProfileDb, paths, ProfileError } from "./registry";
 
@@ -92,8 +93,8 @@ export async function restoreFromPoint(profileId: string, restorePointId: string
   const before = await createRestorePoint(profileId, `before restoring ${rp.label}`, "auto");
   await closeConnection(profileId);
   const dbFile = paths.dbFile(profileId);
-  for (const suffix of ["-wal", "-shm", "-journal"]) rmSync(dbFile + suffix, { force: true });
-  copyFileSync(path.join(paths.restorePointsDir(profileId), `${rp.id}.db`), dbFile);
+  for (const suffix of ["-wal", "-shm", "-journal"]) withFileRetry(() => rmSync(dbFile + suffix, { force: true }));
+  withFileRetry(() => copyFileSync(path.join(paths.restorePointsDir(profileId), `${rp.id}.db`), dbFile));
   await openProfileDb(profileId); // reopen (and migrate if the restore point predates a schema change)
   return before;
 }

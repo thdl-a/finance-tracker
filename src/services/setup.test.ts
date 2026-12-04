@@ -21,7 +21,7 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   await closeAllConnections();
-  rmSync(dir, { recursive: true, force: true });
+  rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 describe("setup services → dashboard", () => {

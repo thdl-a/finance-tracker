@@ -20,7 +20,7 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   await closeAllConnections();
-  rmSync(dir, { recursive: true, force: true });
+  rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 const product = async (slug: string) => (await db.select().from(cardProducts).where(eq(cardProducts.slug, slug)))[0];

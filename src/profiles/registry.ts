@@ -12,6 +12,7 @@ import { randomBytes } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
+import { sleepSync } from "./fs-retry";
 import { closeConnection, getCachedConnection, type OpenDb } from "@/db/client";
 import { dataDir } from "@/db/env";
 import { seedProfile } from "@/db/seed-profile";
@@ -178,7 +179,7 @@ export async function createProfile(input: { name: string; color?: Profile["colo
     await closeConnection(id);
     const latest = readRegistry();
     writeRegistry({ ...latest, profiles: latest.profiles.filter((p) => p.id !== id) });
-    rmSync(paths.profileDir(id), { recursive: true, force: true });
+    rmSync(paths.profileDir(id), { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
     throw err;
   }
   return profile;
@@ -274,15 +275,28 @@ export function purgeDeletedProfile(trashId: string) {
   if (!/^p_[a-z0-9]{10}__[\w-]+$/.test(trashId)) throw new ProfileError("Invalid id.", "invalid");
   const dir = path.join(paths.trashDir(), trashId);
   if (!existsSync(dir)) throw new ProfileError("Deleted profile not found.", "not_found");
-  rmSync(dir, { recursive: true, force: true });
+  rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 }
 
-/** rename() fails across volumes (and on some synced folders); fall back to copy + delete. */
+/**
+ * Move a folder. Windows can keep a just-closed SQLite file locked for a moment (and antivirus or
+ * sync clients may briefly hold it), so retry; rename() also fails across volumes, so fall back to
+ * copy + delete.
+ */
 function moveDir(src: string, dest: string) {
-  try {
-    renameSync(src, dest);
-  } catch {
-    cpSync(src, dest, { recursive: true });
-    rmSync(src, { recursive: true, force: true });
+  for (let attempt = 0; ; attempt++) {
+    try {
+      renameSync(src, dest);
+      return;
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if ((code === "EPERM" || code === "EBUSY" || code === "EACCES") && attempt < 20) {
+        sleepSync(100);
+        continue;
+      }
+      break;
+    }
   }
+  cpSync(src, dest, { recursive: true });
+  rmSync(src, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 }
