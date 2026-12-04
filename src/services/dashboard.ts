@@ -9,6 +9,7 @@ import {
   loans,
   recurringExpenses,
   cardPromotions,
+  rewardRules,
 } from "@/db/schema";
 import { latestBalances, netWorth, utilization } from "@/core/networth";
 import { monthlyCashFlow } from "@/core/cashflow";
@@ -16,7 +17,7 @@ import { buildAlerts } from "@/core/alerts";
 import { today as todayFn } from "@/core/dates";
 
 export async function loadDashboard(db: DB, today = todayFn()) {
-  const [accts, snaps, cards, products, loanRows, income, recurring, promos] = await Promise.all([
+  const [accts, snaps, cards, products, loanRows, income, recurring, promos, rules] = await Promise.all([
     db.select().from(accounts),
     db.select().from(balanceSnapshots),
     db.select().from(creditCards),
@@ -25,6 +26,7 @@ export async function loadDashboard(db: DB, today = todayFn()) {
     db.select().from(incomeSources),
     db.select().from(recurringExpenses),
     db.select().from(cardPromotions),
+    db.select().from(rewardRules),
   ]);
   const live = accts.filter((a) => !a.archived);
   const latest = latestBalances(snaps);
@@ -63,8 +65,17 @@ export async function loadDashboard(db: DB, today = todayFn()) {
   const alerts = buildAlerts({
     today,
     cards: cardViews,
-    activations: [],
-    promotions: promos.map((p) => ({
+    activations: promos
+      .filter((p) => p.kind === "activation" && p.startsOn && p.endsOn && cardById.has(p.creditCardId))
+      .map((p) => ({
+        ruleId: p.rewardRuleId ?? p.id,
+        cardName: cardById.get(p.creditCardId)!.name,
+        category: rules.find((r) => r.id === p.rewardRuleId)?.category ?? "bonus",
+        startsOn: p.startsOn!,
+        endsOn: p.endsOn!,
+        activated: !!p.activated,
+      })),
+    promotions: promos.filter((p) => p.kind !== "activation").map((p) => ({
       id: p.id,
       cardName: cardById.get(p.creditCardId)?.name ?? "Card",
       kind: p.kind,

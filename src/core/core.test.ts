@@ -294,3 +294,20 @@ describe("alerts", () => {
     expect(alerts[0].severity).not.toBe("info");
   });
 });
+
+describe("reward state → quote context", () => {
+  it("advice accounts for a cap already used up", async () => {
+    const { rewardState, quoteContext, quoteCard } = await import("./rewards");
+    const card = {
+      id: 1,
+      name: "R",
+      baseRate: 0.01,
+      centsPerPoint: 1,
+      activatedRuleIds: new Set([10]),
+      rules: [{ id: 10, kind: "rotating" as const, category: "gas", rate: 0.05, capCents: 150_000, capPeriod: "quarter" as const, startsOn: "2027-01-01", endsOn: "2027-03-31", requiresActivation: true }],
+    };
+    const state = rewardState([card], [{ date: "2027-01-05", amountUsdCents: 150_000, category: "gas", cardId: 1 }]);
+    expect(quoteCard(card, "gas", "2027-02-01", quoteContext(state)).valueRate).toBe(0.01);
+    expect(quoteCard(card, "gas", "2027-02-01").valueRate).toBe(0.05);
+  });
+});

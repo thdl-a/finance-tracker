@@ -56,4 +56,17 @@ test("create profile → setup → dashboard → update balance → undo", async
   await expect(page.getByRole("main").getByRole("button", { name: "Redo" })).toBeVisible();
   // …and the sidebar offers Redo too.
   await expect(page.getByRole("complementary").getByRole("button", { name: /Redo/ })).toBeVisible();
+
+  // Cards & rewards: enter this quarter's Freedom Flex categories, then mark activated.
+  await page.goto("/cards");
+  await expect(page.getByRole("heading", { name: "Cards & rewards" })).toBeVisible();
+  const firstQuarter = page.locator("form", { hasText: "Not entered yet" }).first();
+  await firstQuarter.getByLabel("Groceries").check();
+  await firstQuarter.getByRole("button", { name: /Save Q/ }).click();
+  await expect(page.getByText("not activated — mark done").first()).toBeVisible();
+  await page.getByText("not activated — mark done").first().click();
+  await expect(page.getByText("✓ activated").first()).toBeVisible();
+  const groceriesRow = page.locator("tr", { hasText: "Groceries" });
+  await expect(groceriesRow).toContainText("Freedom Flex");
+  await expect(groceriesRow).toContainText("5%");
 });

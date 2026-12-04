@@ -166,6 +166,15 @@ export function topCategories(cards: CardForRewards[], txns: SpendTxn[]): Map<st
  * activation, and top-category selection. Spend above a cap earns the base rate.
  */
 export function estimateRewards(cards: CardForRewards[], txns: SpendTxn[]): Map<number, number> {
+  return rewardState(cards, txns).earned;
+}
+
+/**
+ * Full rewards state from spending: earned value per card, spend counted toward each cap bucket,
+ * and top-category winners. Feed `quoteContext(state)` to `quoteCard`/`bestCardsFor` so the
+ * "best card" advice accounts for caps already used and the current top category.
+ */
+export function rewardState(cards: CardForRewards[], txns: SpendTxn[]) {
   const byCard = new Map(cards.map((c) => [c.id, c]));
   const winners = topCategories(cards, txns);
   const capUsed = new Map<string, number>();
@@ -203,5 +212,16 @@ export function estimateRewards(cards: CardForRewards[], txns: SpendTxn[]): Map<
     value += remaining * card.baseRate * card.centsPerPoint;
     earned.set(card.id, (earned.get(card.id) ?? 0) + value);
   }
-  return new Map([...earned].map(([k, v]) => [k, Math.round(v)]));
+  return {
+    earned: new Map([...earned].map(([k, v]) => [k, Math.round(v)])),
+    capUsed,
+    winners,
+  };
+}
+
+export function quoteContext(state: ReturnType<typeof rewardState>): QuoteContext {
+  return {
+    spent: (key) => state.capUsed.get(key) ?? 0,
+    topCategory: (cardId, ruleId, start) => state.winners.get(`${cardId}|${ruleId}|${start}`),
+  };
 }
