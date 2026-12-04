@@ -81,10 +81,11 @@ export function getCachedConnection(profileId: string, file: string, encryptionK
 /**
  * @libsql/client's close() leaves the SQLite file open until its prepared statements are garbage
  * collected. Harmless on macOS/Linux, but Windows refuses to move or delete an open file, so after
- * closing we force a GC pass (gc is exposed at runtime; no `--expose-gc` flag needed).
+ * closing we force a GC pass (gc is exposed at runtime; no `--expose-gc` flag needed). The native
+ * finalizers that actually close the file run on a later event-loop turn, so we yield after each pass.
  */
 let gcFn: (() => void) | undefined;
-export function releaseFileHandles() {
+function collectGarbage() {
   try {
     if (!gcFn) {
       v8.setFlagsFromString("--expose_gc");
@@ -93,6 +94,13 @@ export function releaseFileHandles() {
     gcFn();
   } catch {
     // GC not available in this runtime; callers still retry file operations.
+  }
+}
+const nextTurn = () => new Promise<void>((r) => setImmediate(r));
+export async function releaseFileHandles() {
+  for (let i = 0; i < 2; i++) {
+    collectGarbage();
+    await nextTurn();
   }
 }
 
@@ -105,7 +113,7 @@ export async function closeConnection(profileId: string): Promise<void> {
   } catch {
     // already closed / failed to open
   }
-  releaseFileHandles();
+  await releaseFileHandles();
 }
 
 export async function closeAllConnections(): Promise<void> {
