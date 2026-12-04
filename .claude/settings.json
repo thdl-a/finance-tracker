@@ -1,0 +1,73 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npm ci)",
+      "Bash(npm test *)",
+      "Bash(npm run lint *)",
+      "Bash(npm run typecheck *)",
+      "Bash(npm run test *)",
+      "Bash(npm run build *)",
+      "Bash(npm run db:migrate *)",
+      "Bash(npx vitest *)",
+      "Bash(npx tsc *)",
+      "Bash(npx eslint *)",
+      "Bash(npx drizzle-kit generate *)",
+      "Bash(npx tsx *)",
+      "Bash(git status *)",
+      "Bash(git diff *)",
+      "Bash(git log *)",
+      "Bash(git show *)",
+      "Bash(git branch *)",
+      "Bash(git worktree list *)",
+      "Bash(git add *)",
+      "Bash(git commit *)",
+      "Edit(/src/**)",
+      "Edit(/data/catalog/**)",
+      "Edit(/.claude/worktrees/**)",
+      "WebSearch",
+      "WebFetch(domain:americanexpress.com)",
+      "WebFetch(domain:www.americanexpress.com)",
+      "WebFetch(domain:capitalone.com)",
+      "WebFetch(domain:www.capitalone.com)",
+      "WebFetch(domain:discover.com)",
+      "WebFetch(domain:www.discover.com)",
+      "WebFetch(domain:citi.com)",
+      "WebFetch(domain:www.citi.com)",
+      "WebFetch(domain:citibank.com)",
+      "WebFetch(domain:online.citi.com)",
+      "WebFetch(domain:chase.com)",
+      "WebFetch(domain:www.chase.com)",
+      "WebFetch(domain:creditcards.chase.com)",
+      "WebFetch(domain:bestbuy.com)",
+      "WebFetch(domain:www.bestbuy.com)",
+      "WebFetch(domain:frankfurter.app)",
+      "WebFetch(domain:api.frankfurter.app)",
+      "WebFetch(domain:frankfurter.dev)",
+      "WebFetch(domain:api.frankfurter.dev)",
+      "WebFetch(domain:openexchangerates.org)",
+      "WebFetch(domain:docs.openexchangerates.org)",
+      "WebFetch(domain:exchangerate-api.com)",
+      "WebFetch(domain:www.exchangerate-api.com)",
+      "WebFetch(domain:alphavantage.co)",
+      "WebFetch(domain:www.alphavantage.co)",
+      "WebFetch(domain:twelvedata.com)",
+      "WebFetch(domain:ecb.europa.eu)",
+      "WebFetch(domain:www.ecb.europa.eu)"
+    ],
+    "deny": [
+      "Bash(rm -rf *)",
+      "Edit(**/.env*)",
+      "Read(**/.env.local)"
+    ],
+    "ask": [
+      "Bash(git push *)",
+      "Bash(npm install *)",
+      "Bash(npm i *)"
+    ]
+  },
+  "worktree": {
+    "symlinkDirectories": [
+      "node_modules"
+    ]
+  }
+}
