@@ -333,3 +333,12 @@ describe("catch-up eligibility", () => {
     expect(catchUpEligibility(1962, 2026)).toEqual({ age: 64, k401: "standard", ira: true });
   });
 });
+
+describe("IRA tax-year window", () => {
+  it("keeps the prior year open until April 15", async () => {
+    const { openIraTaxYears } = await import("./retirement");
+    expect(openIraTaxYears("2027-02-10").map((y) => y.taxYear)).toEqual([2026, 2027]);
+    expect(openIraTaxYears("2027-04-15").map((y) => y.taxYear)).toEqual([2026, 2027]);
+    expect(openIraTaxYears("2027-04-16")).toEqual([{ taxYear: 2027, deadline: "2028-04-15" }]);
+  });
+});

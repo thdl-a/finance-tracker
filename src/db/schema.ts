@@ -258,7 +258,10 @@ export const retirementSettings = sqliteTable("retirement_settings", {
   /** e.g. 100% match up to 4% of salary: matchRate 1.0, matchUpToPct 0.04. */
   matchRate: real("match_rate"),
   matchUpToPct: real("match_up_to_pct"),
-  /** Roth IRA planned contribution per year, and how much is in for the current tax year. */
+  /**
+   * Roth IRA planned contribution per year. `contributedThisYearCents` is legacy (pre-0004): it was
+   * backfilled into ira_contributions and is no longer read.
+   */
   annualContributionCents: integer("annual_contribution_cents"),
   contributedThisYearCents: integer("contributed_this_year_cents"),
   goalCents: integer("goal_cents"),
@@ -266,6 +269,25 @@ export const retirementSettings = sqliteTable("retirement_settings", {
   expectedReturn: real("expected_return").notNull().default(0.07),
   vestedPct: real("vested_pct"),
 });
+
+/**
+ * IRA contributions, each tagged with the tax year it counts toward. Contributions made from
+ * Jan 1 to the filing deadline (~Apr 15) can count toward the previous tax year.
+ */
+export const iraContributions = sqliteTable(
+  "ira_contributions",
+  {
+    id: id(),
+    accountId: integer("account_id")
+      .notNull()
+      .references(() => accounts.id, { onDelete: "cascade" }),
+    date: text("date").notNull(),
+    taxYear: integer("tax_year").notNull(),
+    amountCents: integer("amount_cents").notNull(),
+    note: text("note"),
+  },
+  (t) => [index("ira_contributions_account_year").on(t.accountId, t.taxYear)],
+);
 
 /** IRS limits per year — data, not code. Update annually. */
 export const yearlyLimits = sqliteTable(

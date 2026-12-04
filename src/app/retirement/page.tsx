@@ -3,7 +3,9 @@ import { Suspense } from "react";
 import { requireProfile } from "@/server/profile-context";
 import { loadRetirement } from "@/services/retirement";
 import { formatMoney, formatPct } from "@/core/money";
-import { Card, Empty, PageHeader } from "@/components/ui";
+import { Button, Card, Empty, Input, PageHeader, Select } from "@/components/ui";
+import { ActionForm } from "@/components/action-form";
+import { addIraContributionAction, deleteIraContributionAction } from "@/app/actions/retirement";
 import { ProjectionChart } from "./projection-chart";
 
 export default function RetirementPage() {
@@ -95,15 +97,55 @@ async function Retirement() {
             </Card>
           ))}
 
-          {v.roth.map(({ account, plan, goalCents, goalDate }) => (
+          {v.roth.map(({ account, plan, goalCents, goalDate, taxYears, contributions }) => (
             <Card key={account.id} title={/roth/i.test(account.name) ? account.name : `${account.name} (Roth IRA)`}>
               <p className="mb-3 text-2xl font-semibold tabular-nums">{m(account.balanceCents)}</p>
-              <dl className="grid gap-1.5">
-                <Row label={`Contributed in ${v.year}`} value={m(plan.contributedCents)} />
-                <Row label={`${v.year} IRA limit`} value={plan.limitCents == null ? "not set" : m(plan.limitCents)} />
-                <Row label="Room left this year" value={plan.roomLeftCents == null ? "n/a" : m(plan.roomLeftCents)} />
-              </dl>
-              {plan.limitCents != null && <div className="mt-3"><Bar value={plan.contributedCents} max={plan.limitCents} label="Share of IRA limit used" /></div>}
+              {taxYears.map((ty) => (
+                <div key={ty.taxYear} className="mb-3">
+                  <dl className="grid gap-1.5">
+                    <Row label={`Contributed for ${ty.taxYear}`} value={m(ty.contributedCents)} />
+                    <Row label={`${ty.taxYear} IRA limit`} value={ty.limitCents == null ? "not set" : m(ty.limitCents)} />
+                    <Row label={ty.taxYear === v.year ? "Room left this year" : `Room left for ${ty.taxYear}`} value={ty.roomLeftCents == null ? "n/a" : m(ty.roomLeftCents)} />
+                  </dl>
+                  {ty.taxYear !== v.year && (
+                    <p className="mt-1 text-xs font-medium text-amber-700 dark:text-amber-400">
+                      You can still contribute for {ty.taxYear} until {ty.deadline} (tax filing deadline).
+                    </p>
+                  )}
+                  {ty.limitCents != null && <div className="mt-2"><Bar value={ty.contributedCents} max={ty.limitCents} label={`Share of ${ty.taxYear} limit used`} /></div>}
+                </div>
+              ))}
+              <details className="mb-1 text-sm">
+                <summary className="cursor-pointer text-slate-500">Record a contribution{contributions.length > 0 ? ` (${contributions.length} recorded)` : ""}</summary>
+                <ActionForm action={addIraContributionAction} className="mt-2 flex flex-wrap items-center gap-2" resetOnSuccess>
+                  <input type="hidden" name="accountId" value={account.id} />
+                  <Input name="amount" inputMode="decimal" placeholder="Amount" aria-label="Contribution amount" className="w-28" required />
+                  <Input name="date" type="date" defaultValue={v.now} aria-label="Contribution date" required />
+                  <Select name="taxYear" defaultValue={v.year} aria-label="Tax year">
+                    {taxYears.map((ty) => (
+                      <option key={ty.taxYear} value={ty.taxYear}>
+                        for {ty.taxYear}
+                      </option>
+                    ))}
+                  </Select>
+                  <Button variant="secondary">Add</Button>
+                </ActionForm>
+                {contributions.length > 0 && (
+                  <ul className="mt-2 divide-y divide-slate-100 text-xs dark:divide-slate-800">
+                    {contributions.map((c) => (
+                      <li key={c.id} className="flex items-center gap-2 py-1">
+                        <span className="tabular-nums">{c.date}</span>
+                        <span className="tabular-nums font-medium">{m(c.amountCents)}</span>
+                        <span className="text-slate-500">for {c.taxYear}{c.note ? ` · ${c.note}` : ""}</span>
+                        <form action={deleteIraContributionAction} className="ml-auto">
+                          <input type="hidden" name="id" value={c.id} />
+                          <button className="text-slate-400 hover:text-rose-600" aria-label={`Remove ${c.date} contribution`}>remove</button>
+                        </form>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </details>
               {plan.goal && goalCents && goalDate ? (
                 <div className="mt-4 border-t border-slate-200 pt-3 dark:border-slate-800">
                   <p className="mb-1 text-sm font-medium">Goal: {m(goalCents)} by {goalDate}</p>

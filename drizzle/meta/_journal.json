@@ -29,6 +29,13 @@
       "when": 1796410307069,
       "tag": "0003_transactions_import_fields",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1796416266261,
+      "tag": "0004_ira_contributions",
+      "breakpoints": true
     }
   ]
 }

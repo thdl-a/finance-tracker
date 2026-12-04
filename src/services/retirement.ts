@@ -1,7 +1,10 @@
-/** Retirement read model: 401(k) match/limits and Roth IRA goal feasibility. Read-only. */
+/** Retirement: 401(k) match/limits, Roth IRA goal feasibility, and IRA contributions by tax year. */
+import { eq } from "drizzle-orm";
+import { z } from "zod";
 import type { DB } from "@/db/client";
-import { yearlyLimits } from "@/db/schema";
-import { catchUpEligibility, contributionRoom, employerMatchAnnualCents, matchGap, rothGoalCheck } from "@/core/retirement";
+import { recordChanges } from "@/db/history";
+import { accounts, iraContributions, yearlyLimits } from "@/db/schema";
+import { catchUpEligibility, openIraTaxYears, contributionRoom, employerMatchAnnualCents, matchGap, rothGoalCheck } from "@/core/retirement";
 import { monthsBetween, PERIODS_PER_YEAR, today, type Frequency } from "@/core/dates";
 import { loadOverview } from "./overview";
 
@@ -135,7 +138,11 @@ export async function loadRetirement(
   now = today(),
   opts: { birthYear?: number | null } = {},
 ) {
-  const [ov, limitRows] = await Promise.all([loadOverview(db), db.select().from(yearlyLimits)]);
+  const [ov, limitRows, contribRows] = await Promise.all([
+    loadOverview(db),
+    db.select().from(yearlyLimits),
+    db.select().from(iraContributions),
+  ]);
   const year = Number(now.slice(0, 4));
   const catchUp = catchUpEligibility(opts.birthYear, year);
   const k401CatchUpKind = catchUp.k401 === "super" ? "401k_catchup_60_63" : catchUp.k401 === "standard" ? "401k_catchup" : null;
@@ -174,13 +181,34 @@ export async function loadRetirement(
     const r = ov.retirement.find((x) => x.account.id === k.account.id)!;
     k.monthlyTotalCents = Math.round((k.plan.employeeAnnualCents + employerMatchAnnualCents(grossAnnualCents, k.plan.employeePct, r.matchRate ?? 0, r.matchUpToPct ?? 0)) / 12);
   }
+  const iraLimitFor = (taxYear: number) =>
+    withCatchUp(
+      resolveLimit(limitRows, "ira", taxYear),
+      catchUpEligibility(opts.birthYear, taxYear).ira ? resolveLimit(limitRows, "ira_catchup", taxYear) : null,
+    ).amountCents;
+  const openYears = openIraTaxYears(now);
   const roth = ov.retirement
     .filter((r) => r.account.type === "roth_ira")
-    .map((r) => ({
+    .map((r) => {
+      const mine = contribRows.filter((c) => c.accountId === r.account.id);
+      const sumFor = (ty: number) => mine.filter((c) => c.taxYear === ty).reduce((s, c) => s + c.amountCents, 0);
+      const taxYears = openYears.map(({ taxYear, deadline }) => {
+        const limitCents = taxYear === year ? limitIra.amountCents : iraLimitFor(taxYear);
+        const contributedCents = sumFor(taxYear);
+        return { taxYear, deadline, contributedCents, limitCents, roomLeftCents: limitCents == null ? null : contributionRoom(limitCents, contributedCents) };
+      });
+      const recent = mine
+        .filter((c) => openYears.some((y) => y.taxYear === c.taxYear))
+        .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
+      return { r, taxYears, recent, contributedThisYear: sumFor(year) };
+    })
+    .map(({ r, taxYears, recent, contributedThisYear }) => ({
       account: r.account,
+      taxYears,
+      contributions: recent,
       plan: planRoth({
         balanceCents: r.account.balanceCents,
-        contributedThisYearCents: r.contributedThisYearCents,
+        contributedThisYearCents: contributedThisYear,
         limitCents: limitIra.amountCents,
         goalCents: r.goalCents,
         goalDate: r.goalDate,
@@ -223,3 +251,29 @@ export async function loadRetirement(
 }
 export type RetirementView = Awaited<ReturnType<typeof loadRetirement>>;
 export type ProjectionSeed = RetirementView["projectionSeeds"][number];
+
+// ---------------------------------------------------------------- writes
+
+export const IraContributionInput = z.object({
+  accountId: z.number().int(),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  taxYear: z.number().int(),
+  amountCents: z.number().int().positive(),
+  note: z.string().trim().max(200).optional(),
+});
+
+/** Record an IRA contribution; the tax year must be open on the contribution date. */
+export async function addIraContribution(db: DB, input: z.input<typeof IraContributionInput>) {
+  const v = IraContributionInput.parse(input);
+  const open = openIraTaxYears(v.date);
+  if (!open.some((y) => y.taxYear === v.taxYear)) {
+    throw new Error(`A contribution on ${v.date} can only count toward ${open.map((y) => y.taxYear).join(" or ")}.`);
+  }
+  const [acct] = await db.select().from(accounts).where(eq(accounts.id, v.accountId));
+  if (!acct || acct.type !== "roth_ira") throw new Error("Not an IRA account.");
+  return recordChanges(db, `IRA contribution for ${v.taxYear}: ${acct.name}`, (rec) => rec.insert(iraContributions, v));
+}
+
+export async function deleteIraContribution(db: DB, id: number) {
+  return recordChanges(db, "Removed IRA contribution", (rec) => rec.delete(iraContributions, id));
+}

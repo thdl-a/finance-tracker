@@ -312,7 +312,7 @@ export function RetirementStep({ o }: { o: Overview }) {
             <TextField label="Name" name="name" required defaultValue="Roth IRA" />
             <TextField label="Provider" name="institution" placeholder="Fidelity" />
             <MoneyField label="Current balance" name="balance" required />
-            <MoneyField label="Contributed so far this year" name="contributedThisYear" hint="Counts toward the yearly IRS limit" />
+            <MoneyField label="Contributed so far this year" name="contributedThisYear" hint="Saved as a contribution for this tax year; record later ones on the Retirement page" />
             <MoneyField label="Planned contribution per year" name="annualContribution" />
             <MoneyField label="Goal amount" name="goal" />
             <TextField label="Goal date" name="goalDate" type="date" />

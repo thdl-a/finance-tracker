@@ -105,3 +105,14 @@ export function catchUpEligibility(birthYear: number | null | undefined, year: n
   const k401 = age >= 60 && age <= 63 ? ("super" as const) : age >= 50 ? ("standard" as const) : ("none" as const);
   return { age, k401, ira: age >= 50 };
 }
+
+/**
+ * IRA tax years open for contributions on `date`: the current calendar year, plus the previous
+ * year until its filing deadline (April 15; weekend/holiday shifts are ignored). Oldest first.
+ */
+export function openIraTaxYears(date: string): { taxYear: number; deadline: string }[] {
+  const year = Number(date.slice(0, 4));
+  const years = [{ taxYear: year, deadline: `${year + 1}-04-15` }];
+  if (date <= `${year}-04-15`) years.unshift({ taxYear: year - 1, deadline: `${year}-04-15` });
+  return years;
+}

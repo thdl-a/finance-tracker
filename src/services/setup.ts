@@ -18,6 +18,7 @@ import {
   loans,
   recurringExpenses,
   retirementSettings,
+  iraContributions,
   savingsGoals,
 } from "@/db/schema";
 import { today } from "@/core/dates";
@@ -205,10 +206,19 @@ export type RetirementInput = z.input<typeof RetirementInput>;
 
 export async function addRetirementAccount(db: DB, input: RetirementInput) {
   const v = RetirementInput.parse(input);
-  const { kind, name: n, institution, balanceCents, asOf, ...settings } = v;
+  const { kind, name: n, institution, balanceCents, asOf, contributedThisYearCents, ...settings } = v;
   return recordChanges(db, `Added ${kind === "401k" ? "401(k)" : "Roth IRA"}: ${n}`, async (rec) => {
     const a = await rec.insert(accounts, { name: n, type: kind, institution, annualRate: settings.expectedReturn });
     await rec.insert(balanceSnapshots, { accountId: a.id, asOf, balanceCents });
+    if (kind === "roth_ira" && contributedThisYearCents) {
+      await rec.insert(iraContributions, {
+        accountId: a.id,
+        date: asOf,
+        taxYear: Number(asOf.slice(0, 4)),
+        amountCents: contributedThisYearCents,
+        note: "Entered at setup",
+      });
+    }
     return rec.insert(retirementSettings, { accountId: a.id, ...settings });
   });
 }
