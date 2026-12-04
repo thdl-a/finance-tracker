@@ -317,7 +317,13 @@ export const transactions = sqliteTable(
     amountUsdCents: integer("amount_usd_cents").notNull(),
     fxRate: real("fx_rate"),
     merchant: text("merchant"),
+    /** Original description as exported by the bank (dedupe ids are derived from it). */
+    description: text("description"),
     category: text("category").notNull().default("other"),
+    /** Issuer's own category label, kept for re-mapping. */
+    rawCategory: text("raw_category"),
+    /** Card payments / account transfers: kept for reconciliation, excluded from spending. */
+    isTransfer: integer("is_transfer", { mode: "boolean" }).notNull().default(false),
     accountId: integer("account_id").references(() => accounts.id, { onDelete: "set null" }),
     source: text("source", { enum: ["manual", "csv", "plaid"] }).notNull().default("manual"),
     /** Provider id (Plaid) or content hash (CSV) for de-duplication. */
