@@ -2,16 +2,19 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { requireProfile } from "@/server/profile-context";
 import { loadOverview } from "@/services/overview";
+import { housing } from "@/db/schema";
 import { cx, PageHeader } from "@/components/ui";
+import { HousingStep } from "./housing-step";
 import { AccountsStep, CardsStep, IncomeStep, LoansStep, RecurringStep, RetirementStep } from "./steps";
 
 const STEPS = [
   { id: "income", label: "1. Income" },
   { id: "accounts", label: "2. Bank accounts & goals" },
-  { id: "cards", label: "3. Credit cards" },
-  { id: "loans", label: "4. Loans" },
-  { id: "retirement", label: "5. Retirement" },
-  { id: "recurring", label: "6. Subscriptions & bills" },
+  { id: "housing", label: "3. Housing" },
+  { id: "cards", label: "4. Credit cards" },
+  { id: "loans", label: "5. Loans" },
+  { id: "retirement", label: "6. Retirement" },
+  { id: "recurring", label: "7. Subscriptions & bills" },
 ] as const;
 type StepId = (typeof STEPS)[number]["id"];
 
@@ -33,10 +36,12 @@ async function SetupContent({ searchParams }: { searchParams: PageProps<"/setup"
   const raw = (await searchParams).step;
   const step: StepId = STEPS.some((s) => s.id === raw) ? (raw as StepId) : "income";
   const { db } = await requireProfile();
-  const o = await loadOverview(db);
+  const [o, housingRow] = await Promise.all([loadOverview(db), db.select({ id: housing.id }).from(housing).limit(1)]);
+  const housingCount = housingRow.length;
   const counts: Record<StepId, number> = {
     income: o.income.length,
     accounts: o.bankAccounts.length + o.goals.length,
+    housing: housingCount,
     cards: o.cards.length,
     loans: o.loans.length,
     retirement: o.retirement.length,
@@ -66,6 +71,7 @@ async function SetupContent({ searchParams }: { searchParams: PageProps<"/setup"
 
       {step === "income" && <IncomeStep o={o} />}
       {step === "accounts" && <AccountsStep o={o} />}
+      {step === "housing" && <HousingStep o={o} />}
       {step === "cards" && <CardsStep o={o} />}
       {step === "loans" && <LoansStep o={o} />}
       {step === "retirement" && <RetirementStep o={o} />}

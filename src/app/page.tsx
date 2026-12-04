@@ -2,6 +2,8 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { requireProfile } from "@/server/profile-context";
 import { loadDashboard } from "@/services/dashboard";
+import { loadHousing } from "@/services/housing";
+import { today as todayFn } from "@/core/dates";
 import { formatMoney } from "@/core/money";
 import { Card, Empty, PageHeader } from "@/components/ui";
 import { FxWidget } from "@/components/fx-widget";
@@ -30,6 +32,7 @@ const SEVERITY = { critical: "border-rose-300 bg-rose-50 dark:bg-rose-950", warn
 async function Dashboard() {
   const { profile, db } = await requireProfile();
   const d = await loadDashboard(db);
+  const housing = await loadHousing(db, todayFn());
 
   return (
     <>
@@ -50,6 +53,22 @@ async function Dashboard() {
             />
             <Stat label="Monthly leftover" value={formatMoney(d.cashFlow.leftoverCents)} hint={`${formatMoney(d.cashFlow.incomeCents)} net income / mo`} />
           </div>
+          <p className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+            {housing && (
+              <span className={housing.pctOfTakeHome != null && housing.pctOfTakeHome > 0.3 ? "text-amber-700 dark:text-amber-400" : undefined}>
+                Housing: {formatMoney(housing.monthlyCostCents)}/mo
+                {housing.pctOfTakeHome != null && ` · ${Math.round(housing.pctOfTakeHome * 100)}% of take-home`}
+                {housing.leaseDaysLeft != null && housing.leaseDaysLeft <= 60 && (
+                  <span className="ml-2 font-medium text-amber-700 dark:text-amber-400">
+                    {housing.leaseDaysLeft >= 0 ? `Lease ends in ${housing.leaseDaysLeft} day${housing.leaseDaysLeft === 1 ? "" : "s"}` : "Lease has ended"}
+                  </span>
+                )}
+              </span>
+            )}
+            <Link href="/expenses" className="font-medium underline">
+              Add expense
+            </Link>
+          </p>
           {d.thisQuarter.length > 0 && (
             <p className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
               <Link href="/cards" className="font-medium underline">

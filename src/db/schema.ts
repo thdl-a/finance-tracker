@@ -403,3 +403,24 @@ export const appSettings = sqliteTable("app_settings", {
   key: text("key").primaryKey(),
   value: text("value").notNull(),
 });
+
+// ---------------------------------------------------------------- housing
+
+/** Where the user lives: rent or own. One optional row per profile. */
+export const housing = sqliteTable("housing", {
+  id: id(),
+  mode: text("mode", { enum: ["rent", "own"] }).notNull(),
+  // rent
+  monthlyRentCents: integer("monthly_rent_cents"),
+  rentersInsuranceMonthlyCents: integer("renters_insurance_monthly_cents"),
+  leaseEndsOn: text("lease_ends_on"),
+  paidWithAccountId: integer("paid_with_account_id").references(() => accounts.id, { onDelete: "set null" }),
+  // own
+  mortgageLoanId: integer("mortgage_loan_id").references(() => loans.id, { onDelete: "set null" }),
+  escrowMonthlyCents: integer("escrow_monthly_cents"),
+  propertyTaxAnnualCents: integer("property_tax_annual_cents"),
+  homeInsuranceAnnualCents: integer("home_insurance_annual_cents"),
+  hoaMonthlyCents: integer("hoa_monthly_cents"),
+  homeValueAccountId: integer("home_value_account_id").references(() => accounts.id, { onDelete: "set null" }),
+  createdAt: createdAt(),
+});
