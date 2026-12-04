@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { toCents, formatMoney } from "./money";
-import { addMonths, quarterOf, nextDayOfMonth, monthlyEquivalent, rollForward, monthsBetween } from "./dates";
+import { addMonths, billingCycleStart, quarterOf, nextDayOfMonth, monthlyEquivalent, rollForward, monthsBetween } from "./dates";
 import { amortize, paymentForTerm, extraPaymentImpact } from "./amortization";
 import { planPayoff, compareStrategies, type Debt } from "./payoff";
 import { employerMatchAnnualCents, matchGap, projectBalance, requiredMonthlyContribution, rothGoalCheck } from "./retirement";
@@ -212,7 +212,71 @@ describe("rewards", () => {
   });
   it("cap exhausted → falls back to base", () => {
     const activated = { ...rotating, activatedRuleIds: new Set([10]) };
-    expect(quoteCard(activated, "groceries", "2027-02-01", () => 150_000).valueRate).toBe(0.01);
+    expect(quoteCard(activated, "groceries", "2027-02-01", { spent: () => 150_000 }).valueRate).toBe(0.01);
+  });
+});
+
+describe("rewards: billing cycles, top category, shared caps", () => {
+  it("billing cycle starts the day after the statement closes", () => {
+    expect(billingCycleStart("2027-01-20", 15)).toBe("2027-01-16");
+    expect(billingCycleStart("2027-01-10", 15)).toBe("2026-12-16");
+    expect(billingCycleStart("2027-03-05", 31)).toBe("2027-03-01");
+  });
+
+  const customCash: CardForRewards = {
+    id: 5,
+    name: "Custom Cash",
+    baseRate: 0.01,
+    centsPerPoint: 1,
+    statementDay: 15,
+    rules: [
+      { id: 50, kind: "top_category", category: "top_eligible", eligibleCategories: ["dining", "gas", "groceries"], rate: 0.05, capCents: 50_000, capPeriod: "billing_cycle" },
+    ],
+  };
+
+  it("top category earns 5% only on the winning category, capped per cycle", () => {
+    const earned = estimateRewards(
+      [customCash],
+      [
+        { date: "2027-01-16", amountUsdCents: 30_000, category: "dining", cardId: 5 },
+        { date: "2027-01-20", amountUsdCents: 40_000, category: "dining", cardId: 5 },
+        { date: "2027-01-21", amountUsdCents: 20_000, category: "gas", cardId: 5 },
+        // next cycle: gas wins
+        { date: "2027-02-16", amountUsdCents: 10_000, category: "gas", cardId: 5 },
+      ],
+    );
+    // Cycle 1: dining 700 → 500 @5% + 200 @1%; gas 200 @1%. Cycle 2: gas 100 @5%.
+    expect(earned.get(5)).toBe(50_000 * 0.05 + 20_000 * 0.01 + 20_000 * 0.01 + 10_000 * 0.05);
+  });
+
+  it("quote respects the current leader", () => {
+    const ctx = { topCategory: () => "dining" };
+    expect(quoteCard(customCash, "dining", "2027-01-20", ctx).valueRate).toBe(0.05);
+    expect(quoteCard(customCash, "gas", "2027-01-20", ctx).valueRate).toBe(0.01);
+    expect(quoteCard(customCash, "gas", "2027-01-20").note).toMatch(/if it ends up/);
+  });
+
+  it("capGroup shares one annual cap across rotating quarters", () => {
+    const dividend: CardForRewards = {
+      id: 6,
+      name: "Dividend",
+      baseRate: 0.01,
+      centsPerPoint: 1,
+      activatedRuleIds: new Set([60, 61]),
+      rules: [
+        { id: 60, kind: "rotating", category: "gas", rate: 0.05, capCents: 600_000, capPeriod: "year", capGroup: "div", startsOn: "2027-01-01", endsOn: "2027-03-31", requiresActivation: true },
+        { id: 61, kind: "rotating", category: "dining", rate: 0.05, capCents: 600_000, capPeriod: "year", capGroup: "div", startsOn: "2027-04-01", endsOn: "2027-06-30", requiresActivation: true },
+      ],
+    };
+    const earned = estimateRewards(
+      [dividend],
+      [
+        { date: "2027-02-01", amountUsdCents: 500_000, category: "gas", cardId: 6 },
+        { date: "2027-05-01", amountUsdCents: 300_000, category: "dining", cardId: 6 },
+      ],
+    );
+    // 6,000 shared: 5,000 in Q1 + 1,000 in Q2 at 5%, remaining 2,000 at 1%.
+    expect(earned.get(6)).toBe(600_000 * 0.05 + 200_000 * 0.01);
   });
 });
 

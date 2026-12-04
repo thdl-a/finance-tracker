@@ -124,3 +124,18 @@ export function rollForward(d: ISODate, freq: Frequency, from: ISODate): ISODate
 export function monthlyEquivalent(amountCents: number, freq: Frequency): number {
   return Math.round((amountCents * PERIODS_PER_YEAR[freq]) / 12);
 }
+
+/**
+ * First day of the billing cycle containing `d`, for a card whose statement closes on `statementDay`.
+ * The cycle starts the day after the previous close (closing days clamp to short months).
+ */
+export function billingCycleStart(d: ISODate, statementDay: number): ISODate {
+  const x = parseDate(d);
+  const closeIn = (y: number, m: number) => {
+    const last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+    return new Date(Date.UTC(y, m, Math.min(statementDay, last)));
+  };
+  const thisClose = closeIn(x.getUTCFullYear(), x.getUTCMonth());
+  const prevClose = x > thisClose ? thisClose : closeIn(x.getUTCFullYear(), x.getUTCMonth() - 1);
+  return addDays(fmtDate(prevClose), 1);
+}

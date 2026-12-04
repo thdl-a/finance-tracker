@@ -3,15 +3,29 @@
  *
  * `rate` is reward units per cent spent: 5% cash back = 0.05; 3x points = 0.03.
  * Cash value = rate × centsPerPoint (cash back cards have centsPerPoint = 1).
+ *
+ * Rule kinds:
+ *  - fixed:        `category` always earns `rate`.
+ *  - rotating:     a dated window (startsOn/endsOn), usually requiring activation.
+ *  - top_category: earns `rate` only on whichever of `eligibleCategories` has the most spend in the
+ *                  cap period (Citi Custom Cash: top category per billing cycle).
+ * Caps: `capCents` per `capPeriod` (month, quarter, year, billing_cycle). Rules with the same
+ * `capGroup` share one cap (Citi Dividend: one annual cap across all rotating quarters).
+ * Spend above a cap earns the card's base rate.
  */
-import { periodStart, type ISODate } from "./dates";
+import { billingCycleStart, periodStart, type ISODate } from "./dates";
+
+export type CapPeriod = "month" | "quarter" | "year" | "billing_cycle";
 
 export interface RewardRule {
   id: number;
+  kind?: "fixed" | "rotating" | "top_category";
   category: string;
+  eligibleCategories?: string[] | null;
   rate: number;
   capCents?: number | null;
-  capPeriod?: "month" | "quarter" | "year" | null;
+  capPeriod?: CapPeriod | null;
+  capGroup?: string | null;
   startsOn?: ISODate | null;
   endsOn?: ISODate | null;
   requiresActivation?: boolean;
@@ -23,6 +37,8 @@ export interface CardForRewards {
   baseRate: number;
   centsPerPoint: number;
   rules: RewardRule[];
+  /** Statement closing day (1–31), for billing-cycle caps. Calendar month is used if unknown. */
+  statementDay?: number | null;
   /** Reward-rule ids the user has activated (rotating quarters). */
   activatedRuleIds?: Set<number>;
 }
@@ -30,6 +46,25 @@ export interface CardForRewards {
 export function isRuleActive(rule: RewardRule, date: ISODate): boolean {
   return (!rule.startsOn || rule.startsOn <= date) && (!rule.endsOn || rule.endsOn >= date);
 }
+
+export function capPeriodStart(date: ISODate, period: CapPeriod, statementDay?: number | null): ISODate {
+  if (period === "billing_cycle") return statementDay ? billingCycleStart(date, statementDay) : periodStart(date, "month");
+  return periodStart(date, period);
+}
+
+/** Identifies the cap bucket a rule's spend counts against on a given date. */
+export function capKey(rule: RewardRule, date: ISODate, statementDay?: number | null): string {
+  const bucket = rule.capGroup ? `g:${rule.capGroup}` : `r:${rule.id}`;
+  const start = rule.capPeriod ? capPeriodStart(date, rule.capPeriod, statementDay) : (rule.startsOn ?? "all");
+  return `${bucket}|${start}`;
+}
+
+/** Period used to decide a top_category rule's winning category. */
+function topPeriodStart(rule: RewardRule, date: ISODate, statementDay?: number | null): ISODate {
+  return capPeriodStart(date, rule.capPeriod ?? "billing_cycle", statementDay);
+}
+
+const pct = (v: number) => `${(v * 100).toFixed(1).replace(/\.0$/, "")}%`;
 
 export interface RateQuote {
   cardId: number;
@@ -42,16 +77,15 @@ export interface RateQuote {
   capRemainingCents?: number;
 }
 
-/**
- * Value rate for the next dollar on `card` in `category`.
- * `spentInPeriod(ruleId, periodStart)` tells how much has already been spent toward a cap.
- */
-export function quoteCard(
-  card: CardForRewards,
-  category: string,
-  date: ISODate,
-  spentInPeriod: (ruleId: number, periodStart: ISODate) => number = () => 0,
-): RateQuote {
+export interface QuoteContext {
+  /** Cents already spent toward a cap bucket (see `capKey`). */
+  spent?: (capKey: string) => number;
+  /** Current leading category for a top_category rule this period, if any spend yet. */
+  topCategory?: (cardId: number, ruleId: number, periodStart: ISODate) => string | undefined;
+}
+
+/** Value rate for the next dollar on `card` in `category` on `date`. */
+export function quoteCard(card: CardForRewards, category: string, date: ISODate, ctx: QuoteContext = {}): RateQuote {
   const base: RateQuote = {
     cardId: card.id,
     cardName: card.name,
@@ -61,16 +95,26 @@ export function quoteCard(
   };
   let best = base;
   for (const rule of card.rules) {
-    if (rule.category !== category || !isRuleActive(rule, date)) continue;
+    if (!isRuleActive(rule, date)) continue;
+    const isTop = rule.kind === "top_category";
+    if (isTop ? !rule.eligibleCategories?.includes(category) : rule.category !== category) continue;
+
+    let topNote = "";
+    if (isTop) {
+      const leader = ctx.topCategory?.(card.id, rule.id, topPeriodStart(rule, date, card.statementDay));
+      if (leader && leader !== category) continue; // another category is winning this cycle
+      topNote = leader ? " (your top category this cycle)" : " if it ends up your top category this cycle";
+    }
+
     const activated = !rule.requiresActivation || card.activatedRuleIds?.has(rule.id) === true;
     let capRemaining: number | undefined;
     if (rule.capCents != null) {
-      const start = rule.capPeriod ? periodStart(date, rule.capPeriod) : rule.startsOn ?? "0000-01-01";
-      capRemaining = Math.max(0, rule.capCents - spentInPeriod(rule.id, start));
+      capRemaining = Math.max(0, rule.capCents - (ctx.spent?.(capKey(rule, date, card.statementDay)) ?? 0));
       if (capRemaining === 0) continue;
     }
     const value = rule.rate * card.centsPerPoint;
-    // Un-activated bonus still shows (so the user is nudged), but only wins if activated.
+    const shown = card.centsPerPoint === 1 ? pct(rule.rate) : `${Math.round(rule.rate * 100)}x (${pct(value)} value)`;
+    // An un-activated bonus is still surfaced (to nudge activation) but is valued at the base rate.
     const candidate: RateQuote = {
       cardId: card.id,
       cardName: card.name,
@@ -78,23 +122,16 @@ export function quoteCard(
       ruleId: rule.id,
       needsActivation: !activated,
       capRemainingCents: capRemaining,
-      note: activated
-        ? `${(rule.rate * 100).toFixed(1).replace(/\.0$/, "")}${card.centsPerPoint === 1 ? "%" : "x"} on ${category}${capRemaining != null ? " (cap remaining)" : ""}`
-        : `Activate to earn ${(value * 100).toFixed(1).replace(/\.0$/, "")}% on ${category}`,
+      note: activated ? `${shown} on ${category}${topNote}` : `Activate to earn ${pct(value)} on ${category}`,
     };
     if (candidate.valueRate > best.valueRate || (candidate.needsActivation && best === base)) best = candidate;
   }
   return best;
 }
 
-/** Cards ranked by value for a category on a date. Activation nudges sort by their potential. */
-export function bestCardsFor(
-  cards: CardForRewards[],
-  category: string,
-  date: ISODate,
-  spentInPeriod?: (ruleId: number, periodStart: ISODate) => number,
-): RateQuote[] {
-  return cards.map((c) => quoteCard(c, category, date, spentInPeriod)).sort((a, b) => b.valueRate - a.valueRate);
+/** Cards ranked by value for a category on a date. */
+export function bestCardsFor(cards: CardForRewards[], category: string, date: ISODate, ctx?: QuoteContext): RateQuote[] {
+  return cards.map((c) => quoteCard(c, category, date, ctx)).sort((a, b) => b.valueRate - a.valueRate);
 }
 
 export interface SpendTxn {
@@ -104,15 +141,36 @@ export interface SpendTxn {
   cardId: number;
 }
 
-/**
- * Estimated rewards (cash value, in cents) earned per card, honoring caps per period.
- * Spend above a cap earns the base rate.
- */
-export function estimateRewards(cards: CardForRewards[], txns: SpendTxn[]) {
+/** Winning category per (card, top_category rule, period): the eligible category with the most spend. */
+export function topCategories(cards: CardForRewards[], txns: SpendTxn[]): Map<string, string> {
+  const totals = new Map<string, Map<string, number>>();
   const byCard = new Map(cards.map((c) => [c.id, c]));
-  const capUsed = new Map<string, number>(); // `${ruleId}|${periodStart}` → cents
+  for (const t of txns) {
+    const card = byCard.get(t.cardId);
+    if (!card || t.amountUsdCents <= 0) continue;
+    for (const r of card.rules) {
+      if (r.kind !== "top_category" || !isRuleActive(r, t.date) || !r.eligibleCategories?.includes(t.category)) continue;
+      const key = `${card.id}|${r.id}|${topPeriodStart(r, t.date, card.statementDay)}`;
+      const m = totals.get(key) ?? new Map<string, number>();
+      m.set(t.category, (m.get(t.category) ?? 0) + t.amountUsdCents);
+      totals.set(key, m);
+    }
+  }
+  const winners = new Map<string, string>();
+  for (const [key, m] of totals) winners.set(key, [...m].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0][0]);
+  return winners;
+}
+
+/**
+ * Estimated rewards (cash value, in cents) earned per card, honoring caps, shared cap groups,
+ * activation, and top-category selection. Spend above a cap earns the base rate.
+ */
+export function estimateRewards(cards: CardForRewards[], txns: SpendTxn[]): Map<number, number> {
+  const byCard = new Map(cards.map((c) => [c.id, c]));
+  const winners = topCategories(cards, txns);
+  const capUsed = new Map<string, number>();
   const earned = new Map<number, number>();
-  const sorted = [...txns].filter((t) => t.amountUsdCents > 0).sort((a, b) => a.date.localeCompare(b.date));
+  const sorted = txns.filter((t) => t.amountUsdCents > 0).sort((a, b) => a.date.localeCompare(b.date));
 
   for (const t of sorted) {
     const card = byCard.get(t.cardId);
@@ -120,19 +178,21 @@ export function estimateRewards(cards: CardForRewards[], txns: SpendTxn[]) {
     let remaining = t.amountUsdCents;
     let value = 0;
     const rules = card.rules
-      .filter(
-        (r) =>
-          r.category === t.category &&
-          isRuleActive(r, t.date) &&
-          (!r.requiresActivation || card.activatedRuleIds?.has(r.id)),
-      )
+      .filter((r) => {
+        if (!isRuleActive(r, t.date)) return false;
+        if (r.requiresActivation && !card.activatedRuleIds?.has(r.id)) return false;
+        if (r.kind === "top_category") {
+          return winners.get(`${card.id}|${r.id}|${topPeriodStart(r, t.date, card.statementDay)}`) === t.category;
+        }
+        return r.category === t.category;
+      })
       .sort((a, b) => b.rate - a.rate);
     for (const r of rules) {
       if (remaining <= 0) break;
       let eligible = remaining;
       let key: string | undefined;
       if (r.capCents != null) {
-        key = `${r.id}|${r.capPeriod ? periodStart(t.date, r.capPeriod) : r.startsOn ?? ""}`;
+        key = capKey(r, t.date, card.statementDay);
         eligible = Math.min(remaining, Math.max(0, r.capCents - (capUsed.get(key) ?? 0)));
       }
       if (eligible <= 0) continue;
