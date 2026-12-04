@@ -1,5 +1,5 @@
 /** Net worth, balances from snapshots, credit utilization. */
-import type { ISODate } from "./dates";
+import { addDays, addMonths, type ISODate } from "./dates";
 
 export interface Snapshot {
   accountId: number;
@@ -39,6 +39,27 @@ export function netWorth(accounts: AccountLike[], snapshots: Snapshot[], asOf?: 
 /** Net worth at each of the given dates, carrying the latest known balance forward. */
 export function netWorthSeries(accounts: AccountLike[], snapshots: Snapshot[], dates: ISODate[]) {
   return dates.map((d) => ({ date: d, ...netWorth(accounts, snapshots, d) }));
+}
+
+/**
+ * One point per month-end (the current month ends today) for up to `maxMonths` months,
+ * starting no earlier than the first snapshot.
+ */
+export function monthlyNetWorth(accounts: AccountLike[], snapshots: Snapshot[], today: ISODate, maxMonths = 24) {
+  if (snapshots.length === 0) return [];
+  const first = snapshots.reduce((m, s) => (s.asOf < m ? s.asOf : m), snapshots[0].asOf);
+  const thisMonth = `${today.slice(0, 7)}-01`;
+  const dates: ISODate[] = [];
+  for (let i = maxMonths - 1; i >= 0; i--) {
+    const start = addMonths(thisMonth, -i);
+    const end = i === 0 ? today : addDays(addMonths(start, 1), -1);
+    if (end >= first) dates.push(end);
+  }
+  return netWorthSeries(accounts, snapshots, dates).map((p) => ({
+    date: p.date,
+    netWorthCents: p.netWorthCents,
+    debtCents: p.liabilitiesCents,
+  }));
 }
 
 export interface CardBalance {

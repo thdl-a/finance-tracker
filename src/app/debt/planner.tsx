@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Card, Input } from "@/components/ui";
 import { compareStrategies, type PayoffResult } from "@/core/payoff";
-import { extraPaymentImpact } from "@/core/amortization";
+import { ExtraPanel, PayByDate } from "./extra";
 import { addMonths, type ISODate } from "@/core/dates";
 import { formatMoney, formatPct, toCents } from "@/core/money";
 import { summarizeDebts, type DebtItem } from "@/services/debt";
@@ -50,7 +50,7 @@ export function DebtPlanner({ debts, today }: { debts: DebtItem[]; today: ISODat
     );
   }, [cmp, sum.totalCents]);
 
-  const loans = debts.filter((d) => d.kind === "loan");
+  const cards = debts.filter((d) => d.kind === "card");
 
   return (
     <div className="grid gap-6">
@@ -135,15 +135,8 @@ export function DebtPlanner({ debts, today }: { debts: DebtItem[]; today: ISODat
         </>
       )}
 
-      {loans.length > 0 && (
-        <Card title="What if I pay extra on a loan?">
-          <div className="grid gap-4">
-            {loans.map((l) => (
-              <LoanWhatIf key={l.id} loan={l} today={today} />
-            ))}
-          </div>
-        </Card>
-      )}
+      <ExtraPanel debts={debts} minimumsCents={sum.minimumsCents} today={today} />
+      {cards.length > 0 && <PayByDate cards={cards} today={today} />}
 
       <Card title="Your debts">
         <div className="overflow-x-auto">
@@ -206,60 +199,5 @@ function StrategyCard({ title, subtitle, r, date, best }: { title: string; subti
         </>
       )}
     </Card>
-  );
-}
-
-function LoanWhatIf({ loan, today }: { loan: DebtItem; today: ISODate }) {
-  const [extraText, setExtraText] = useState("100");
-  const extraCents = Math.max(0, toCents(Number(extraText) || 0));
-  const first = addMonths(today, 1);
-  const base = loan.minPaymentCents + loan.extraPaymentCents;
-  const impact = useMemo(
-    () => extraPaymentImpact({ balanceCents: loan.balanceCents, annualRate: loan.apr, paymentCents: base, firstPaymentDate: first }, extraCents),
-    [loan.balanceCents, loan.apr, base, first, extraCents],
-  );
-
-  return (
-    <div className="rounded-lg border border-slate-200 p-3 dark:border-slate-800">
-      <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
-        <div>
-          <p className="font-medium">{loan.name}</p>
-          <p className="text-xs text-slate-500">
-            {money(loan.balanceCents)} at {formatPct(loan.apr)} · paying {money(base)}/mo
-          </p>
-        </div>
-        <label className="flex items-center gap-2">
-          Extra per month $
-          <Input type="number" min={0} step="1" value={extraText} onChange={(e) => setExtraText(e.target.value)} className="w-28" aria-label={`Extra monthly payment for ${loan.name}`} />
-        </label>
-      </div>
-      {!impact.base.paysOff ? (
-        <p className="mt-3 text-sm text-rose-700 dark:text-rose-300">
-          The current payment does not cover monthly interest, so this loan never pays off.
-          {impact.accelerated.paysOff
-            ? ` With the extra payment it pays off ${impact.accelerated.payoffDate} with ${money(impact.accelerated.totalInterestCents)} total interest.`
-            : " Even with the extra payment it does not pay off; try a larger amount."}
-        </p>
-      ) : (
-        <dl className="mt-3 grid gap-3 text-sm sm:grid-cols-4">
-          <div>
-            <dt className="text-xs text-slate-500">Current payoff</dt>
-            <dd className="font-semibold tabular-nums">{impact.base.payoffDate}</dd>
-          </div>
-          <div>
-            <dt className="text-xs text-slate-500">New payoff</dt>
-            <dd className="font-semibold tabular-nums">{impact.accelerated.payoffDate}</dd>
-          </div>
-          <div>
-            <dt className="text-xs text-slate-500">Months saved</dt>
-            <dd className="font-semibold tabular-nums">{impact.monthsSaved}</dd>
-          </div>
-          <div>
-            <dt className="text-xs text-slate-500">Interest saved</dt>
-            <dd className="font-semibold tabular-nums">{money(impact.interestSavedCents)}</dd>
-          </div>
-        </dl>
-      )}
-    </div>
   );
 }
