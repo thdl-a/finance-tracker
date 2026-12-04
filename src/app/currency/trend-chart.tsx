@@ -1,0 +1,48 @@
+"use client";
+
+import { useState } from "react";
+import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Button, Card, Empty } from "@/components/ui";
+import type { RatePoint } from "@/fx/types";
+import { formatRate, lastDays, TREND_CURRENCIES } from "./helpers";
+
+export type Histories = Record<string, RatePoint[]>;
+
+export function TrendChart({ histories }: { histories: Histories }) {
+  const [days, setDays] = useState<30 | 90>(30);
+  const [cur, setCur] = useState<string>(TREND_CURRENCIES[0]);
+  const data = lastDays(histories[cur] ?? [], days);
+
+  return (
+    <Card
+      title={`USD → ${cur} trend`}
+      actions={
+        <div className="flex flex-wrap gap-1">
+          {TREND_CURRENCIES.map((c) => (
+            <Button key={c} type="button" variant={c === cur ? "primary" : "ghost"} onClick={() => setCur(c)}>{c}</Button>
+          ))}
+          <span className="mx-1 self-stretch border-l border-slate-200 dark:border-slate-700" />
+          {([30, 90] as const).map((d) => (
+            <Button key={d} type="button" variant={d === days ? "primary" : "ghost"} onClick={() => setDays(d)}>{d}d</Button>
+          ))}
+        </div>
+      }
+    >
+      {data.length < 2 ? (
+        <Empty>No rate history available for {cur} right now.</Empty>
+      ) : (
+        <div className="h-64 w-full">
+          <ResponsiveContainer width="100%" height="100%">
+            <LineChart data={data} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
+              <CartesianGrid strokeDasharray="3 3" stroke="#94a3b833" />
+              <XAxis dataKey="date" tick={{ fontSize: 11 }} minTickGap={32} />
+              <YAxis domain={["auto", "auto"]} tick={{ fontSize: 11 }} width={48} tickFormatter={(v: number) => v.toFixed(3)} />
+              <Tooltip formatter={(v) => [formatRate(Number(v)), `${cur} per USD`]} />
+              <Line type="monotone" dataKey="rate" stroke="#2563eb" strokeWidth={2} dot={false} isAnimationActive={false} />
+            </LineChart>
+          </ResponsiveContainer>
+        </div>
+      )}
+    </Card>
+  );
+}
