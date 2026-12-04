@@ -25,6 +25,11 @@ const color = (fd: FormData) => {
   return (PROFILE_COLORS as readonly string[]).includes(c) ? (c as Profile["color"]) : undefined;
 };
 
+const birthYear = (fd: FormData) => {
+  const raw = String(fd.get("birthYear") ?? "").trim();
+  return raw === "" ? null : Number(raw);
+};
+
 async function activate(id: string) {
   (await cookies()).set(PROFILE_COOKIE, id, { httpOnly: true, sameSite: "lax", path: "/", maxAge: 60 * 60 * 24 * 365 });
   setLastUsedProfile(id);
@@ -39,7 +44,9 @@ function fail(err: unknown): ActionState {
 export async function createProfileAction(_: ActionState, fd: FormData): Promise<ActionState> {
   let profile: Profile;
   try {
-    profile = await createProfile({ name: str(fd, "name"), color: color(fd) });
+    const by = birthYear(fd);
+    if (by == null) return { error: "Birth year is required (used for catch-up contribution limits)." };
+    profile = await createProfile({ name: str(fd, "name"), color: color(fd), birthYear: by });
     await activate(profile.id);
   } catch (err) {
     return fail(err);
@@ -50,7 +57,7 @@ export async function createProfileAction(_: ActionState, fd: FormData): Promise
 
 export async function updateProfileAction(_: ActionState, fd: FormData): Promise<ActionState> {
   try {
-    const p = updateProfile(str(fd, "id"), { name: str(fd, "name"), color: color(fd) });
+    const p = updateProfile(str(fd, "id"), { name: str(fd, "name"), color: color(fd), birthYear: birthYear(fd) });
     revalidatePath("/", "layout");
     return { ok: `Saved "${p.name}".` };
   } catch (err) {

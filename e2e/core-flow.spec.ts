@@ -5,6 +5,7 @@ test("create profile → setup → dashboard → update balance → undo", async
   await page.goto("/");
   await expect(page).toHaveURL(/\/profiles\?welcome=1/);
   await page.getByPlaceholder("Name, e.g. Alex").fill("E2E Person");
+  await page.getByLabel("Birth year").fill("1990");
   await page.getByRole("button", { name: "Create" }).click();
   await expect(page.getByRole("heading", { name: "Hi, E2E Person" })).toBeVisible();
 

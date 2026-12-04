@@ -273,7 +273,7 @@ export const yearlyLimits = sqliteTable(
   {
     id: id(),
     year: integer("year").notNull(),
-    kind: text("kind", { enum: ["401k_employee", "401k_catchup", "ira", "ira_catchup", "hsa_self", "hsa_family"] }).notNull(),
+    kind: text("kind", { enum: ["401k_employee", "401k_catchup", "401k_catchup_60_63", "ira", "ira_catchup", "hsa_self", "hsa_family"] }).notNull(),
     amountCents: integer("amount_cents").notNull(),
   },
   (t) => [uniqueIndex("yearly_limits_year_kind").on(t.year, t.kind)],

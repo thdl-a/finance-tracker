@@ -322,3 +322,14 @@ describe("payoff with promo APR expiry", () => {
     expect(expiring.months).toBeGreaterThan(forever.months);
   });
 });
+
+describe("catch-up eligibility", () => {
+  it("uses age at year end, with 60–63 super catch-up for 401(k)", async () => {
+    const { catchUpEligibility } = await import("./retirement");
+    expect(catchUpEligibility(null, 2026).k401).toBe("unknown");
+    expect(catchUpEligibility(1977, 2026)).toEqual({ age: 49, k401: "none", ira: false });
+    expect(catchUpEligibility(1976, 2026)).toEqual({ age: 50, k401: "standard", ira: true });
+    expect(catchUpEligibility(1965, 2026)).toEqual({ age: 61, k401: "super", ira: true });
+    expect(catchUpEligibility(1962, 2026)).toEqual({ age: 64, k401: "standard", ira: true });
+  });
+});

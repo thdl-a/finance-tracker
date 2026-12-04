@@ -50,6 +50,7 @@ async function ProfilesContent({ searchParams }: { searchParams: PageProps<"/pro
       <Card title={welcome && profiles.length === 0 ? "Welcome — create your first profile" : "New profile"}>
         <ActionForm action={createProfileAction} className="flex flex-wrap items-center gap-2" resetOnSuccess>
           <Input name="name" placeholder="Name, e.g. Alex" required maxLength={60} />
+          <Input name="birthYear" type="number" inputMode="numeric" min={1900} max={2100} placeholder="Birth year" aria-label="Birth year" required className="w-32" />
           <ColorSelect />
           <Button type="submit">Create</Button>
         </ActionForm>
@@ -83,6 +84,7 @@ async function ProfilesContent({ searchParams }: { searchParams: PageProps<"/pro
                     <ActionForm action={updateProfileAction} className="flex flex-wrap items-center gap-2">
                       <input type="hidden" name="id" value={p.id} />
                       <Input name="name" defaultValue={p.name} required maxLength={60} aria-label="Name" />
+                      <Input name="birthYear" type="number" inputMode="numeric" min={1900} max={2100} defaultValue={p.birthYear ?? ""} placeholder="Birth year" aria-label="Birth year" required className="w-32" />
                       <ColorSelect defaultValue={p.color} />
                       <Button variant="secondary">Save</Button>
                     </ActionForm>

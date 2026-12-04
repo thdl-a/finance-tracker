@@ -38,6 +38,8 @@ const ProfileSchema = z.object({
   id: z.string().regex(/^p_[a-z0-9]{10}$/),
   name: z.string().min(1).max(60),
   color: z.enum(PROFILE_COLORS),
+  /** For age-based rules (401k/IRA catch-up contributions). Year only, to keep personal data minimal. */
+  birthYear: z.number().int().min(1900).max(2100).nullable().default(null),
   createdAt: z.string(),
   updatedAt: z.string(),
   lock: LockSchema.default(null),
@@ -157,7 +159,14 @@ export async function openProfileDb(id: string): Promise<OpenDb> {
 
 // ---------------------------------------------------------------- mutations
 
-export async function createProfile(input: { name: string; color?: Profile["color"] }): Promise<Profile> {
+function checkBirthYear(y: number | null | undefined): number | null {
+  if (y == null) return null;
+  const max = new Date().getUTCFullYear();
+  if (!Number.isInteger(y) || y < 1900 || y > max) throw new ProfileError(`Birth year must be between 1900 and ${max}.`, "invalid");
+  return y;
+}
+
+export async function createProfile(input: { name: string; color?: Profile["color"]; birthYear?: number | null }): Promise<Profile> {
   const reg = readRegistry();
   const name = assertName(reg, input.name);
   let id = newId();
@@ -166,6 +175,7 @@ export async function createProfile(input: { name: string; color?: Profile["colo
     id,
     name,
     color: input.color ?? PROFILE_COLORS[reg.profiles.length % PROFILE_COLORS.length],
+    birthYear: checkBirthYear(input.birthYear),
     createdAt: now(),
     updatedAt: now(),
     lock: null,
@@ -185,7 +195,7 @@ export async function createProfile(input: { name: string; color?: Profile["colo
   return profile;
 }
 
-export function updateProfile(id: string, patch: { name?: string; color?: Profile["color"] }): Profile {
+export function updateProfile(id: string, patch: { name?: string; color?: Profile["color"]; birthYear?: number | null }): Profile {
   const reg = readRegistry();
   const idx = reg.profiles.findIndex((p) => p.id === id);
   if (idx < 0) throw new ProfileError("Profile not found.", "not_found");
@@ -194,6 +204,7 @@ export function updateProfile(id: string, patch: { name?: string; color?: Profil
     ...cur,
     name: patch.name !== undefined ? assertName(reg, patch.name, id) : cur.name,
     color: patch.color ?? cur.color,
+    birthYear: patch.birthYear !== undefined ? checkBirthYear(patch.birthYear) : cur.birthYear,
     updatedAt: now(),
   };
   const profiles = [...reg.profiles];

@@ -82,7 +82,7 @@ export async function seedDemo(): Promise<{ profileId: string; dataDir: string }
     const deleted = await profiles.deleteProfile(existing.id);
     profiles.purgeDeletedProfile(deleted.trashId);
   }
-  const profile = await profiles.createProfile({ name: DEMO_PROFILE_NAME, color: "teal" });
+  const profile = await profiles.createProfile({ name: DEMO_PROFILE_NAME, color: "teal", birthYear: 1994 });
   const { db } = await profiles.openProfileDb(profile.id);
 
   const today = todayFn();

@@ -93,3 +93,15 @@ export function rothGoalCheck({
       .balanceCents,
   };
 }
+
+/**
+ * Catch-up eligibility for a calendar year (IRS: age reached by Dec 31 counts for the whole year).
+ * 50+: standard 401(k) and IRA catch-up. 60–63: higher 401(k) "super catch-up" (SECURE 2.0) instead
+ * of the standard one; the IRA catch-up is unchanged.
+ */
+export function catchUpEligibility(birthYear: number | null | undefined, year: number) {
+  if (birthYear == null) return { age: null, k401: "unknown" as const, ira: false };
+  const age = year - birthYear;
+  const k401 = age >= 60 && age <= 63 ? ("super" as const) : age >= 50 ? ("standard" as const) : ("none" as const);
+  return { age, k401, ira: age >= 50 };
+}

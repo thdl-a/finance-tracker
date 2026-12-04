@@ -1,11 +1,11 @@
 /** Retirement read model: 401(k) match/limits and Roth IRA goal feasibility. Read-only. */
 import type { DB } from "@/db/client";
 import { yearlyLimits } from "@/db/schema";
-import { contributionRoom, employerMatchAnnualCents, matchGap, rothGoalCheck } from "@/core/retirement";
+import { catchUpEligibility, contributionRoom, employerMatchAnnualCents, matchGap, rothGoalCheck } from "@/core/retirement";
 import { monthsBetween, PERIODS_PER_YEAR, today, type Frequency } from "@/core/dates";
 import { loadOverview } from "./overview";
 
-export type LimitKind = "401k_employee" | "401k_catchup" | "ira" | "ira_catchup";
+export type LimitKind = "401k_employee" | "401k_catchup" | "401k_catchup_60_63" | "ira" | "ira_catchup";
 export interface LimitRow {
   year: number;
   kind: string;
@@ -118,11 +118,29 @@ export function planRoth(input: {
   return { limitCents: input.limitCents, contributedCents: contributed, roomLeftCents, goal };
 }
 
-export async function loadRetirement(db: DB, fmt: (cents: number) => string, now = today()) {
+/** Base limit plus the catch-up the person qualifies for this year (if that limit is known). */
+function withCatchUp(base: ResolvedLimit, catchUp: ResolvedLimit | null): ResolvedLimit & { baseCents: number | null; catchUpCents: number } {
+  const extra = catchUp?.amountCents ?? 0;
+  return {
+    ...base,
+    baseCents: base.amountCents,
+    catchUpCents: base.amountCents == null ? 0 : extra,
+    amountCents: base.amountCents == null ? null : base.amountCents + extra,
+  };
+}
+
+export async function loadRetirement(
+  db: DB,
+  fmt: (cents: number) => string,
+  now = today(),
+  opts: { birthYear?: number | null } = {},
+) {
   const [ov, limitRows] = await Promise.all([loadOverview(db), db.select().from(yearlyLimits)]);
   const year = Number(now.slice(0, 4));
-  const limit401k = resolveLimit(limitRows, "401k_employee", year);
-  const limitIra = resolveLimit(limitRows, "ira", year);
+  const catchUp = catchUpEligibility(opts.birthYear, year);
+  const k401CatchUpKind = catchUp.k401 === "super" ? "401k_catchup_60_63" : catchUp.k401 === "standard" ? "401k_catchup" : null;
+  const limit401k = withCatchUp(resolveLimit(limitRows, "401k_employee", year), k401CatchUpKind ? resolveLimit(limitRows, k401CatchUpKind, year) : null);
+  const limitIra = withCatchUp(resolveLimit(limitRows, "ira", year), catchUp.ira ? resolveLimit(limitRows, "ira_catchup", year) : null);
   const activeIncome = ov.income.filter((i) => i.active);
   const grossAnnualCents = activeIncome.reduce((s, i) => s + (i.grossAnnualCents ?? 0), 0);
   // If pct isn't set, derive from per-paycheck payroll deductions.
@@ -192,6 +210,7 @@ export async function loadRetirement(db: DB, fmt: (cents: number) => string, now
   return {
     year,
     now,
+    catchUp,
     grossAnnualCents,
     limit401k,
     limitIra,

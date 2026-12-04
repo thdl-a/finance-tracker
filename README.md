@@ -124,5 +124,3 @@ docs/           architecture, decision records, screenshots
 ## Roadmap
 - Bank sync through Plaid, implemented behind the existing `Importer` interface (the transaction `source` already allows `plaid`).
 - A passphrase lock that encrypts the database (the profile model and DB client already carry placeholders for this).
-- Promo-APR modeling in debt payoff, so interest after a 0% period ends is not understated (the planner warns about this today).
-- Catch-up contribution limits (age 50+) in the retirement page.

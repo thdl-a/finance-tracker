@@ -33,8 +33,8 @@ function Bar({ value, max, label }: { value: number; max: number; label: string 
 }
 
 async function Retirement() {
-  const { db } = await requireProfile();
-  const v = await loadRetirement(db, (c) => formatMoney(c));
+  const { db, profile } = await requireProfile();
+  const v = await loadRetirement(db, (c) => formatMoney(c), undefined, { birthYear: profile.birthYear });
   const m = (c: number) => formatMoney(c);
 
   if (v.isEmpty) {
@@ -52,6 +52,18 @@ async function Retirement() {
     <>
       <PageHeader title="Retirement" subtitle={`${v.year} contribution limits and projections`} />
       <div className="grid gap-6">
+        {v.catchUp.age == null && (
+          <p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100">
+            Add your birth year on <Link href="/profiles" className="font-medium underline">Profiles</Link> so limits include catch-up contributions (age 50+).
+          </p>
+        )}
+        {v.catchUp.age != null && (v.limit401k.catchUpCents > 0 || v.limitIra.catchUpCents > 0) && (
+          <p className="text-sm text-slate-600 dark:text-slate-400">
+            You turn {v.catchUp.age} in {v.year}, so limits include catch-up contributions
+            {v.limit401k.catchUpCents > 0 && <> — 401(k) +{m(v.limit401k.catchUpCents)}{v.catchUp.k401 === "super" ? " (ages 60–63)" : ""}</>}
+            {v.limitIra.catchUpCents > 0 && <>, IRA +{m(v.limitIra.catchUpCents)}</>}.
+          </p>
+        )}
         {v.limitNotes.length > 0 && (
           <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm dark:bg-amber-950">
             {v.limitNotes.join(". ")}. Update them in the yearly limits table when the IRS announces new numbers.
@@ -124,7 +136,7 @@ async function Retirement() {
 
         <ProjectionChart seeds={v.projectionSeeds} now={v.now} />
         <p className="text-xs text-slate-500">
-          Projections assume steady returns with monthly compounding and the current limits, and ignore taxes, inflation and age-50 catch-up contributions. Not financial advice.
+          Projections assume steady returns with monthly compounding and the current limits, and ignore taxes and inflation. Not financial advice.
         </p>
       </div>
     </>

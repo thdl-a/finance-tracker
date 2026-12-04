@@ -10,6 +10,7 @@ import { syncCatalog } from "@/catalog/sync";
 export const IRS_LIMITS: { year: number; kind: (typeof yearlyLimits.$inferInsert)["kind"]; dollars: number }[] = [
   { year: 2026, kind: "401k_employee", dollars: 24_500 },
   { year: 2026, kind: "401k_catchup", dollars: 8_000 },
+  { year: 2026, kind: "401k_catchup_60_63", dollars: 11_250 },
   { year: 2026, kind: "ira", dollars: 7_500 },
   { year: 2026, kind: "ira_catchup", dollars: 1_100 },
   { year: 2026, kind: "hsa_self", dollars: 4_400 },
