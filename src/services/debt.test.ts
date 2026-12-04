@@ -52,3 +52,32 @@ describe("buildDebts / summarizeDebts", () => {
     expect(summarizeDebts([])).toMatchObject({ totalCents: 0, weightedApr: 0 });
   });
 });
+
+describe("split card balances", () => {
+  it("splits a card into promo segments plus the regular balance", () => {
+    const debts = buildDebts(
+      {
+        cards: [
+          {
+            id: 9,
+            apr: 0.25,
+            minPaymentCents: 10_000,
+            account: { name: "Store", balanceCents: 300_000 },
+            promotions: [
+              { id: 1, kind: "balance_transfer", promoApr: 0, endsOn: "2027-06-04", balanceCents: 100_000 },
+              { id: 2, kind: "deferred_interest", promoApr: 0, endsOn: "2027-06-04", balanceCents: 60_000, originalAmountCents: 120_000, purchasedOn: "2026-06-04", retroApr: 0.3 },
+            ],
+          },
+        ],
+        loans: [],
+      } as never,
+      "2026-12-04",
+    );
+    expect(debts.map((d) => d.balanceCents)).toEqual([100_000, 60_000, 140_000]);
+    const [bt, deferred, rest] = debts;
+    expect(bt).toMatchObject({ apr: 0, promoMonths: 6, afterPromoApr: 0.25 });
+    expect(deferred).toMatchObject({ promoMonths: 6, afterPromoApr: 0.3, deferredInterestCents: 36_000, minPaymentCents: 10_000 });
+    expect(rest).toMatchObject({ apr: 0.25, name: "Store – purchases" });
+    expect(deferred.notes.join(" ")).toMatch(/back-interest/);
+  });
+});

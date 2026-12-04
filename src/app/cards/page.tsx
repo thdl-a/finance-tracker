@@ -3,11 +3,11 @@ import { Suspense } from "react";
 import { requireProfile } from "@/server/profile-context";
 import { loadRewards, type RewardsData } from "@/services/rewards";
 import { loadDrafts, lookupConfigured } from "@/services/rotating-drafts";
-import { promotionProgressAction } from "@/app/actions/rewards";
 import { RotatingGrid } from "./rotating-grid";
-import { Button, Card, cx, Empty, Input, PageHeader } from "@/components/ui";
+import { Promotions } from "./promotions";
+import { Card, Empty, PageHeader } from "@/components/ui";
 import { CATEGORIES, merchantLabel, type CategoryKey } from "@/core/categories";
-import { daysBetween, today as todayFn } from "@/core/dates";
+import { today as todayFn } from "@/core/dates";
 import { formatMoney, formatPct } from "@/core/money";
 
 export default function CardsPage() {
@@ -87,58 +87,6 @@ function BestCards({ data }: { data: RewardsData }) {
           </tbody>
         </table>
       </div>
-    </Card>
-  );
-}
-
-function Promotions({ data }: { data: RewardsData }) {
-  const rows = data.views.flatMap((v) => v.promotions.filter((p) => p.kind !== "activation").map((p) => ({ v, p })));
-  return (
-    <Card title="Promotions">
-      {rows.length === 0 ? (
-        <Empty>No promotions. Add 0% APR, balance transfer or sign-up bonus offers when adding a card.</Empty>
-      ) : (
-        <ul className="divide-y divide-slate-200 dark:divide-slate-800">
-          {rows.map(({ v, p }) => {
-            const days = p.endsOn ? daysBetween(data.today, p.endsOn) : null;
-            return (
-              <li key={p.id} className={cx("grid gap-2 py-3", p.completed && "opacity-60")}>
-                <div className="flex flex-wrap items-baseline gap-2">
-                  <span className="font-medium">{v.engine.name}</span>
-                  <span className="text-sm">{p.kind.replace("_", " ")}</span>
-                  {p.promoApr != null && <span className="text-sm text-slate-500">{formatPct(p.promoApr)} APR</span>}
-                  {p.endsOn && (
-                    <span className={cx("ml-auto text-xs", days != null && days <= 60 && !p.completed ? "font-medium text-amber-700 dark:text-amber-400" : "text-slate-500")}>
-                      {days != null && days >= 0 ? `ends in ${days} days (${p.endsOn})` : `ended ${p.endsOn}`}
-                    </span>
-                  )}
-                </div>
-                {p.kind === "signup_bonus" && p.spendTargetCents ? (
-                  <form action={promotionProgressAction} className="flex flex-wrap items-center gap-2 text-sm">
-                    <input type="hidden" name="id" value={p.id} />
-                    <div className="h-2 w-40 overflow-hidden rounded bg-slate-200 dark:bg-slate-800">
-                      <div className="h-full bg-green-600" style={{ width: `${Math.min(100, ((p.spendProgressCents ?? 0) / p.spendTargetCents) * 100)}%` }} />
-                    </div>
-                    <span className="text-xs text-slate-500">
-                      {formatMoney(p.spendProgressCents ?? 0)} of {formatMoney(p.spendTargetCents)}
-                    </span>
-                    <Input name="spent" defaultValue={((p.spendProgressCents ?? 0) / 100).toFixed(2)} className="w-28" aria-label="Spent so far" />
-                    <label className="flex items-center gap-1 text-xs">
-                      <input type="checkbox" name="completed" defaultChecked={p.completed} /> earned
-                    </label>
-                    <Button variant="secondary">Update</Button>
-                  </form>
-                ) : (
-                  p.kind !== "signup_bonus" &&
-                  v.balanceCents > 0 && (
-                    <p className="text-xs text-slate-500">{formatMoney(v.balanceCents)} balance — pay it off before the promo ends to avoid {formatPct(v.card.apr)} APR.</p>
-                  )
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      )}
     </Card>
   );
 }

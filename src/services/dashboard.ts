@@ -77,6 +77,10 @@ export async function loadDashboard(db: DB, today = todayFn()) {
       spendProgressCents: p.spendProgressCents,
       completed: p.completed,
       cardBalanceCents: cardById.get(p.creditCardId)?.balanceCents,
+      balanceCents: p.balanceCents,
+      originalAmountCents: p.originalAmountCents,
+      purchasedOn: p.purchasedOn,
+      retroApr: p.retroApr,
     })),
     recurring: recurring.filter((r) => r.active).map((r) => ({ id: r.id, name: r.name, amountCents: r.amountCents, nextChargeOn: r.nextChargeOn })),
   });

@@ -1,6 +1,6 @@
 /** Read model: turns a profile's cards + loans into engine `Debt[]` (pure and client-safe; the DB loader lives in debt-load.ts). */
 import { monthsBetween } from "@/core/dates";
-import type { Debt } from "@/core/payoff";
+import { deferredInterestCharge, paymentToPayOffBy, type Debt } from "@/core/payoff";
 import type { ISODate } from "@/core/dates";
 import type { Overview } from "./overview";
 
@@ -13,11 +13,35 @@ export interface DebtItem extends Debt {
 }
 
 export interface PromoLike {
+  id?: number;
   kind: string;
   promoApr: number | null;
   endsOn: string | null;
   startsOn?: string | null;
   completed?: boolean;
+  /** Set when the promo covers only part of the card balance (balance transfer, financed purchase). */
+  balanceCents?: number | null;
+  originalAmountCents?: number | null;
+  purchasedOn?: string | null;
+  retroApr?: number | null;
+}
+
+const SEGMENT_KINDS = new Set(["intro_apr", "balance_transfer", "deferred_interest"]);
+const SEGMENT_LABEL: Record<string, string> = {
+  intro_apr: "0% purchases",
+  balance_transfer: "balance transfer",
+  deferred_interest: "deferred-interest financing",
+};
+
+/** Promos that cover a specific part of the card balance and still have money owed. */
+export function balanceSegments(promos: PromoLike[], now: ISODate): PromoLike[] {
+  return promos.filter(
+    (p) =>
+      SEGMENT_KINDS.has(p.kind) &&
+      !p.completed &&
+      (p.balanceCents ?? 0) > 0 &&
+      (p.kind === "deferred_interest" || p.endsOn == null || p.endsOn >= now),
+  );
 }
 
 /** Fallback minimum when a card has none recorded: 1% of balance + a month of interest, at least $25, never above the balance. */
@@ -32,6 +56,7 @@ export function activePromo(promos: PromoLike[], now: ISODate): PromoLike | unde
   return promos.find(
     (p) =>
       (p.kind === "intro_apr" || p.kind === "balance_transfer") &&
+      p.balanceCents == null &&
       p.promoApr != null &&
       !p.completed &&
       (!p.startsOn || p.startsOn <= now) &&
@@ -62,31 +87,83 @@ export function effectiveApr(
   };
 }
 
+const pct = (r: number) => `${(r * 100).toFixed(2)}%`;
+const money = (c: number) => `$${(c / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
 export function buildDebts(o: Pick<Overview, "cards" | "loans">, now: ISODate): DebtItem[] {
   const out: DebtItem[] = [];
   for (const c of o.cards) {
     const bal = c.account.balanceCents;
     if (bal <= 0) continue;
-    const notes: string[] = [];
-    const { apr, note, promoMonths, afterPromoApr } = effectiveApr(c.apr, c.promotions, now);
-    if (note) notes.push(note);
-    let min = c.minPaymentCents ?? 0;
-    if (min <= 0) {
-      min = estimateCardMinimum(bal, apr);
-      notes.push("No minimum payment recorded; estimated as 1% of balance plus interest (min $25).");
+    const segments = balanceSegments(c.promotions, now);
+    const segTotal = segments.reduce((s, p) => s + p.balanceCents!, 0);
+    const scale = segTotal > bal ? bal / segTotal : 1; // segments can't exceed the card balance
+    const rest = Math.max(0, bal - segTotal);
+
+    const restPromo = effectiveApr(c.apr, c.promotions, now);
+    let cardMin = c.minPaymentCents ?? 0;
+    const cardNotes: string[] = [];
+    if (cardMin <= 0) {
+      cardMin = estimateCardMinimum(bal, restPromo.apr);
+      cardNotes.push("No minimum payment recorded; estimated as 1% of balance plus interest (min $25).");
     }
-    out.push({
-      id: `card-${c.id}`,
-      name: c.account.name,
-      kind: "card",
-      balanceCents: bal,
-      apr,
-      promoMonths,
-      afterPromoApr,
-      minPaymentCents: min,
-      extraPaymentCents: 0,
-      notes,
-    });
+    if (scale < 1) cardNotes.push("Promo balances add up to more than the card balance; scaled down to fit. Update them on the Cards page.");
+    // The card minimum is shared across its balances in proportion to size.
+    const share = (cents: number) => Math.round((cardMin * cents) / bal);
+
+    for (const p of segments) {
+      const amount = Math.round(p.balanceCents! * scale);
+      const months = p.endsOn ? Math.max(0, monthsBetween(now, p.endsOn)) : undefined;
+      const notes = [...cardNotes];
+      let minPaymentCents = share(amount);
+      let deferredInterestCents: number | undefined;
+      let afterPromoApr = c.apr;
+      if (p.kind === "deferred_interest") {
+        const retro = p.retroApr ?? c.apr;
+        afterPromoApr = retro;
+        const totalMonths = p.endsOn ? Math.max(1, monthsBetween(p.purchasedOn ?? now, p.endsOn)) : 12;
+        deferredInterestCents = deferredInterestCharge(p.originalAmountCents ?? amount, retro, totalMonths);
+        const needed = months != null ? paymentToPayOffBy({ id: "x", name: "x", balanceCents: amount, apr: p.promoApr ?? 0, minPaymentCents: 0 }, Math.max(1, months)) : null;
+        // Plan as if you pay at least the amount that clears it in time (avoids the back-charge).
+        if (needed != null) minPaymentCents = Math.max(minPaymentCents, needed);
+        notes.push(
+          `Deferred interest: pay ${money(needed ?? amount)}/mo to clear by ${p.endsOn}. If any is left, about ${money(deferredInterestCents)} of back-interest is charged at once (${pct(retro)}).`,
+        );
+      } else if (p.endsOn) {
+        notes.push(`${pct(p.promoApr ?? 0)} until ${p.endsOn}, then ${pct(c.apr)}.`);
+      }
+      out.push({
+        id: `card-${c.id}-promo-${p.id ?? p.kind}`,
+        name: `${c.account.name} – ${SEGMENT_LABEL[p.kind]}`,
+        kind: "card",
+        balanceCents: amount,
+        apr: p.promoApr ?? 0,
+        promoMonths: months,
+        afterPromoApr: months != null ? afterPromoApr : undefined,
+        deferredInterestCents,
+        minPaymentCents,
+        extraPaymentCents: 0,
+        notes,
+      });
+    }
+
+    if (rest > 0) {
+      const notes = [...cardNotes];
+      if (restPromo.note) notes.push(restPromo.note);
+      if (segments.length) notes.push(`Regular balance (card total ${money(bal)} minus promo balances).`);
+      out.push({
+        id: `card-${c.id}`,
+        name: segments.length ? `${c.account.name} – purchases` : c.account.name,
+        kind: "card",
+        balanceCents: rest,
+        apr: restPromo.apr,
+        promoMonths: restPromo.promoMonths,
+        afterPromoApr: restPromo.afterPromoApr,
+        minPaymentCents: segments.length ? Math.max(0, cardMin - segments.reduce((s, p) => s + share(Math.round(p.balanceCents! * scale)), 0)) : cardMin,
+        extraPaymentCents: 0,
+        notes,
+      });
+    }
   }
   for (const l of o.loans) {
     const bal = l.account.balanceCents;

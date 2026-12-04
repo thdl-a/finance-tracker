@@ -171,7 +171,7 @@ export const creditCards = sqliteTable("credit_cards", {
   openedOn: text("opened_on"),
 });
 
-export const PROMOTION_KINDS = ["intro_apr", "balance_transfer", "signup_bonus", "activation", "other"] as const;
+export const PROMOTION_KINDS = ["intro_apr", "balance_transfer", "deferred_interest", "signup_bonus", "activation", "other"] as const;
 
 export const cardPromotions = sqliteTable("card_promotions", {
   id: id(),
@@ -180,8 +180,19 @@ export const cardPromotions = sqliteTable("card_promotions", {
     .references(() => creditCards.id, { onDelete: "cascade" }),
   kind: text("kind", { enum: PROMOTION_KINDS }).notNull(),
   description: text("description"),
-  /** intro_apr / balance_transfer: promo APR (usually 0). */
+  /** intro_apr / balance_transfer / deferred_interest: promo APR (usually 0). */
   promoApr: real("promo_apr"),
+  /**
+   * Part of the card balance this promo covers, still owed (balance transfers, financed purchases).
+   * null = the promo applies to the whole card (e.g. 0% on all purchases).
+   */
+  balanceCents: integer("balance_cents"),
+  /** balance_transfer: fee charged on the transfer. */
+  feeCents: integer("fee_cents"),
+  /** deferred_interest: original financed amount, purchase date, and the APR charged back if not paid in time. */
+  originalAmountCents: integer("original_amount_cents"),
+  purchasedOn: text("purchased_on"),
+  retroApr: real("retro_apr"),
   /** signup_bonus: spend target and bonus value. */
   spendTargetCents: integer("spend_target_cents"),
   spendProgressCents: integer("spend_progress_cents"),

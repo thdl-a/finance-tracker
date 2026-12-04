@@ -17,6 +17,20 @@ export interface Debt {
    */
   promoMonths?: number;
   afterPromoApr?: number;
+  /**
+   * Deferred interest (store-card financing): if any balance is left after `promoMonths`, this
+   * much back-interest is added at once.
+   */
+  deferredInterestCents?: number;
+}
+
+/**
+ * Back-interest charged when deferred-interest financing isn't paid off in time: interest on the
+ * original purchase at the retro APR for the whole promo period (simple-interest approximation;
+ * issuers accrue daily on the average balance, so the real figure is usually somewhat lower).
+ */
+export function deferredInterestCharge(originalCents: number, retroApr: number, promoMonthsTotal: number): number {
+  return Math.round((originalCents * retroApr * promoMonthsTotal) / 12);
 }
 
 /** APR in force during month `m` (1-based) of the plan. */
@@ -69,9 +83,13 @@ export function planPayoff(debts: Debt[], monthlyBudgetCents: number, strategy: 
 
   while (active.some((d) => d.balanceCents > 0) && month < maxMonths) {
     month++;
-    // 1. Interest
+    // 1. Interest (and deferred back-interest when a financing deadline is missed)
     for (const d of active) {
       if (d.balanceCents <= 0) continue;
+      if (d.deferredInterestCents && d.promoMonths != null && month === d.promoMonths + 1) {
+        d.balanceCents += d.deferredInterestCents;
+        totalInterest += d.deferredInterestCents;
+      }
       const interest = Math.round((d.balanceCents * aprForMonth(d, month)) / 12);
       d.balanceCents += interest;
       totalInterest += interest;

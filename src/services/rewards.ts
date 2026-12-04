@@ -10,6 +10,7 @@ import { accounts, balanceSnapshots, cardProducts, cardPromotions, creditCards, 
 import { latestBalances } from "@/core/networth";
 import { today, type ISODate } from "@/core/dates";
 import { isKnownCategory } from "@/catalog/schema";
+import { PromotionInput } from "./setup";
 import { activationReminder, quarterBounds, quarterRuleValues } from "@/catalog/rotating";
 
 const isoDateOpt = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional();
@@ -179,9 +180,16 @@ export async function setQuarterActivated(db: DB, creditCardId: number, startsOn
 export async function updatePromotion(
   db: DB,
   id: number,
-  patch: { spendProgressCents?: number | null; completed?: boolean },
+  patch: { spendProgressCents?: number | null; balanceCents?: number | null; completed?: boolean },
 ) {
-  return recordChanges(db, patch.completed ? "Completed promotion" : "Updated promotion progress", (rec) =>
-    rec.update(cardPromotions, id, patch),
-  );
+  return recordChanges(db, patch.completed ? "Completed promotion" : "Updated promotion", (rec) => rec.update(cardPromotions, id, patch));
+}
+
+/** Add a promotion to an existing card (0% purchases, balance transfer, deferred-interest financing, sign-up bonus). */
+export async function addCardPromotion(db: DB, creditCardId: number, input: z.input<typeof PromotionInput>) {
+  const v = PromotionInput.parse(input);
+  const [card] = await db.select().from(creditCards).where(eq(creditCards.id, creditCardId));
+  if (!card) throw new Error("Card not found.");
+  const label = { intro_apr: "0% APR", balance_transfer: "balance transfer", deferred_interest: "financing", signup_bonus: "sign-up bonus" }[v.kind];
+  return recordChanges(db, `Added ${label} on ••${card.last4}`, (rec) => rec.insert(cardPromotions, { creditCardId, ...v }));
 }

@@ -1,10 +1,11 @@
 /** Rule-based alerts derived from current data. Pure: give it the facts and today's date. */
-import { daysBetween, nextDayOfMonth, type ISODate } from "./dates";
+import { deferredInterestCharge } from "./payoff";
+import { daysBetween, monthsBetween, nextDayOfMonth, type ISODate } from "./dates";
 
 export type Severity = "info" | "warning" | "critical";
 
 export interface Alert {
-  kind: "activation" | "intro_apr_ending" | "payment_due" | "signup_bonus" | "subscription_charge" | "goal_behind" | "utilization";
+  kind: "activation" | "intro_apr_ending" | "deferred_interest" | "payment_due" | "signup_bonus" | "subscription_charge" | "goal_behind" | "utilization";
   severity: Severity;
   message: string;
   date?: ISODate;
@@ -42,6 +43,11 @@ export interface AlertInputs {
     spendProgressCents?: number | null;
     completed?: boolean;
     cardBalanceCents?: number;
+    /** Part of the card balance under this promo (null/undefined = whole card). */
+    balanceCents?: number | null;
+    originalAmountCents?: number | null;
+    purchasedOn?: ISODate | null;
+    retroApr?: number | null;
   }[];
   recurring: { id: number; name: string; amountCents: number; nextChargeOn?: ISODate | null }[];
 }
@@ -78,11 +84,29 @@ export function buildAlerts(i: AlertInputs): Alert[] {
   for (const p of i.promotions) {
     if (p.completed || !p.endsOn || p.endsOn < today) continue;
     const days = daysBetween(today, p.endsOn);
-    if ((p.kind === "intro_apr" || p.kind === "balance_transfer") && days <= 60 && (p.cardBalanceCents ?? 0) > 0) {
+    const owed = p.balanceCents ?? p.cardBalanceCents ?? 0;
+    if ((p.kind === "intro_apr" || p.kind === "balance_transfer") && days <= 60 && owed > 0) {
       alerts.push({
         kind: "intro_apr_ending",
         severity: days <= 14 ? "critical" : "warning",
-        message: `${p.cardName}: promo APR ends in ${days} days with ${money(p.cardBalanceCents ?? 0)} balance`,
+        message: `${p.cardName}: promo APR ends in ${days} days with ${money(owed)} ${p.balanceCents != null ? "still on the promo" : "balance"}`,
+        date: p.endsOn,
+        refId: p.id,
+      });
+    }
+    // Deferred interest: reminders at 60, 30 and 7 days; the whole back-interest lands if $1 is left.
+    if (p.kind === "deferred_interest" && days <= 60 && owed > 0) {
+      const monthsLeft = Math.max(1, Math.ceil(days / 30));
+      const charge =
+        p.retroApr != null
+          ? deferredInterestCharge(p.originalAmountCents ?? owed, p.retroApr, Math.max(1, monthsBetween(p.purchasedOn ?? today, p.endsOn)))
+          : null;
+      alerts.push({
+        kind: "deferred_interest",
+        severity: days <= 30 ? "critical" : "warning",
+        message:
+          `${p.cardName}: pay off ${money(owed)} of financing by ${p.endsOn} (${days} days, about ${money(Math.ceil(owed / monthsLeft))}/mo)` +
+          (charge ? ` or about ${money(charge)} of back-interest is charged` : " or deferred interest is charged"),
         date: p.endsOn,
         refId: p.id,
       });

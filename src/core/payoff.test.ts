@@ -44,3 +44,17 @@ describe("monthlyNetWorth", () => {
     expect(monthlyNetWorth(accts, [{ accountId: 1, asOf: "2000-01-01", balanceCents: 1 }], "2026-12-04")).toHaveLength(24);
   });
 });
+
+describe("deferred interest", () => {
+  it("charges back-interest only if the balance isn't cleared in time", async () => {
+    const { planPayoff, deferredInterestCharge, paymentToPayOffBy } = await import("./payoff");
+    const charge = deferredInterestCharge(120_000, 0.3, 12); // $1,200 at 30% for 12 months
+    expect(charge).toBe(36_000);
+    const debt = { id: "d", name: "Store", balanceCents: 60_000, apr: 0, minPaymentCents: 0, promoMonths: 6, afterPromoApr: 0.3, deferredInterestCents: charge };
+    const onTime = planPayoff([debt], 10_000, "avalanche");
+    expect(onTime.totalInterestCents).toBe(0);
+    const late = planPayoff([debt], 5_000, "avalanche");
+    expect(late.totalInterestCents).toBeGreaterThanOrEqual(charge);
+    expect(paymentToPayOffBy(debt, 6)).toBe(10_000);
+  });
+});

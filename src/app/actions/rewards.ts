@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { ZodError } from "zod";
 import { toCents } from "@/core/money";
 import { requireProfile } from "@/server/profile-context";
-import { addRotatingQuarter, setQuarterActivated, updatePromotion } from "@/services/rewards";
+import { addCardPromotion, addRotatingQuarter, setQuarterActivated, updatePromotion } from "@/services/rewards";
 import { approveQuarterDraft, dismissQuarterDraft, fetchQuarterDraft } from "@/services/rotating-drafts";
 
 export type ActionState = { error?: string; ok?: string } | undefined;
@@ -35,12 +35,44 @@ export async function toggleActivationAction(fd: FormData) {
 
 export async function promotionProgressAction(fd: FormData) {
   const { db } = await requireProfile();
-  const raw = String(fd.get("spent") ?? "").trim();
-  await updatePromotion(db, Number(fd.get("id")), {
-    spendProgressCents: raw ? toCents(raw) : null,
-    completed: fd.get("completed") === "on",
-  });
+  const patch: Parameters<typeof updatePromotion>[2] = { completed: fd.get("completed") === "on" };
+  if (fd.has("spent")) {
+    const raw = String(fd.get("spent") ?? "").trim();
+    patch.spendProgressCents = raw ? toCents(raw) : null;
+  }
+  if (fd.has("owed")) {
+    const raw = String(fd.get("owed") ?? "").trim();
+    patch.balanceCents = raw ? toCents(raw) : 0;
+    if (patch.balanceCents === 0) patch.completed = true;
+  }
+  await updatePromotion(db, Number(fd.get("id")), patch);
   revalidatePath("/", "layout");
+}
+
+export async function addPromotionAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const { db } = await requireProfile();
+  const str = (k: string) => String(fd.get(k) ?? "").trim() || undefined;
+  const money = (k: string) => (str(k) ? toCents(str(k)!) : undefined);
+  const pct = (k: string) => (str(k) ? Number(str(k)) / 100 : undefined);
+  try {
+    await addCardPromotion(db, Number(fd.get("creditCardId")), {
+      kind: String(fd.get("kind")) as "balance_transfer",
+      endsOn: str("endsOn") ?? "",
+      promoApr: pct("promoApr") ?? 0,
+      balanceCents: money("balance"),
+      feeCents: money("fee"),
+      originalAmountCents: money("original"),
+      purchasedOn: str("purchasedOn"),
+      retroApr: pct("retroApr"),
+      spendTargetCents: money("spendTarget"),
+      bonusValueCents: money("bonusValue"),
+    });
+  } catch (err) {
+    if (err instanceof ZodError) return { error: err.issues[0]?.message ?? "Check the fields." };
+    return { error: err instanceof Error ? err.message : "Could not save." };
+  }
+  revalidatePath("/", "layout");
+  return { ok: "Promotion added." };
 }
 
 // ---------------------------------------------------------------- rotating-quarter AI drafts

@@ -81,15 +81,25 @@ export async function addAccount(db: DB, input: AccountInput) {
 
 // ---------------------------------------------------------------- credit cards
 
-export const PromotionInput = z.object({
-  kind: z.enum(["intro_apr", "balance_transfer", "signup_bonus"]),
-  endsOn: isoDate,
-  promoApr: opt(rate),
-  spendTargetCents: opt(nonNeg),
-  spendProgressCents: opt(nonNeg),
-  bonusValueCents: opt(nonNeg),
-  description: opt(z.string().max(200)),
-});
+export const PromotionInput = z
+  .object({
+    kind: z.enum(["intro_apr", "balance_transfer", "deferred_interest", "signup_bonus"]),
+    endsOn: isoDate,
+    promoApr: opt(rate),
+    spendTargetCents: opt(nonNeg),
+    spendProgressCents: opt(nonNeg),
+    bonusValueCents: opt(nonNeg),
+    description: opt(z.string().max(200)),
+    /** Portion of the card balance on this promo (balance transfer / financed purchase). */
+    balanceCents: opt(nonNeg),
+    feeCents: opt(nonNeg),
+    originalAmountCents: opt(nonNeg),
+    purchasedOn: opt(isoDate),
+    retroApr: opt(rate),
+  })
+  .refine((p) => p.kind !== "deferred_interest" || (p.balanceCents != null && p.retroApr != null), {
+    message: "Deferred-interest financing needs the amount owed and the APR that would be charged back.",
+  });
 
 export const CardInput = z.object({
   cardProductId: opt(z.number().int()),
