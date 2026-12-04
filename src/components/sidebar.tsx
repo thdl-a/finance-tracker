@@ -10,6 +10,9 @@ import { Dot } from "./ui";
 const NAV = [
   { href: "/", label: "Dashboard" },
   { href: "/balances", label: "Update balances" },
+  { href: "/import", label: "Import transactions" },
+  { href: "/cards/lookup", label: "Card lookup" },
+  { href: "/currency", label: "Currency converter" },
   { href: "/setup", label: "Setup" },
   { href: "/history", label: "History & restore" },
   { href: "/profiles", label: "Profiles" },

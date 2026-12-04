@@ -4,6 +4,7 @@ import { requireProfile } from "@/server/profile-context";
 import { loadDashboard } from "@/services/dashboard";
 import { formatMoney } from "@/core/money";
 import { Card, Empty, PageHeader } from "@/components/ui";
+import { FxWidget } from "@/components/fx-widget";
 
 export default function DashboardPage() {
   return (
@@ -48,6 +49,9 @@ async function Dashboard() {
             />
             <Stat label="Monthly leftover" value={formatMoney(d.cashFlow.leftoverCents)} hint={`${formatMoney(d.cashFlow.incomeCents)} net income / mo`} />
           </div>
+          <Suspense fallback={null}>
+            <FxWidget />
+          </Suspense>
           <Card title="Alerts">
             {d.alerts.length === 0 ? (
               <p className="text-sm text-slate-500">Nothing needs attention.</p>

@@ -1,3 +1,4 @@
+import { io } from "next/cache";
 import { Suspense } from "react";
 import { Card, Empty, PageHeader } from "@/components/ui";
 import { getFxService } from "@/fx/server";
@@ -20,6 +21,7 @@ export default function CurrencyPage() {
 }
 
 async function CurrencyContent() {
+  await io(); // rates depend on the current time: render at request time
   const fx = getFxService();
   let latest;
   try {

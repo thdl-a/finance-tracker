@@ -1,0 +1,20 @@
+import { expect, test } from "@playwright/test";
+
+// Smoke: every screen renders without a server error. Runs after core-flow created a profile.
+for (const [path, heading] of [
+  ["/import", /Import/],
+  ["/cards/lookup", /card/i],
+  ["/currency", /Currency/],
+  ["/history", /History/],
+  ["/balances", /Update balances/],
+  ["/profiles", /Profiles/],
+] as const) {
+  test(`renders ${path}`, async ({ page }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    const res = await page.goto(path);
+    expect(res?.status()).toBeLessThan(400);
+    await expect(page.getByRole("heading", { level: 1 }).filter({ hasText: heading })).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+}

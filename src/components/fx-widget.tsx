@@ -1,3 +1,4 @@
+import { io } from "next/cache";
 import Link from "next/link";
 import { Card } from "@/components/ui";
 import { formatAsOf, formatRate } from "@/app/currency/helpers";
@@ -7,6 +8,7 @@ const TARGETS = ["CAD", "GBP", "EUR"] as const;
 
 /** Compact USD → CAD/GBP/EUR rates. Request-time data: render inside <Suspense>. */
 export async function FxWidget() {
+  await io(); // rates depend on the current time: render at request time
   let latest;
   try {
     latest = await getFxService().getLatest();
