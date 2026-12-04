@@ -43,13 +43,6 @@
       "when": 1796418620121,
       "tag": "0005_rotating_activation_window",
       "breakpoints": true
-    },
-    {
-      "idx": 6,
-      "version": "6",
-      "when": 1796419463469,
-      "tag": "0006_card_balance_segments",
-      "breakpoints": true
     }
   ]
 }
