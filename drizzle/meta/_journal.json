@@ -50,6 +50,13 @@
       "when": 1796419439975,
       "tag": "0006_housing",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1796419777944,
+      "tag": "0007_card_balance_segments",
+      "breakpoints": true
     }
   ]
 }

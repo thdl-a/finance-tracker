@@ -14,8 +14,8 @@ test("add a manual expense, see it in the month total, delete and undo", async (
   await expect(row).toContainText("manual");
 
   await row.getByRole("button", { name: "Delete" }).click();
-  await expect(page.getByText("E2E Market")).toHaveCount(0);
+  await expect(page.getByRole("main").getByText("E2E Market")).toHaveCount(0);
 
   await page.getByRole("complementary").getByRole("button", { name: /Undo/ }).click();
-  await expect(page.getByText("E2E Market")).toBeVisible();
+  await expect(page.getByRole("main").getByText("E2E Market")).toBeVisible();
 });

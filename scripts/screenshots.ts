@@ -29,6 +29,8 @@ const SHOTS: { file: string; url: string; scrollTo?: string }[] = [
   { file: "currency", url: "/currency" },
   { file: "history", url: "/history" },
   { file: "import", url: "/import" },
+  { file: "expenses", url: "/expenses" },
+  { file: "setup-housing", url: "/setup?step=housing" },
 ];
 
 async function waitForServer(): Promise<void> {
