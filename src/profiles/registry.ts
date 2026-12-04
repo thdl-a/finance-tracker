@@ -13,7 +13,7 @@ import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, r
 import path from "node:path";
 import { z } from "zod";
 import { sleepSync } from "./fs-retry";
-import { closeConnection, getCachedConnection, type OpenDb } from "@/db/client";
+import { closeConnection, getCachedConnection, releaseFileHandles, type OpenDb } from "@/db/client";
 import { dataDir } from "@/db/env";
 import { seedProfile } from "@/db/seed-profile";
 
@@ -291,6 +291,7 @@ function moveDir(src: string, dest: string) {
     } catch (err) {
       const code = (err as NodeJS.ErrnoException).code;
       if ((code === "EPERM" || code === "EBUSY" || code === "EACCES") && attempt < 20) {
+        releaseFileHandles();
         sleepSync(100);
         continue;
       }

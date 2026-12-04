@@ -2,6 +2,8 @@
  * Database connections. Each profile has its own SQLite file; connections are cached per profile
  * and migrations run automatically the first time a profile is opened in a process.
  */
+import v8 from "node:v8";
+import vm from "node:vm";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { createClient, type Client } from "@libsql/client";
@@ -76,6 +78,24 @@ export function getCachedConnection(profileId: string, file: string, encryptionK
   return p;
 }
 
+/**
+ * @libsql/client's close() leaves the SQLite file open until its prepared statements are garbage
+ * collected. Harmless on macOS/Linux, but Windows refuses to move or delete an open file, so after
+ * closing we force a GC pass (gc is exposed at runtime; no `--expose-gc` flag needed).
+ */
+let gcFn: (() => void) | undefined;
+export function releaseFileHandles() {
+  try {
+    if (!gcFn) {
+      v8.setFlagsFromString("--expose_gc");
+      gcFn = vm.runInNewContext("gc") as () => void;
+    }
+    gcFn();
+  } catch {
+    // GC not available in this runtime; callers still retry file operations.
+  }
+}
+
 export async function closeConnection(profileId: string): Promise<void> {
   const p = conns.get(profileId);
   if (!p) return;
@@ -85,6 +105,7 @@ export async function closeConnection(profileId: string): Promise<void> {
   } catch {
     // already closed / failed to open
   }
+  releaseFileHandles();
 }
 
 export async function closeAllConnections(): Promise<void> {
