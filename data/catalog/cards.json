@@ -1,0 +1,727 @@
+{
+  "version": 1,
+  "generatedAt": "2026-12-04",
+  "cards": [
+    {
+      "annualFeeCents": 0,
+      "rewardCurrency": "cash",
+      "centsPerPoint": 1,
+      "rules": [
+        {
+          "kind": "fixed",
+          "category": "groceries",
+          "rate": 0.03,
+          "capCents": 600000,
+          "capPeriod": "year",
+          "notes": "U.S. supermarkets"
+        },
+        {
+          "kind": "fixed",
+          "category": "online_shopping",
+          "rate": 0.03,
+          "capCents": 600000,
+          "capPeriod": "year",
+          "notes": "U.S. online retail"
+        },
+        {
+          "kind": "fixed",
+          "category": "gas",
+          "rate": 0.03,
+          "capCents": 600000,
+          "capPeriod": "year",
+          "notes": "U.S. gas stations"
+        }
+      ],
+      "openToNewApplicants": true,
+      "verifiedAt": null,
+      "confidence": "uncertain",
+      "slug": "amex-blue-cash-everyday",
+      "issuer": "American Express",
+      "name": "Blue Cash Everyday Card from American Express",
+      "network": "amex",
+      "baseRate": 0.01,
+      "introOffers": [
+        {
+          "kind": "intro_apr",
+          "promoApr": 0,
+          "months": 15,
+          "notes": "0% on purchases; verify current offer"
+        }
+      ],
+      "sourceUrl": "https://www.americanexpress.com/us/credit-cards/card/blue-cash-everyday/",
+      "notes": "From memory; issuer page fetch returned only navigation. Unsure whether the $6,000/yr cap is per category (modeled) or combined. Cash back as statement credit; above the caps earns 1%."
+    },
+    {
+      "annualFeeCents": 0,
+      "rewardCurrency": "cash",
+      "centsPerPoint": 1,
+      "rules": [
+        {
+          "kind": "fixed",
+          "category": "merchant:capital_one_travel",
+          "rate": 0.05,
+          "notes": "Hotels and rental cars booked via Capital One Travel"
+        }
+      ],
+      "openToNewApplicants": true,
+      "verifiedAt": null,
+      "confidence": "likely",
+      "slug": "capital-one-quicksilver",
+      "issuer": "Capital One",
+      "name": "Capital One Quicksilver Cash Rewards",
+      "network": "mastercard",
+      "baseRate": 0.015,
+      "introOffers": [
+        {
+          "kind": "intro_apr",
+          "promoApr": 0,
+          "months": 15
+        },
+        {
+          "kind": "balance_transfer",
+          "promoApr": 0,
+          "months": 15,
+          "feePct": 0.03,
+          "notes": "Intro fee on transfers within first 15 months, higher after"
+        }
+      ],
+      "sourceUrl": "https://www.capitalone.com/credit-cards/quicksilver/",
+      "notes": "From memory/secondary sources; not verified on issuer page."
+    },
+    {
+      "annualFeeCents": 0,
+      "rewardCurrency": "cash",
+      "centsPerPoint": 1,
+      "rules": [],
+      "openToNewApplicants": true,
+      "verifiedAt": null,
+      "confidence": "likely",
+      "slug": "discover-it-cash-back",
+      "issuer": "Discover",
+      "name": "Discover it Cash Back",
+      "network": "discover",
+      "baseRate": 0.01,
+      "rotating": {
+        "rate": 0.05,
+        "capCents": 150000,
+        "capPeriod": "quarter",
+        "requiresActivation": true,
+        "notes": "Quarterly categories announced by Discover; enter each quarter. Cap amount from memory; the issuer page confirms a quarterly max but not the figure."
+      },
+      "introOffers": [
+        {
+          "kind": "intro_apr",
+          "promoApr": 0,
+          "months": 15,
+          "notes": "0% on purchases; issuer page confirms 15 months on purchases and balance transfers for eligible customers"
+        },
+        {
+          "kind": "balance_transfer",
+          "promoApr": 0,
+          "months": 15,
+          "feePct": 0.03,
+          "notes": "Fee amount not shown on page; typically 3% intro then up to 5%"
+        }
+      ],
+      "sourceUrl": "https://www.discover.com/credit-cards/cash-back/it-card.html",
+      "notes": "Page read 2026-12-04 confirmed $0 fee, 5% rotating with quarterly max with activation, 1% else, first-year Cashback Match. Not marked verified because the cap figure and fees were not on the page."
+    },
+    {
+      "annualFeeCents": 0,
+      "rewardCurrency": "cash",
+      "centsPerPoint": 1,
+      "rules": [
+        {
+          "kind": "fixed",
+          "category": "merchant:citi_travel",
+          "rate": 0.05,
+          "notes": "Hotels, car rentals and attractions booked via cititravel.com"
+        }
+      ],
+      "openToNewApplicants": true,
+      "verifiedAt": null,
+      "confidence": "likely",
+      "slug": "citi-double-cash",
+      "issuer": "Citi",
+      "name": "Citi Double Cash Card",
+      "network": "mastercard",
+      "baseRate": 0.02,
+      "introOffers": [
+        {
+          "kind": "balance_transfer",
+          "promoApr": 0,
+          "months": 18,
+          "feePct": 0.03,
+          "notes": "Intro fee within first 4 months (min $5), higher after; no intro APR on purchases"
+        }
+      ],
+      "sourceUrl": "https://www.citi.com/credit-cards/citi-double-cash-credit-card",
+      "notes": "2% = 1% when you buy + 1% when you pay. Citi page recommends this card as the alternative to Custom Cash. Terms from memory."
+    },
+    {
+      "annualFeeCents": 0,
+      "rewardCurrency": "cash",
+      "centsPerPoint": 1,
+      "rules": [
+        {
+          "kind": "top_category",
+          "category": "top_eligible",
+          "eligibleCategories": [
+            "dining",
+            "gas",
+            "groceries",
+            "travel",
+            "transit",
+            "streaming",
+            "drugstore",
+            "home_improvement",
+            "health",
+            "entertainment"
+          ],
+          "rate": 0.05,
+          "capCents": 50000,
+          "capPeriod": "billing_cycle",
+          "notes": "5% on top eligible category each billing cycle, first $500 spend; 1% after. Eligible: restaurants, gas, grocery, select travel, select transit, select streaming, drugstores, home improvement, fitness clubs, live entertainment."
+        }
+      ],
+      "openToNewApplicants": false,
+      "verifiedAt": null,
+      "confidence": "likely",
+      "slug": "citi-custom-cash",
+      "issuer": "Citi",
+      "name": "Citi Custom Cash Card",
+      "network": "mastercard",
+      "baseRate": 0.01,
+      "introOffers": [
+        {
+          "kind": "intro_apr",
+          "promoApr": 0,
+          "months": 15,
+          "notes": "0% on purchases and balance transfers; verify"
+        }
+      ],
+      "sourceUrl": "https://www.citi.com/credit-cards/citi-custom-cash-credit-card",
+      "notes": "Citi page (read 2026-12-04) states it is no longer accepting applications as of 2026-05-28; existing cardholders keep the card. Reward terms are from memory, not on that page."
+    },
+    {
+      "annualFeeCents": 0,
+      "rewardCurrency": "cash",
+      "centsPerPoint": 1,
+      "rules": [],
+      "openToNewApplicants": false,
+      "verifiedAt": null,
+      "confidence": "uncertain",
+      "slug": "citi-dividend",
+      "issuer": "Citi",
+      "name": "Citi Dividend Card",
+      "network": "mastercard",
+      "baseRate": 0.01,
+      "rotating": {
+        "rate": 0.05,
+        "capCents": 600000,
+        "capPeriod": "year",
+        "requiresActivation": true,
+        "capGroup": "citi-dividend-annual",
+        "notes": "Rotating 5% categories share one annual cap across quarters. Cap figure uncertain."
+      },
+      "sourceUrl": "https://www.citi.com/credit-cards",
+      "notes": "Legacy product closed to new applicants. Terms from memory; check your cardmember agreement."
+    },
+    {
+      "annualFeeCents": 0,
+      "rewardCurrency": "cash",
+      "centsPerPoint": 1,
+      "rules": [],
+      "openToNewApplicants": true,
+      "verifiedAt": null,
+      "confidence": "likely",
+      "slug": "citi-diamond-preferred",
+      "issuer": "Citi",
+      "name": "Citi Diamond Preferred Card",
+      "network": "mastercard",
+      "baseRate": 0,
+      "introOffers": [
+        {
+          "kind": "intro_apr",
+          "promoApr": 0,
+          "months": 12,
+          "notes": "0% on purchases"
+        },
+        {
+          "kind": "balance_transfer",
+          "promoApr": 0,
+          "months": 21,
+          "feePct": 0.05,
+          "notes": "Fee 5% or $5 minimum; terms from memory"
+        }
+      ],
+      "sourceUrl": "https://www.citi.com/credit-cards/citi-diamond-preferred-credit-card",
+      "notes": "No rewards program."
+    },
+    {
+      "annualFeeCents": 0,
+      "rewardCurrency": "cash",
+      "centsPerPoint": 1,
+      "rules": [
+        {
+          "kind": "fixed",
+          "category": "merchant:chase_travel",
+          "rate": 0.05,
+          "notes": "Travel purchased through Chase Travel"
+        },
+        {
+          "kind": "fixed",
+          "category": "dining",
+          "rate": 0.03,
+          "notes": "Includes takeout and eligible delivery"
+        },
+        {
+          "kind": "fixed",
+          "category": "drugstore",
+          "rate": 0.03
+        }
+      ],
+      "openToNewApplicants": true,
+      "verifiedAt": null,
+      "confidence": "likely",
+      "slug": "chase-freedom-unlimited",
+      "issuer": "Chase",
+      "name": "Chase Freedom Unlimited",
+      "network": "visa",
+      "baseRate": 0.015,
+      "introOffers": [
+        {
+          "kind": "intro_apr",
+          "promoApr": 0,
+          "months": 15,
+          "notes": "0% on purchases"
+        },
+        {
+          "kind": "balance_transfer",
+          "promoApr": 0,
+          "months": 15,
+          "feePct": 0.03,
+          "notes": "Intro fee 3% (min $5) in first 60 days, then 5%"
+        }
+      ],
+      "sourceUrl": "https://creditcards.chase.com/cash-back-credit-cards/freedom/unlimited",
+      "notes": "Ultimate Rewards earned as cash-equivalent at 1 cent. From memory."
+    },
+    {
+      "annualFeeCents": 0,
+      "rewardCurrency": "cash",
+      "centsPerPoint": 1,
+      "rules": [
+        {
+          "kind": "fixed",
+          "category": "merchant:chase_travel",
+          "rate": 0.05,
+          "notes": "Travel purchased through Chase Travel"
+        },
+        {
+          "kind": "fixed",
+          "category": "dining",
+          "rate": 0.03
+        },
+        {
+          "kind": "fixed",
+          "category": "drugstore",
+          "rate": 0.03
+        }
+      ],
+      "openToNewApplicants": true,
+      "verifiedAt": null,
+      "confidence": "likely",
+      "slug": "chase-freedom-flex",
+      "issuer": "Chase",
+      "name": "Chase Freedom Flex",
+      "network": "mastercard",
+      "baseRate": 0.01,
+      "rotating": {
+        "rate": 0.05,
+        "capCents": 150000,
+        "capPeriod": "quarter",
+        "requiresActivation": true,
+        "notes": "Quarterly categories announced by Chase; enter each quarter."
+      },
+      "introOffers": [
+        {
+          "kind": "intro_apr",
+          "promoApr": 0,
+          "months": 15
+        },
+        {
+          "kind": "balance_transfer",
+          "promoApr": 0,
+          "months": 15,
+          "feePct": 0.03,
+          "notes": "Intro fee 3% (min $5) in first 60 days, then 5%"
+        }
+      ],
+      "sourceUrl": "https://creditcards.chase.com/cash-back-credit-cards/freedom/flex",
+      "notes": "From memory."
+    },
+    {
+      "annualFeeCents": 15000,
+      "rewardCurrency": "miles",
+      "centsPerPoint": 1.2,
+      "rules": [
+        {
+          "kind": "fixed",
+          "category": "merchant:united",
+          "rate": 0.02,
+          "notes": "United purchases"
+        },
+        {
+          "kind": "fixed",
+          "category": "dining",
+          "rate": 0.02,
+          "notes": "Includes eligible delivery"
+        }
+      ],
+      "openToNewApplicants": true,
+      "verifiedAt": null,
+      "confidence": "uncertain",
+      "slug": "chase-united-explorer",
+      "issuer": "Chase",
+      "name": "United Explorer Card",
+      "network": "visa",
+      "annualFeeNotes": "$0 intro first year, then $150",
+      "baseRate": 0.01,
+      "sourceUrl": "https://www.theunitedcard.com/",
+      "notes": "centsPerPoint 1.2 is a conservative estimate of United miles value (public valuations run roughly 1.2-1.35; cheap economy redemptions are lower). Also 2x on hotels booked direct, omitted because no matching category. Terms from memory; fee may have changed."
+    },
+    {
+      "annualFeeCents": 0,
+      "rewardCurrency": "cash",
+      "centsPerPoint": 1,
+      "rules": [],
+      "openToNewApplicants": false,
+      "verifiedAt": null,
+      "confidence": "uncertain",
+      "slug": "chase-slate",
+      "issuer": "Chase",
+      "name": "Chase Slate",
+      "network": "visa",
+      "baseRate": 0,
+      "introOffers": [
+        {
+          "kind": "balance_transfer",
+          "promoApr": 0,
+          "months": 15,
+          "feePct": 0.05,
+          "notes": "Legacy offer, historically 0% intro fee in first 60 days"
+        }
+      ],
+      "sourceUrl": "https://creditcards.chase.com/",
+      "notes": "Legacy no-rewards balance-transfer card, closed to new applicants. Successor: Chase Slate Edge (no annual fee, also no rewards, intro APR, can earn APR reduction)."
+    },
+    {
+      "annualFeeCents": 0,
+      "rewardCurrency": "cash",
+      "centsPerPoint": 1,
+      "rules": [
+        {
+          "kind": "fixed",
+          "category": "merchant:best_buy",
+          "rate": 0.05,
+          "notes": "Rewards certificates redeemable at Best Buy; 3% on the standard tier, 5% Plus tier, 6% Total tier (tiers by membership)."
+        }
+      ],
+      "openToNewApplicants": true,
+      "verifiedAt": null,
+      "confidence": "uncertain",
+      "slug": "my-best-buy-credit-card",
+      "issuer": "Citibank",
+      "name": "My Best Buy Credit Card",
+      "network": "store",
+      "baseRate": 0,
+      "sourceUrl": "https://www.bestbuy.com/site/credit-card/credit-card/pcmcat1568233017792.c",
+      "notes": "Closed-loop store card, usable only at Best Buy; rate depends on My Best Buy membership tier, 5% modeled but uncertain. Special financing offers vary."
+    },
+    {
+      "annualFeeCents": 9500,
+      "rewardCurrency": "points",
+      "centsPerPoint": 1.25,
+      "rules": [
+        {
+          "kind": "fixed",
+          "category": "merchant:chase_travel",
+          "rate": 0.05
+        },
+        {
+          "kind": "fixed",
+          "category": "dining",
+          "rate": 0.03
+        },
+        {
+          "kind": "fixed",
+          "category": "streaming",
+          "rate": 0.03
+        },
+        {
+          "kind": "fixed",
+          "category": "groceries",
+          "rate": 0.03,
+          "notes": "Online grocery only, excludes Target/Walmart"
+        },
+        {
+          "kind": "fixed",
+          "category": "travel",
+          "rate": 0.02
+        }
+      ],
+      "openToNewApplicants": true,
+      "verifiedAt": null,
+      "confidence": "uncertain",
+      "slug": "chase-sapphire-preferred",
+      "issuer": "Chase",
+      "name": "Chase Sapphire Preferred",
+      "network": "visa",
+      "baseRate": 0.01,
+      "sourceUrl": "https://creditcards.chase.com/rewards-credit-cards/sapphire/preferred",
+      "notes": "From memory. 1.25 cpp applies to Chase Travel redemption."
+    },
+    {
+      "annualFeeCents": 32500,
+      "rewardCurrency": "points",
+      "centsPerPoint": 1,
+      "rules": [
+        {
+          "kind": "fixed",
+          "category": "dining",
+          "rate": 0.04
+        },
+        {
+          "kind": "fixed",
+          "category": "groceries",
+          "rate": 0.04,
+          "capCents": 2500000,
+          "capPeriod": "year",
+          "notes": "U.S. supermarkets"
+        }
+      ],
+      "openToNewApplicants": true,
+      "verifiedAt": null,
+      "confidence": "uncertain",
+      "slug": "amex-gold",
+      "issuer": "American Express",
+      "name": "American Express Gold Card",
+      "network": "amex",
+      "baseRate": 0.01,
+      "sourceUrl": "https://www.americanexpress.com/us/credit-cards/card/gold-card/",
+      "notes": "From memory; fee may have changed. 3x on flights omitted (no matching category). Conservative 1 cpp."
+    },
+    {
+      "annualFeeCents": 9500,
+      "rewardCurrency": "cash",
+      "centsPerPoint": 1,
+      "rules": [
+        {
+          "kind": "fixed",
+          "category": "groceries",
+          "rate": 0.06,
+          "capCents": 600000,
+          "capPeriod": "year"
+        },
+        {
+          "kind": "fixed",
+          "category": "streaming",
+          "rate": 0.06
+        },
+        {
+          "kind": "fixed",
+          "category": "transit",
+          "rate": 0.03
+        },
+        {
+          "kind": "fixed",
+          "category": "gas",
+          "rate": 0.03
+        }
+      ],
+      "openToNewApplicants": true,
+      "verifiedAt": null,
+      "confidence": "uncertain",
+      "slug": "amex-blue-cash-preferred",
+      "issuer": "American Express",
+      "name": "Blue Cash Preferred Card from American Express",
+      "network": "amex",
+      "annualFeeNotes": "$0 intro first year, then $95",
+      "baseRate": 0.01,
+      "sourceUrl": "https://www.americanexpress.com/us/credit-cards/card/blue-cash-preferred/",
+      "notes": "From memory."
+    },
+    {
+      "annualFeeCents": 9500,
+      "rewardCurrency": "cash",
+      "centsPerPoint": 1,
+      "rules": [
+        {
+          "kind": "fixed",
+          "category": "dining",
+          "rate": 0.03
+        },
+        {
+          "kind": "fixed",
+          "category": "entertainment",
+          "rate": 0.03
+        },
+        {
+          "kind": "fixed",
+          "category": "streaming",
+          "rate": 0.03
+        },
+        {
+          "kind": "fixed",
+          "category": "groceries",
+          "rate": 0.03
+        },
+        {
+          "kind": "fixed",
+          "category": "merchant:capital_one_travel",
+          "rate": 0.05
+        }
+      ],
+      "openToNewApplicants": true,
+      "verifiedAt": null,
+      "confidence": "uncertain",
+      "slug": "capital-one-savor",
+      "issuer": "Capital One",
+      "name": "Capital One Savor Cash Rewards",
+      "network": "mastercard",
+      "baseRate": 0.01,
+      "sourceUrl": "https://www.capitalone.com/credit-cards/savor-dining-rewards/",
+      "notes": "From memory; annual fee differs between Savor and SavorOne versions."
+    },
+    {
+      "annualFeeCents": 9500,
+      "rewardCurrency": "miles",
+      "centsPerPoint": 1,
+      "rules": [
+        {
+          "kind": "fixed",
+          "category": "merchant:capital_one_travel",
+          "rate": 0.05,
+          "notes": "Hotels and rental cars via Capital One Travel"
+        }
+      ],
+      "openToNewApplicants": true,
+      "verifiedAt": null,
+      "confidence": "uncertain",
+      "slug": "capital-one-venture",
+      "issuer": "Capital One",
+      "name": "Capital One Venture Rewards",
+      "network": "visa",
+      "baseRate": 0.02,
+      "sourceUrl": "https://www.capitalone.com/credit-cards/venture/",
+      "notes": "From memory."
+    },
+    {
+      "annualFeeCents": 0,
+      "rewardCurrency": "cash",
+      "centsPerPoint": 1,
+      "rules": [],
+      "openToNewApplicants": true,
+      "verifiedAt": null,
+      "confidence": "uncertain",
+      "slug": "wells-fargo-active-cash",
+      "issuer": "Wells Fargo",
+      "name": "Wells Fargo Active Cash",
+      "network": "visa",
+      "baseRate": 0.02,
+      "introOffers": [
+        {
+          "kind": "intro_apr",
+          "promoApr": 0,
+          "months": 12
+        }
+      ],
+      "sourceUrl": "https://www.wellsfargo.com/credit-cards/active-cash/",
+      "notes": "From memory."
+    },
+    {
+      "annualFeeCents": 0,
+      "rewardCurrency": "cash",
+      "centsPerPoint": 1,
+      "rules": [
+        {
+          "kind": "fixed",
+          "category": "gas",
+          "rate": 0.02,
+          "capCents": 100000,
+          "capPeriod": "quarter",
+          "capGroup": "chrome-quarterly"
+        },
+        {
+          "kind": "fixed",
+          "category": "dining",
+          "rate": 0.02,
+          "capCents": 100000,
+          "capPeriod": "quarter",
+          "capGroup": "chrome-quarterly"
+        }
+      ],
+      "openToNewApplicants": true,
+      "verifiedAt": null,
+      "confidence": "uncertain",
+      "slug": "discover-it-chrome",
+      "issuer": "Discover",
+      "name": "Discover it Chrome",
+      "network": "discover",
+      "baseRate": 0.01,
+      "sourceUrl": "https://www.discover.com/credit-cards/cash-back/chrome-card.html",
+      "notes": "From memory. Gas and restaurants share a $1,000 quarterly cap."
+    },
+    {
+      "annualFeeCents": 0,
+      "rewardCurrency": "cash",
+      "centsPerPoint": 1,
+      "rules": [
+        {
+          "kind": "top_category",
+          "category": "top_eligible",
+          "eligibleCategories": [
+            "gas",
+            "online_shopping",
+            "dining",
+            "travel",
+            "drugstore",
+            "home_improvement"
+          ],
+          "rate": 0.03,
+          "capCents": 250000,
+          "capPeriod": "quarter",
+          "capGroup": "boa-quarterly",
+          "notes": "User-chosen 3% category (changeable monthly), not automatic top spend."
+        },
+        {
+          "kind": "fixed",
+          "category": "groceries",
+          "rate": 0.02,
+          "capCents": 250000,
+          "capPeriod": "quarter",
+          "capGroup": "boa-quarterly"
+        },
+        {
+          "kind": "fixed",
+          "category": "wholesale",
+          "rate": 0.02,
+          "capCents": 250000,
+          "capPeriod": "quarter",
+          "capGroup": "boa-quarterly"
+        }
+      ],
+      "openToNewApplicants": true,
+      "verifiedAt": null,
+      "confidence": "uncertain",
+      "slug": "bank-of-america-customized-cash",
+      "issuer": "Bank of America",
+      "name": "Bank of America Customized Cash Rewards",
+      "network": "visa",
+      "baseRate": 0.01,
+      "sourceUrl": "https://www.bankofamerica.com/credit-cards/products/cash-back-credit-card/",
+      "notes": "From memory. 3% and 2% tiers share a $2,500/quarter cap; Preferred Rewards members earn bonus."
+    }
+  ]
+}
