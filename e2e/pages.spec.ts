@@ -4,6 +4,8 @@ import { expect, test } from "@playwright/test";
 for (const [path, heading] of [
   ["/import", /Import/],
   ["/cards", /Cards/],
+  ["/debt", /Debt/],
+  ["/retirement", /Retirement/],
   ["/cards/lookup", /card/i],
   ["/currency", /Currency/],
   ["/history", /History/],
