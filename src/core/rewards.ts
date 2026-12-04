@@ -113,6 +113,7 @@ export function quoteCard(card: CardForRewards, category: string, date: ISODate,
       if (capRemaining === 0) continue;
     }
     const value = rule.rate * card.centsPerPoint;
+    const label = category.replace(/^merchant:/, "").replace(/_/g, " ");
     const shown = card.centsPerPoint === 1 ? pct(rule.rate) : `${Math.round(rule.rate * 100)}x (${pct(value)} value)`;
     // An un-activated bonus is still surfaced (to nudge activation) but is valued at the base rate.
     const candidate: RateQuote = {
@@ -122,7 +123,7 @@ export function quoteCard(card: CardForRewards, category: string, date: ISODate,
       ruleId: rule.id,
       needsActivation: !activated,
       capRemainingCents: capRemaining,
-      note: activated ? `${shown} on ${category}${topNote}` : `Activate to earn ${pct(value)} on ${category}`,
+      note: activated ? `${shown} on ${label}${topNote}` : `Activate to earn ${pct(value)} on ${label}`,
     };
     if (candidate.valueRate > best.valueRate || (candidate.needsActivation && best === base)) best = candidate;
   }

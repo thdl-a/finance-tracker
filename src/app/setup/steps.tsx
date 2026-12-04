@@ -179,7 +179,7 @@ export function CardsStep({ o }: { o: Overview }) {
               `${formatPct(c.apr)} APR`,
               c.dueDay ? `due day ${c.dueDay}` : null,
               c.autopay ? "autopay" : null,
-              ...c.promotions.map((p) => `${p.kind.replace("_", " ")} until ${p.endsOn}`),
+              ...[...new Set(c.promotions.map((p) => `${p.kind.replace("_", " ")} until ${p.endsOn}`))],
             ]
               .filter(Boolean)
               .join(" · "),

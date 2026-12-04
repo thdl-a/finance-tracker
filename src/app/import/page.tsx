@@ -24,12 +24,15 @@ export default function ImportPage() {
 async function ImportContent() {
   const { db } = await requireProfile();
   const rows = await db.select().from(accounts).where(eq(accounts.archived, false)).orderBy(asc(accounts.name));
-  const usable = rows.filter((a) => a.currency === "USD").map((a) => ({ id: a.id, name: a.name, institution: a.institution, type: a.type }));
+  const importable = new Set(["credit_card", "checking", "savings", "hysa"]);
+  const usable = rows
+    .filter((a) => a.currency === "USD" && importable.has(a.type))
+    .sort((a, b) => Number(b.type === "credit_card") - Number(a.type === "credit_card")).map((a) => ({ id: a.id, name: a.name, institution: a.institution, type: a.type }));
 
   if (usable.length === 0) {
     return (
       <Empty>
-        {rows.length === 0 ? "You have no accounts yet. " : "You have no USD accounts to import into. "}
+        {rows.length === 0 ? "You have no accounts yet. " : "You have no USD card or bank accounts to import into. "}
         <Link href="/setup" className="font-medium underline">
           Add an account in Setup
         </Link>{" "}

@@ -60,7 +60,7 @@ async function Retirement() {
 
         <div className="grid gap-4 lg:grid-cols-2">
           {v.k401.map(({ account, plan }) => (
-            <Card key={account.id} title={`${account.name} (401k)`}>
+            <Card key={account.id} title={/401\(?k\)?/i.test(account.name) ? account.name : `${account.name} (401k)`}>
               <p className="mb-3 text-2xl font-semibold tabular-nums">{m(account.balanceCents)}</p>
               {v.grossAnnualCents === 0 && <p className="mb-3 text-sm text-slate-500">Add your gross salary in setup to see contribution figures.</p>}
               <dl className="grid gap-1.5">
@@ -84,7 +84,7 @@ async function Retirement() {
           ))}
 
           {v.roth.map(({ account, plan, goalCents, goalDate }) => (
-            <Card key={account.id} title={`${account.name} (Roth IRA)`}>
+            <Card key={account.id} title={/roth/i.test(account.name) ? account.name : `${account.name} (Roth IRA)`}>
               <p className="mb-3 text-2xl font-semibold tabular-nums">{m(account.balanceCents)}</p>
               <dl className="grid gap-1.5">
                 <Row label={`Contributed in ${v.year}`} value={m(plan.contributedCents)} />
