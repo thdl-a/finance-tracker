@@ -15,6 +15,13 @@
       "when": 1796409747355,
       "tag": "0001_profiles_history_rewards",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1796410051094,
+      "tag": "0002_catalog_fields_drop_fx",
+      "breakpoints": true
     }
   ]
 }

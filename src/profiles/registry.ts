@@ -132,11 +132,26 @@ export function setLastUsedProfile(id: string) {
   if (reg.lastUsedProfileId !== id) writeRegistry({ ...reg, lastUsedProfileId: id });
 }
 
-/** Open (and migrate if needed) a profile's database. */
-export function openProfileDb(id: string): Promise<OpenDb> {
+const seeded = new WeakSet<OpenDb>();
+
+/**
+ * Open a profile's database: migrate if needed, and refresh reference data (IRS limits, card catalog)
+ * once per connection so catalog updates reach existing profiles.
+ */
+export async function openProfileDb(id: string): Promise<OpenDb> {
   const p = getProfile(id);
   if (p.lock?.encrypted) throw new ProfileError("This profile is locked.", "locked");
-  return getCachedConnection(id, paths.dbFile(id));
+  const open = await getCachedConnection(id, paths.dbFile(id));
+  if (!seeded.has(open)) {
+    seeded.add(open);
+    try {
+      await seedProfile(open.db);
+    } catch (err) {
+      seeded.delete(open);
+      throw err;
+    }
+  }
+  return open;
 }
 
 // ---------------------------------------------------------------- mutations
@@ -158,8 +173,7 @@ export async function createProfile(input: { name: string; color?: Profile["colo
   // Register first so openProfileDb can find it; roll back if the database can't be created.
   writeRegistry({ ...reg, profiles: [...reg.profiles, profile], lastUsedProfileId: reg.lastUsedProfileId ?? id });
   try {
-    const { db } = await openProfileDb(id);
-    await seedProfile(db);
+    await openProfileDb(id); // creates, migrates and seeds the database
   } catch (err) {
     await closeConnection(id);
     const latest = readRegistry();

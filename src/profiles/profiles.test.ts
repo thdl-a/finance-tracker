@@ -172,3 +172,19 @@ describe("change history (undo/redo)", () => {
     expect(await revertBatch(db, latest.id)).toMatchObject({ ok: false, alreadyReverted: true });
   });
 });
+
+describe("catalog sync", () => {
+  it("seeds the catalog into new profiles and is idempotent", async () => {
+    const { cardProducts, rewardRules } = await import("@/db/schema");
+    const { syncCatalog, catalog } = await import("@/catalog/sync");
+    const p = await createProfile({ name: "Catalog" });
+    const { db } = await openProfileDb(p.id);
+    expect(await db.select().from(cardProducts)).toHaveLength(catalog.cards.length);
+    const before = (await db.select().from(rewardRules)).length;
+    const again = await syncCatalog(db);
+    expect(again.inserted).toBe(0);
+    expect((await db.select().from(rewardRules)).length).toBe(before);
+    const custom = (await db.select().from(rewardRules)).find((r) => r.kind === "top_category");
+    expect(custom?.eligibleCategories).toContain("dining");
+  });
+});

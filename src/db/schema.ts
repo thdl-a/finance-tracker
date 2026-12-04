@@ -96,6 +96,19 @@ export const cardProducts = sqliteTable(
     confidence: text("confidence", { enum: ["verified", "likely", "uncertain"] }),
     sourceUrl: text("source_url"),
     openToNewApplicants: integer("open_to_new_applicants", { mode: "boolean" }),
+    /** Rotating program template (quarterly categories are added as `rotating` reward rules). */
+    rotating: text("rotating", { mode: "json" }).$type<{
+      rate: number;
+      capCents?: number;
+      capPeriod?: "month" | "quarter" | "year" | "billing_cycle";
+      requiresActivation: boolean;
+      capGroup?: string;
+      notes?: string;
+    }>(),
+    introOffers: text("intro_offers", { mode: "json" }).$type<
+      { kind: "intro_apr" | "balance_transfer"; promoApr: number; months: number; feePct?: number; notes?: string }[]
+    >(),
+    annualFeeNotes: text("annual_fee_notes"),
     notes: text("notes"),
     createdAt: createdAt(),
   },
@@ -316,22 +329,6 @@ export const transactions = sqliteTable(
     index("transactions_date").on(t.date),
     uniqueIndex("transactions_source_external").on(t.source, t.externalId),
   ],
-);
-
-// ---------------------------------------------------------------- FX
-
-export const fxRates = sqliteTable(
-  "fx_rates",
-  {
-    id: id(),
-    base: text("base", { enum: CURRENCIES }).notNull(),
-    quote: text("quote", { enum: CURRENCIES }).notNull(),
-    rate: real("rate").notNull(),
-    asOf: text("as_of").notNull(), // ISO timestamp of the provider's quote
-    provider: text("provider").notNull(),
-    fetchedAt: createdAt(),
-  },
-  (t) => [uniqueIndex("fx_rates_pair_asof").on(t.base, t.quote, t.asOf)],
 );
 
 // ---------------------------------------------------------------- change history (undo)

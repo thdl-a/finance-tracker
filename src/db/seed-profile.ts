@@ -1,6 +1,7 @@
 /** Reference data every new profile starts with. Idempotent. Not recorded in undo history. */
 import type { DB } from "./client";
 import { yearlyLimits } from "./schema";
+import { syncCatalog } from "@/catalog/sync";
 
 /**
  * IRS limits (dollars). Update yearly; values for a year are only added if missing,
@@ -20,4 +21,5 @@ export async function seedProfile(db: DB) {
     .insert(yearlyLimits)
     .values(IRS_LIMITS.map((l) => ({ year: l.year, kind: l.kind, amountCents: l.dollars * 100 })))
     .onConflictDoNothing();
+  await syncCatalog(db);
 }
