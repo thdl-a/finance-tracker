@@ -11,7 +11,7 @@ import {
   cardPromotions,
   rewardRules,
 } from "@/db/schema";
-import { latestBalances, netWorth, utilization } from "@/core/networth";
+import { latestBalances, monthlyNetWorth, netWorth, utilization } from "@/core/networth";
 import { monthlyCashFlow } from "@/core/cashflow";
 import { buildAlerts } from "@/core/alerts";
 import { today as todayFn } from "@/core/dates";
@@ -91,6 +91,7 @@ export async function loadDashboard(db: DB, today = todayFn()) {
   return {
     isEmpty: live.length === 0 && income.length === 0 && recurring.length === 0,
     netWorth: nw,
+    netWorthSeries: monthlyNetWorth(live, snaps, today),
     utilization: util,
     cards: cardViews,
     loanCount: loanRows.length,

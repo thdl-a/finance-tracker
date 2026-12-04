@@ -5,6 +5,7 @@ import { loadDashboard } from "@/services/dashboard";
 import { formatMoney } from "@/core/money";
 import { Card, Empty, PageHeader } from "@/components/ui";
 import { FxWidget } from "@/components/fx-widget";
+import { NetWorthChart } from "@/components/net-worth-chart";
 
 export default function DashboardPage() {
   return (
@@ -49,6 +50,11 @@ async function Dashboard() {
             />
             <Stat label="Monthly leftover" value={formatMoney(d.cashFlow.leftoverCents)} hint={`${formatMoney(d.cashFlow.incomeCents)} net income / mo`} />
           </div>
+          {d.netWorthSeries.length >= 2 && (
+            <Card title="Net worth over time">
+              <NetWorthChart data={d.netWorthSeries} />
+            </Card>
+          )}
           <Suspense fallback={null}>
             <FxWidget />
           </Suspense>

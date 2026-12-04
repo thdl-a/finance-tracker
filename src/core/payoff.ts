@@ -112,6 +112,26 @@ export function planPayoff(debts: Debt[], monthlyBudgetCents: number, strategy: 
   };
 }
 
+/**
+ * Smallest whole-cent monthly payment that clears a single debt within `months` months
+ * (honouring promo APR expiry). Binary search over planPayoff; null if months < 1.
+ */
+export function paymentToPayOffBy(debt: Debt, months: number): number | null {
+  if (months < 1) return null;
+  if (debt.balanceCents <= 0) return 0;
+  const d: Debt = { ...debt, minPaymentCents: 0 };
+  const maxApr = Math.max(debt.apr, debt.afterPromoApr ?? 0);
+  let lo = 0;
+  let hi = Math.ceil(debt.balanceCents * (1 + maxApr / 12)) + 1; // clears it in month one
+  while (lo < hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    const r = planPayoff([d], mid, "avalanche", months);
+    if (r.feasible && r.months <= months) hi = mid;
+    else lo = mid + 1;
+  }
+  return lo;
+}
+
 export function compareStrategies(debts: Debt[], monthlyBudgetCents: number) {
   const avalanche = planPayoff(debts, monthlyBudgetCents, "avalanche");
   const snowball = planPayoff(debts, monthlyBudgetCents, "snowball");
