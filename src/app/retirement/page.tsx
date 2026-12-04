@@ -1,0 +1,132 @@
+import Link from "next/link";
+import { Suspense } from "react";
+import { requireProfile } from "@/server/profile-context";
+import { loadRetirement } from "@/services/retirement";
+import { formatMoney, formatPct } from "@/core/money";
+import { Card, Empty, PageHeader } from "@/components/ui";
+import { ProjectionChart } from "./projection-chart";
+
+export default function RetirementPage() {
+  return (
+    <Suspense fallback={<p className="text-sm text-slate-500">Loading…</p>}>
+      <Retirement />
+    </Suspense>
+  );
+}
+
+function Row({ label, value, tone }: { label: string; value: string; tone?: "bad" | "good" }) {
+  return (
+    <div className="flex justify-between gap-4 text-sm">
+      <dt className="text-slate-500">{label}</dt>
+      <dd className={`tabular-nums font-medium ${tone === "bad" ? "text-rose-600" : tone === "good" ? "text-green-600" : ""}`}>{value}</dd>
+    </div>
+  );
+}
+
+function Bar({ value, max, label }: { value: number; max: number; label: string }) {
+  const pct = max > 0 ? Math.min(100, Math.round((value / max) * 100)) : 0;
+  return (
+    <div role="progressbar" aria-label={label} aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} className="h-2 w-full rounded-full bg-slate-200 dark:bg-slate-700">
+      <div className="h-2 rounded-full bg-blue-600" style={{ width: `${pct}%` }} />
+    </div>
+  );
+}
+
+async function Retirement() {
+  const { db } = await requireProfile();
+  const v = await loadRetirement(db, (c) => formatMoney(c));
+  const m = (c: number) => formatMoney(c);
+
+  if (v.isEmpty) {
+    return (
+      <>
+        <PageHeader title="Retirement" />
+        <Empty>
+          No retirement accounts yet. <Link href="/setup?step=retirement" className="font-medium underline">Add a 401(k) or Roth IRA</Link> to see match, limits and projections.
+        </Empty>
+      </>
+    );
+  }
+
+  return (
+    <>
+      <PageHeader title="Retirement" subtitle={`${v.year} contribution limits and projections`} />
+      <div className="grid gap-6">
+        {v.limitNotes.length > 0 && (
+          <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm dark:bg-amber-950">
+            {v.limitNotes.join(". ")}. Update them in the yearly limits table when the IRS announces new numbers.
+          </p>
+        )}
+
+        <div className="grid gap-4 lg:grid-cols-2">
+          {v.k401.map(({ account, plan }) => (
+            <Card key={account.id} title={`${account.name} (401k)`}>
+              <p className="mb-3 text-2xl font-semibold tabular-nums">{m(account.balanceCents)}</p>
+              {v.grossAnnualCents === 0 && <p className="mb-3 text-sm text-slate-500">Add your gross salary in setup to see contribution figures.</p>}
+              <dl className="grid gap-1.5">
+                <Row label={`Your contribution (${formatPct(plan.employeePct)} of gross)`} value={`${m(plan.employeeAnnualCents)}/yr`} />
+                <Row label="Employer match" value={`${m(plan.employerMatchCents)}/yr`} />
+                <Row label={`${v.year} employee limit`} value={v.limit401k.amountCents == null ? "not set" : m(v.limit401k.amountCents)} />
+                <Row
+                  label="Room left under limit"
+                  value={plan.roomLeftCents == null ? "n/a" : m(plan.roomLeftCents)}
+                  tone={plan.overLimit ? "bad" : undefined}
+                />
+              </dl>
+              {v.limit401k.amountCents != null && <div className="mt-3"><Bar value={plan.employeeAnnualCents} max={v.limit401k.amountCents} label="Share of employee limit used" /></div>}
+              {plan.overLimit && <p className="mt-2 text-sm text-rose-600">Planned contributions exceed the annual limit.</p>}
+              {plan.message ? (
+                <p className="mt-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm dark:bg-amber-950">{plan.message}</p>
+              ) : plan.pctForFullMatch > 0 ? (
+                <p className="mt-3 text-sm text-green-600">You are getting the full employer match.</p>
+              ) : null}
+            </Card>
+          ))}
+
+          {v.roth.map(({ account, plan, goalCents, goalDate }) => (
+            <Card key={account.id} title={`${account.name} (Roth IRA)`}>
+              <p className="mb-3 text-2xl font-semibold tabular-nums">{m(account.balanceCents)}</p>
+              <dl className="grid gap-1.5">
+                <Row label={`Contributed in ${v.year}`} value={m(plan.contributedCents)} />
+                <Row label={`${v.year} IRA limit`} value={plan.limitCents == null ? "not set" : m(plan.limitCents)} />
+                <Row label="Room left this year" value={plan.roomLeftCents == null ? "n/a" : m(plan.roomLeftCents)} />
+              </dl>
+              {plan.limitCents != null && <div className="mt-3"><Bar value={plan.contributedCents} max={plan.limitCents} label="Share of IRA limit used" /></div>}
+              {plan.goal && goalCents && goalDate ? (
+                <div className="mt-4 border-t border-slate-200 pt-3 dark:border-slate-800">
+                  <p className="mb-1 text-sm font-medium">Goal: {m(goalCents)} by {goalDate}</p>
+                  <Bar value={account.balanceCents} max={goalCents} label="Progress to goal" />
+                  <p className="mt-1 text-xs text-slate-500">{Math.round(plan.goal.progress * 100)}% there ({plan.goal.monthsToGoal} months left)</p>
+                  <dl className="mt-3 grid gap-1.5">
+                    <Row label="Needed per month" value={m(plan.goal.requiredMonthlyCents)} />
+                    <Row label="Max per month at the limit" value={m(plan.goal.maxMonthlyAtLimitCents)} />
+                    <Row label="Projected if you max out" value={m(plan.goal.projectedAtMaxCents)} />
+                  </dl>
+                  <p className={`mt-2 text-sm font-medium ${plan.goal.feasible ? "text-green-600" : "text-rose-600"}`}>
+                    {plan.goal.feasible
+                      ? "On track: the goal is reachable within the IRA limit."
+                      : "Not reachable within the IRA limit by that date. Push the date, lower the goal, or use other accounts."}
+                  </p>
+                </div>
+              ) : (
+                <p className="mt-3 text-sm text-slate-500">
+                  No goal set. <Link href="/setup?step=retirement" className="underline">Add a goal and date</Link> to check feasibility.
+                </p>
+              )}
+              {v.grossAnnualCents > 0 && (
+                <p className="mt-3 text-xs text-slate-500">
+                  Roth IRA eligibility phases out at higher incomes (your gross is {m(v.grossAnnualCents)}). Check the current IRS phase-out ranges for your filing status.
+                </p>
+              )}
+            </Card>
+          ))}
+        </div>
+
+        <ProjectionChart seeds={v.projectionSeeds} now={v.now} />
+        <p className="text-xs text-slate-500">
+          Projections assume steady returns with monthly compounding and the current limits, and ignore taxes, inflation and age-50 catch-up contributions. Not financial advice.
+        </p>
+      </div>
+    </>
+  );
+}

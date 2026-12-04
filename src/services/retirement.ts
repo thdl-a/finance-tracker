@@ -1,0 +1,206 @@
+/** Retirement read model: 401(k) match/limits and Roth IRA goal feasibility. Read-only. */
+import type { DB } from "@/db/client";
+import { yearlyLimits } from "@/db/schema";
+import { contributionRoom, employerMatchAnnualCents, matchGap, rothGoalCheck } from "@/core/retirement";
+import { monthsBetween, PERIODS_PER_YEAR, today, type Frequency } from "@/core/dates";
+import { loadOverview } from "./overview";
+
+export type LimitKind = "401k_employee" | "401k_catchup" | "ira" | "ira_catchup";
+export interface LimitRow {
+  year: number;
+  kind: string;
+  amountCents: number;
+}
+
+export interface ResolvedLimit {
+  amountCents: number | null;
+  /** Year the amount actually comes from (may be older than requested). */
+  year: number | null;
+  /** Visible note when the requested year isn't entered yet. */
+  note: string | null;
+}
+
+/** Limit for `kind` in `year`; falls back to the latest earlier known year (else latest overall) with a note. */
+export function resolveLimit(rows: LimitRow[], kind: LimitKind, year: number): ResolvedLimit {
+  const ofKind = rows.filter((r) => r.kind === kind);
+  const exact = ofKind.find((r) => r.year === year);
+  if (exact) return { amountCents: exact.amountCents, year, note: null };
+  if (ofKind.length === 0) return { amountCents: null, year: null, note: `No ${kind} limit entered yet` };
+  const earlier = ofKind.filter((r) => r.year < year);
+  const pool = earlier.length ? earlier : ofKind;
+  const best = pool.reduce((a, b) => (b.year > a.year ? b : a));
+  return { amountCents: best.amountCents, year: best.year, note: `${year} limits not entered yet, using ${best.year}` };
+}
+
+export function annualFromPct(grossAnnualCents: number, pct: number | null | undefined): number {
+  return Math.round(grossAnnualCents * (pct ?? 0));
+}
+
+export interface Plan401k {
+  employeePct: number;
+  employeeAnnualCents: number;
+  employerMatchCents: number;
+  missedMatchCents: number;
+  fullMatch: boolean;
+  pctForFullMatch: number;
+  roomLeftCents: number | null;
+  overLimit: boolean;
+  /** Match-gap sentence, or null when there's no match configured / nothing missed. */
+  message: string | null;
+}
+
+export function plan401k(input: {
+  grossAnnualCents: number;
+  traditionalPct: number | null;
+  rothPct: number | null;
+  matchRate: number | null;
+  matchUpToPct: number | null;
+  limitCents: number | null;
+  fmt: (cents: number) => string;
+}): Plan401k {
+  const pct = (input.traditionalPct ?? 0) + (input.rothPct ?? 0);
+  const employeeAnnualCents = annualFromPct(input.grossAnnualCents, pct);
+  const rate = input.matchRate ?? 0;
+  const upTo = input.matchUpToPct ?? 0;
+  const employerMatchCents = employerMatchAnnualCents(input.grossAnnualCents, pct, rate, upTo);
+  const gap = matchGap(input.grossAnnualCents, pct, rate, upTo);
+  const hasMatch = rate > 0 && upTo > 0;
+  const message =
+    hasMatch && !gap.fullMatch
+      ? `You're leaving ${input.fmt(gap.missedMatchCents)}/yr of match on the table. Contribute ${+(upTo * 100).toFixed(2)}% to get it all.`
+      : null;
+  return {
+    employeePct: pct,
+    employeeAnnualCents,
+    employerMatchCents,
+    missedMatchCents: hasMatch ? gap.missedMatchCents : 0,
+    fullMatch: !hasMatch || gap.fullMatch,
+    pctForFullMatch: upTo,
+    roomLeftCents: input.limitCents == null ? null : contributionRoom(input.limitCents, employeeAnnualCents),
+    overLimit: input.limitCents != null && employeeAnnualCents > input.limitCents,
+    message,
+  };
+}
+
+export interface RothPlan {
+  limitCents: number | null;
+  contributedCents: number;
+  roomLeftCents: number | null;
+  goal: null | (ReturnType<typeof rothGoalCheck> & { monthsToGoal: number; progress: number });
+}
+
+export function planRoth(input: {
+  balanceCents: number;
+  contributedThisYearCents: number | null;
+  limitCents: number | null;
+  goalCents: number | null;
+  goalDate: string | null;
+  expectedReturn: number;
+  now: string;
+}): RothPlan {
+  const contributed = input.contributedThisYearCents ?? 0;
+  const roomLeftCents = input.limitCents == null ? null : contributionRoom(input.limitCents, contributed);
+  let goal: RothPlan["goal"] = null;
+  if (input.goalCents && input.goalDate && input.limitCents != null) {
+    const monthsToGoal = Math.max(0, monthsBetween(input.now, input.goalDate));
+    const monthsLeftThisYear = 12 - Number(input.now.slice(5, 7)) + 1;
+    const check = rothGoalCheck({
+      startCents: input.balanceCents,
+      goalCents: input.goalCents,
+      annualReturn: input.expectedReturn,
+      months: monthsToGoal,
+      annualLimitCents: input.limitCents,
+      contributedThisYearCents: contributed,
+      monthsLeftThisYear,
+    });
+    goal = { ...check, monthsToGoal, progress: Math.min(1, input.balanceCents / input.goalCents) };
+  }
+  return { limitCents: input.limitCents, contributedCents: contributed, roomLeftCents, goal };
+}
+
+export async function loadRetirement(db: DB, fmt: (cents: number) => string, now = today()) {
+  const [ov, limitRows] = await Promise.all([loadOverview(db), db.select().from(yearlyLimits)]);
+  const year = Number(now.slice(0, 4));
+  const limit401k = resolveLimit(limitRows, "401k_employee", year);
+  const limitIra = resolveLimit(limitRows, "ira", year);
+  const activeIncome = ov.income.filter((i) => i.active);
+  const grossAnnualCents = activeIncome.reduce((s, i) => s + (i.grossAnnualCents ?? 0), 0);
+  // If pct isn't set, derive from per-paycheck payroll deductions.
+  const paycheckPct = (kind: "pretax401kCents" | "roth401kCents") =>
+    grossAnnualCents > 0
+      ? activeIncome.reduce((s, i) => s + (i[kind] ?? 0) * PERIODS_PER_YEAR[i.payFrequency as Frequency], 0) / grossAnnualCents
+      : 0;
+
+  const k401 = ov.retirement
+    .filter((r) => r.account.type === "401k")
+    .map((r) => {
+      const traditionalPct = r.traditionalPct ?? (r.rothPct == null ? paycheckPct("pretax401kCents") : null);
+      const rothPct = r.rothPct ?? (r.traditionalPct == null ? paycheckPct("roth401kCents") : null);
+      return {
+        account: r.account,
+        traditionalPct,
+        rothPct,
+        plan: plan401k({
+          grossAnnualCents,
+          traditionalPct,
+          rothPct,
+          matchRate: r.matchRate,
+          matchUpToPct: r.matchUpToPct,
+          limitCents: limit401k.amountCents,
+          fmt,
+        }),
+        monthlyTotalCents: 0,
+      };
+    });
+  for (const k of k401) {
+    const r = ov.retirement.find((x) => x.account.id === k.account.id)!;
+    k.monthlyTotalCents = Math.round((k.plan.employeeAnnualCents + employerMatchAnnualCents(grossAnnualCents, k.plan.employeePct, r.matchRate ?? 0, r.matchUpToPct ?? 0)) / 12);
+  }
+  const roth = ov.retirement
+    .filter((r) => r.account.type === "roth_ira")
+    .map((r) => ({
+      account: r.account,
+      plan: planRoth({
+        balanceCents: r.account.balanceCents,
+        contributedThisYearCents: r.contributedThisYearCents,
+        limitCents: limitIra.amountCents,
+        goalCents: r.goalCents,
+        goalDate: r.goalDate,
+        expectedReturn: r.expectedReturn,
+        now,
+      }),
+      goalCents: r.goalCents,
+      goalDate: r.goalDate,
+      expectedReturn: r.expectedReturn,
+      annualContributionCents: r.annualContributionCents,
+    }));
+  const seeds = [
+    ...k401.map((k) => {
+      const r = ov.retirement.find((x) => x.account.id === k.account.id)!;
+      return { id: k.account.id, name: k.account.name, balanceCents: k.account.balanceCents, expectedReturn: r.expectedReturn, monthlyContributionCents: k.monthlyTotalCents, goalCents: r.goalCents, goalDate: r.goalDate };
+    }),
+    ...roth.map((r) => ({
+      id: r.account.id,
+      name: r.account.name,
+      balanceCents: r.account.balanceCents,
+      expectedReturn: r.expectedReturn,
+      monthlyContributionCents: Math.round((r.annualContributionCents ?? 0) / 12),
+      goalCents: r.goalCents,
+      goalDate: r.goalDate,
+    })),
+  ];
+  return {
+    year,
+    now,
+    grossAnnualCents,
+    limit401k,
+    limitIra,
+    limitNotes: [...new Set([limit401k.note, limitIra.note].filter((n): n is string => !!n))],
+    k401,
+    roth,
+    isEmpty: seeds.length === 0,
+    projectionSeeds: seeds,
+  };
+}
+export type RetirementView = Awaited<ReturnType<typeof loadRetirement>>;
+export type ProjectionSeed = RetirementView["projectionSeeds"][number];
