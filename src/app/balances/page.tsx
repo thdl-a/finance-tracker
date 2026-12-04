@@ -48,11 +48,12 @@ async function BalancesForm() {
         if (rows.length === 0) return null;
         return (
           <Card key={g.label} title={`${g.label}${g.hint ? ` (${g.hint})` : ""}`}>
+            {g.types.includes("credit_card") && <p className="mb-2 text-xs text-slate-500">Optional second box: your latest statement balance, to see what to pay to avoid interest.</p>}
             <div className="grid gap-2">
               {rows.map((a) => {
                 const card = o.cards.find((c) => c.accountId === a.id);
                 return (
-                  <label key={a.id} className="grid grid-cols-[1fr_10rem] items-center gap-3 text-sm">
+                  <label key={a.id} className={`grid items-center gap-3 text-sm ${card ? "grid-cols-[1fr_10rem_10rem]" : "grid-cols-[1fr_10rem]"}`}>
                     <span>
                       {a.name}
                       {card && <span className="text-slate-500"> ••{card.last4}</span>}
@@ -63,6 +64,20 @@ async function BalancesForm() {
                       <input type="hidden" name={`orig_${a.id}`} value={dollars(a.balanceCents)} />
                       <Input name={`bal_${a.id}`} defaultValue={dollars(a.balanceCents)} inputMode="decimal" className="w-full pl-6 text-right tabular-nums" />
                     </span>
+                    {card && (
+                      <span className="relative" title="Optional: the balance on your latest statement">
+                        <span className="pointer-events-none absolute left-2.5 top-1.5 text-slate-400">$</span>
+                        <input type="hidden" name={`origstmt_${a.id}`} value={card.statementBalanceCents == null ? "" : dollars(card.statementBalanceCents)} />
+                        <Input
+                          name={`stmt_${a.id}`}
+                          aria-label={`${a.name} statement balance`}
+                          placeholder="statement"
+                          defaultValue={card.statementBalanceCents == null ? "" : dollars(card.statementBalanceCents)}
+                          inputMode="decimal"
+                          className="w-full pl-6 text-right tabular-nums"
+                        />
+                      </span>
+                    )}
                   </label>
                 );
               })}

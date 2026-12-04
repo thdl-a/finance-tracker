@@ -1,11 +1,12 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { requireProfile } from "@/server/profile-context";
-import { loadRetirement } from "@/services/retirement";
+import { loadRetirement, type RetirementView } from "@/services/retirement";
 import { formatMoney, formatPct } from "@/core/money";
 import { Button, Card, Empty, Input, PageHeader, Select } from "@/components/ui";
 import { ActionForm } from "@/components/action-form";
-import { addIraContributionAction, deleteIraContributionAction } from "@/app/actions/retirement";
+import { addIraContributionAction, deleteIraContributionAction, saveRothEligibilityAction } from "@/app/actions/retirement";
+import { MoneyField, SelectField } from "@/components/field";
 import { ProjectionChart } from "./projection-chart";
 
 export default function RetirementPage() {
@@ -31,6 +32,28 @@ function Bar({ value, max, label }: { value: number; max: number; label: string 
     <div role="progressbar" aria-label={label} aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} className="h-2 w-full rounded-full bg-slate-200 dark:bg-slate-700">
       <div className="h-2 rounded-full bg-blue-600" style={{ width: `${pct}%` }} />
     </div>
+  );
+}
+
+function EligibilityNote({ v, year, m, compact }: { v: RetirementView["eligibility"]; year: number; m: (c: number) => string; compact?: boolean }) {
+  const cls = compact ? "text-xs" : "mt-3 text-sm";
+  if (!v.rangesEntered) return <p className={`${cls} text-slate-500`}>IRS Roth IRA income phase-out ranges for {year} not entered yet.</p>;
+  if (!v.input) return <p className={`${cls} text-slate-500`}>Enter your filing status and income to check whether you can contribute the full amount.</p>;
+  const r = v.result;
+  if (!r) return <p className={`${cls} text-slate-500`}>Eligibility can&apos;t be computed yet (IRA limit or income range missing).</p>;
+  const range = v.range ? `${m(v.range.lowerCents)} to ${m(v.range.upperCents)}` : "";
+  if (r.status === "full")
+    return <p className={`${cls} text-green-700 dark:text-green-400`}>Eligible for the full {m(r.limitCents)}: your MAGI is below the {range} phase-out range.</p>;
+  if (r.status === "partial")
+    return (
+      <p className={`${cls} text-amber-700 dark:text-amber-400`}>
+        Partly eligible: your MAGI is inside the {range} phase-out range, so your {year} limit is reduced from {m(r.fullLimitCents)} to {m(r.limitCents)}. Room left uses the reduced limit.
+      </p>
+    );
+  return (
+    <p className={`${cls} text-rose-700 dark:text-rose-400`}>
+      Not eligible to contribute directly: your MAGI is above {m(v.range!.upperCents)}. A backdoor Roth (non-deductible traditional IRA contribution, then conversion) is one option. It has tax pitfalls, so talk to a tax pro first.
+    </p>
   );
 }
 
@@ -73,6 +96,23 @@ async function Retirement() {
           <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm dark:bg-amber-950">
             {v.limitNotes.join(". ")}. Update them in the yearly limits table when the IRS announces new numbers.
           </p>
+        )}
+
+        {v.roth.length > 0 && (
+          <Card title={`Roth IRA eligibility (${v.year})`}>
+            <ActionForm action={saveRothEligibilityAction} className="flex flex-wrap items-end gap-3">
+              <input type="hidden" name="year" value={v.year} />
+              <SelectField
+                label="Filing status"
+                name="filingStatus"
+                defaultValue={v.eligibility.input?.filingStatus ?? "single"}
+                options={[["single", "Single"], ["married_joint", "Married filing jointly"], ["married_separate", "Married filing separately"], ["head_of_household", "Head of household"]]}
+              />
+              <MoneyField label="Estimated MAGI" name="magi" required defaultValue={v.eligibility.input ? (v.eligibility.input.magiCents / 100).toFixed(2) : v.grossAnnualCents > 0 ? (v.grossAnnualCents / 100).toFixed(2) : ""} hint="Modified adjusted gross income for the year" />
+              <Button variant="secondary">Save</Button>
+            </ActionForm>
+            <EligibilityNote v={v.eligibility} year={v.year} m={m} />
+          </Card>
         )}
 
         <div className="grid gap-4 lg:grid-cols-2">
@@ -170,11 +210,7 @@ async function Retirement() {
                   No goal set. <Link href="/setup?step=retirement" className="underline">Add a goal and date</Link> to check feasibility.
                 </p>
               )}
-              {v.grossAnnualCents > 0 && (
-                <p className="mt-3 text-xs text-slate-500">
-                  Roth IRA eligibility phases out at higher incomes (your gross is {m(v.grossAnnualCents)}). Check the current IRS phase-out ranges for your filing status.
-                </p>
-              )}
+              <div className="mt-3"><EligibilityNote v={v.eligibility} year={v.year} m={m} compact /></div>
             </Card>
           ))}
         </div>

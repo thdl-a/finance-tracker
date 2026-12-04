@@ -8,6 +8,7 @@ import { Promotions } from "./promotions";
 import { Card, Empty, PageHeader } from "@/components/ui";
 import { CATEGORIES, merchantLabel, type CategoryKey } from "@/core/categories";
 import { today as todayFn } from "@/core/dates";
+import { statementPayment } from "@/core/statements";
 import { formatMoney, formatPct } from "@/core/money";
 
 export default function CardsPage() {
@@ -106,6 +107,14 @@ function YourCards({ data }: { data: RewardsData }) {
               )}
               <span className="ml-auto text-xs text-slate-500">est. rewards this year {formatMoney(data.earnedYtd.get(v.card.id) ?? 0)}</span>
             </div>
+            {(() => {
+              const pay = statementPayment({ ...v.card, balanceCents: v.balanceCents, today: data.today });
+              return pay ? (
+                <p className="text-xs font-medium text-amber-700 dark:text-amber-400">
+                  Pay {formatMoney(pay.amountCents)} by {pay.dueDate} to avoid interest{v.card.autopay ? " (autopay on)" : ""}
+                </p>
+              ) : null;
+            })()}
             <p className="text-xs text-slate-500">
               {v.product
                 ? [

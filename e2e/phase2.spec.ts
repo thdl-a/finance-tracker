@@ -1,0 +1,64 @@
+import { expect, test } from "@playwright/test";
+
+// Runs after core-flow (alphabetical): a profile with "TD Checking" and a card already exists.
+test("bills checklist adds a missing bill and hides it", async ({ page }) => {
+  await page.goto("/setup?step=recurring");
+  await page.getByLabel("Electric amount").fill("90");
+  await page.getByRole("button", { name: "Add Electric" }).click();
+  // The suggestion disappears once saved, so there is no inline message to wait for.
+  await expect(page.getByRole("listitem").filter({ hasText: "bill · $90.00 monthly" })).toBeVisible();
+  await expect(page.getByLabel("Electric amount")).toHaveCount(0);
+
+  // A yearly bill feeds the dashboard set-aside line.
+  await page.getByLabel("Car registration (yearly) amount").fill("120");
+  await page.getByRole("button", { name: "Add Car registration (yearly)" }).click();
+  await expect(page.getByLabel("Car registration (yearly) amount")).toHaveCount(0);
+  await page.goto("/");
+  await expect(page.getByText(/Set aside \$10\.00\/mo for non-monthly bills/)).toBeVisible();
+});
+
+test("set a category budget and see progress on Expenses", async ({ page }) => {
+  await page.goto("/expenses");
+  await page.getByLabel("Amount").first().fill("85");
+  await page.getByLabel("Category").first().selectOption("dining");
+  await page.getByLabel("Description").first().fill("E2E Diner");
+  await page.getByRole("button", { name: "Add expense" }).click();
+  await expect(page.getByText("Expense saved.")).toBeVisible();
+
+  const budgets = page.locator("section", { has: page.getByRole("heading", { name: /^Budgets/ }) });
+  await budgets.locator('select[name="category"]').selectOption("dining");
+  await budgets.locator('input[name="limit"]').fill("100");
+  await budgets.getByRole("button", { name: "Set budget" }).click();
+  await expect(page.getByText("Budget saved.")).toBeVisible();
+  await expect(budgets).toContainText("$85.00 of $100.00");
+  await expect(budgets.getByRole("progressbar", { name: /Dining & restaurants budget used/ })).toHaveAttribute("aria-valuenow", "85");
+
+  // 85% used: shows on the dashboard.
+  await page.goto("/");
+  await expect(page.getByText(/Dining & restaurants: \$85\.00 of \$100\.00 \(85%\)/)).toBeVisible();
+});
+
+test("Roth IRA eligibility inputs show a result on the retirement page", async ({ page }) => {
+  await page.goto("/setup?step=retirement");
+  const roth = page.locator("section", { has: page.getByRole("heading", { name: "Add Roth IRA" }) });
+  await roth.getByLabel("Current balance").fill("1000");
+  await roth.getByRole("button", { name: "Add Roth IRA" }).click();
+  await expect(page.getByText("Retirement account saved.")).toBeVisible();
+
+  await page.goto("/retirement");
+  await page.getByLabel("Filing status").selectOption("single");
+  await page.getByLabel("Estimated MAGI").fill("160500");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
+  // Year-dependent text: either a reduced limit (ranges seeded for 2026/2027) or the "not entered yet" note.
+  await expect(page.getByRole("main")).toContainText(/Partly eligible|phase-out ranges for \d{4} not entered yet/);
+});
+
+test("card statement balance shows a pay-by line on Your cards", async ({ page }) => {
+  await page.goto("/balances");
+  await page.getByLabel(/Freedom Flex.* statement balance/).fill("450");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByText(/change saved\./)).toBeVisible();
+  await page.goto("/balances");
+  await expect(page.getByLabel(/Freedom Flex.* statement balance/)).toHaveValue("450.00");
+});

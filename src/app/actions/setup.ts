@@ -205,6 +205,20 @@ export async function updateBalancesAction(_: ActionState, fd: FormData): Promis
   } catch (err) {
     return { error: message(err) };
   }
-  if (updates.length === 0) return { ok: "Nothing changed." };
-  return run(`${updates.length} balance${updates.length === 1 ? "" : "s"}`, () => updateBalances(db, updates));
+  const statements: { accountId: number; statementBalanceCents: number | null; asOf?: string }[] = [];
+  try {
+    for (const [key] of fd.entries()) {
+      if (!key.startsWith("stmt_")) continue;
+      const id = Number(key.slice(5));
+      const next = money(fd, key);
+      const orig = money(fd, `origstmt_${id}`);
+      if (next !== orig) statements.push({ accountId: id, statementBalanceCents: next, asOf });
+    }
+  } catch (err) {
+    return { error: message(err) };
+  }
+  if (updates.length === 0 && statements.length === 0) return { ok: "Nothing changed." };
+  const what = statements.length === 0 ? "balance" : "change";
+  const n = statements.length === 0 ? updates.length : updates.length + statements.length;
+  return run(`${n} ${what}${n === 1 ? "" : "s"}`, () => updateBalances(db, updates, statements));
 }

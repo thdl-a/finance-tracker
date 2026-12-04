@@ -1,11 +1,12 @@
 /** Rule-based alerts derived from current data. Pure: give it the facts and today's date. */
 import { deferredInterestCharge } from "./payoff";
+import { statementPayment } from "./statements";
 import { daysBetween, monthsBetween, nextDayOfMonth, type ISODate } from "./dates";
 
 export type Severity = "info" | "warning" | "critical";
 
 export interface Alert {
-  kind: "activation" | "intro_apr_ending" | "deferred_interest" | "payment_due" | "signup_bonus" | "subscription_charge" | "goal_behind" | "utilization";
+  kind: "activation" | "intro_apr_ending" | "deferred_interest" | "payment_due" | "statement_due" | "signup_bonus" | "subscription_charge" | "goal_behind" | "utilization";
   severity: Severity;
   message: string;
   date?: ISODate;
@@ -21,6 +22,8 @@ export interface AlertInputs {
     creditLimitCents: number;
     dueDay?: number | null;
     autopay?: boolean;
+    statementBalanceCents?: number | null;
+    statementDate?: ISODate | null;
   }[];
   activations: {
     ruleId: number;
@@ -126,7 +129,18 @@ export function buildAlerts(i: AlertInputs): Alert[] {
   }
 
   for (const c of i.cards) {
-    if (c.dueDay && c.balanceCents > 0) {
+    const stmt = statementPayment({ ...c, today });
+    const stmtAlert = !!stmt && !c.autopay && stmt.daysLeft <= 7;
+    if (stmt && stmtAlert) {
+      alerts.push({
+        kind: "statement_due",
+        severity: stmt.daysLeft <= 2 ? "critical" : "warning",
+        message: `${c.name}: pay ${money(stmt.amountCents)} by ${stmt.dueDate} to avoid interest (${stmt.daysLeft === 0 ? "due today" : `${stmt.daysLeft} days left`})`,
+        date: stmt.dueDate,
+        refId: c.id,
+      });
+    }
+    if (!stmtAlert && c.dueDay && c.balanceCents > 0) {
       const due = nextDayOfMonth(today, c.dueDay);
       const days = daysBetween(today, due);
       if (days <= 7) {

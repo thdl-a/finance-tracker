@@ -1,7 +1,7 @@
 /** Calendar helpers on ISO `YYYY-MM-DD` strings, computed in UTC to avoid timezone drift. */
 
 export type ISODate = string;
-export type Frequency = "weekly" | "biweekly" | "semimonthly" | "monthly" | "quarterly" | "annual";
+export type Frequency = "weekly" | "biweekly" | "semimonthly" | "monthly" | "quarterly" | "semiannual" | "annual";
 
 export const PERIODS_PER_YEAR: Record<Frequency, number> = {
   weekly: 52,
@@ -9,6 +9,7 @@ export const PERIODS_PER_YEAR: Record<Frequency, number> = {
   semimonthly: 24,
   monthly: 12,
   quarterly: 4,
+  semiannual: 2,
   annual: 1,
 };
 
@@ -108,6 +109,8 @@ export function advance(d: ISODate, freq: Frequency): ISODate {
       return addMonths(d, 1);
     case "quarterly":
       return addMonths(d, 3);
+    case "semiannual":
+      return addMonths(d, 6);
     case "annual":
       return addMonths(d, 12);
   }

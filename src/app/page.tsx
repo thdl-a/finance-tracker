@@ -5,6 +5,7 @@ import { loadDashboard } from "@/services/dashboard";
 import { loadHousing } from "@/services/housing";
 import { today as todayFn } from "@/core/dates";
 import { formatMoney } from "@/core/money";
+import { categoryLabel } from "@/core/categories";
 import { Card, Empty, PageHeader } from "@/components/ui";
 import { FxWidget } from "@/components/fx-widget";
 import { NetWorthChart } from "@/components/net-worth-chart";
@@ -94,6 +95,41 @@ async function Dashboard() {
           <Suspense fallback={null}>
             <FxWidget />
           </Suspense>
+          {d.setAside.monthlyCents > 0 && (
+            <p className="text-sm">
+              Set aside <span className="font-medium tabular-nums">{formatMoney(d.setAside.monthlyCents)}/mo</span> for non-monthly bills
+              {d.setAside.next && (
+                <>
+                  {" "}
+                  · next: {d.setAside.next.name} {formatMoney(d.setAside.next.amountCents)} on {d.setAside.next.date}
+                </>
+              )}
+            </p>
+          )}
+          {d.cards.some((c) => c.statementPayment) && (
+            <Card title="Pay to avoid interest">
+              <ul className="grid gap-1 text-sm">
+                {d.cards
+                  .filter((c) => c.statementPayment)
+                  .map((c) => (
+                    <li key={c.id}>
+                      {c.name}: pay <span className="font-medium tabular-nums">{formatMoney(c.statementPayment!.amountCents)}</span> by {c.statementPayment!.dueDate} to avoid interest
+                    </li>
+                  ))}
+              </ul>
+            </Card>
+          )}
+          {d.budgetAlerts.length > 0 && (
+            <Card title="Budgets" actions={<Link href="/expenses" className="text-xs underline">All budgets</Link>}>
+              <ul className="grid gap-1 text-sm">
+                {d.budgetAlerts.map((b) => (
+                  <li key={b.category} className={b.over ? "text-rose-600" : "text-amber-700 dark:text-amber-400"}>
+                    {categoryLabel(b.category)}: {formatMoney(b.spentCents)} of {formatMoney(b.limitCents)} ({Math.round(b.ratio * 100)}%{b.over ? ", over" : ""})
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          )}
           <Card title="Alerts">
             {d.alerts.length === 0 ? (
               <p className="text-sm text-slate-500">Nothing needs attention.</p>

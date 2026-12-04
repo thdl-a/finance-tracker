@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { ZodError } from "zod";
 import { toCents } from "@/core/money";
 import { requireProfile } from "@/server/profile-context";
-import { addIraContribution, deleteIraContribution } from "@/services/retirement";
+import { addIraContribution, deleteIraContribution, saveRothEligibility } from "@/services/retirement";
 
 export type ActionState = { error?: string; ok?: string } | undefined;
 
@@ -31,4 +31,22 @@ export async function deleteIraContributionAction(fd: FormData) {
   const { db } = await requireProfile();
   await deleteIraContribution(db, Number(fd.get("id")));
   revalidatePath("/", "layout");
+}
+
+export async function saveRothEligibilityAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const { db } = await requireProfile();
+  const magi = String(fd.get("magi") ?? "").trim();
+  if (!magi) return { error: "Enter your estimated MAGI." };
+  try {
+    await saveRothEligibility(db, {
+      year: Number(fd.get("year")),
+      filingStatus: String(fd.get("filingStatus")) as "single",
+      magiCents: toCents(magi),
+    });
+  } catch (err) {
+    if (err instanceof ZodError) return { error: "Check the filing status and income." };
+    return { error: err instanceof Error ? err.message : "Could not save." };
+  }
+  revalidatePath("/", "layout");
+  return { ok: "Saved." };
 }

@@ -3,8 +3,8 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 import type { DB } from "@/db/client";
 import { recordChanges } from "@/db/history";
-import { accounts, iraContributions, yearlyLimits } from "@/db/schema";
-import { catchUpEligibility, openIraTaxYears, contributionRoom, employerMatchAnnualCents, matchGap, rothGoalCheck } from "@/core/retirement";
+import { accounts, FILING_STATUSES, iraContributions, rothEligibility as rothEligibilityTable, rothPhaseouts, yearlyLimits } from "@/db/schema";
+import { catchUpEligibility, openIraTaxYears, contributionRoom, employerMatchAnnualCents, matchGap, rothEligibility, rothGoalCheck } from "@/core/retirement";
 import { monthsBetween, PERIODS_PER_YEAR, today, type Frequency } from "@/core/dates";
 import { loadOverview } from "./overview";
 
@@ -138,10 +138,12 @@ export async function loadRetirement(
   now = today(),
   opts: { birthYear?: number | null } = {},
 ) {
-  const [ov, limitRows, contribRows] = await Promise.all([
+  const [ov, limitRows, contribRows, eligRows, phaseoutRows] = await Promise.all([
     loadOverview(db),
     db.select().from(yearlyLimits),
     db.select().from(iraContributions),
+    db.select().from(rothEligibilityTable),
+    db.select().from(rothPhaseouts),
   ]);
   const year = Number(now.slice(0, 4));
   const catchUp = catchUpEligibility(opts.birthYear, year);
@@ -187,13 +189,29 @@ export async function loadRetirement(
       catchUpEligibility(opts.birthYear, taxYear).ira ? resolveLimit(limitRows, "ira_catchup", taxYear) : null,
     ).amountCents;
   const openYears = openIraTaxYears(now);
+  /** Eligibility for a tax year from the saved filing status + MAGI (null until both it and the IRS range are known). */
+  const eligibilityFor = (taxYear: number, fullLimitCents: number | null) => {
+    const input = eligRows.find((e) => e.year === taxYear) ?? null;
+    const range = input ? (phaseoutRows.find((p) => p.year === taxYear && p.filingStatus === input.filingStatus) ?? null) : null;
+    const result =
+      input && range && fullLimitCents != null
+        ? rothEligibility({ magiCents: input.magiCents, lowerCents: range.lowerCents, upperCents: range.upperCents, limitCents: fullLimitCents })
+        : null;
+    return { input, range, result };
+  };
+  const eligibility = {
+    ...eligibilityFor(year, limitIra.amountCents),
+    /** Years that have IRS ranges entered, for the "not entered yet" message. */
+    rangesEntered: phaseoutRows.some((p) => p.year === year),
+  };
+  const effectiveLimit = (taxYear: number, full: number | null) => eligibilityFor(taxYear, full).result?.limitCents ?? full;
   const roth = ov.retirement
     .filter((r) => r.account.type === "roth_ira")
     .map((r) => {
       const mine = contribRows.filter((c) => c.accountId === r.account.id);
       const sumFor = (ty: number) => mine.filter((c) => c.taxYear === ty).reduce((s, c) => s + c.amountCents, 0);
       const taxYears = openYears.map(({ taxYear, deadline }) => {
-        const limitCents = taxYear === year ? limitIra.amountCents : iraLimitFor(taxYear);
+        const limitCents = effectiveLimit(taxYear, taxYear === year ? limitIra.amountCents : iraLimitFor(taxYear));
         const contributedCents = sumFor(taxYear);
         return { taxYear, deadline, contributedCents, limitCents, roomLeftCents: limitCents == null ? null : contributionRoom(limitCents, contributedCents) };
       });
@@ -209,7 +227,7 @@ export async function loadRetirement(
       plan: planRoth({
         balanceCents: r.account.balanceCents,
         contributedThisYearCents: contributedThisYear,
-        limitCents: limitIra.amountCents,
+        limitCents: eligibility.result?.limitCents ?? limitIra.amountCents,
         goalCents: r.goalCents,
         goalDate: r.goalDate,
         expectedReturn: r.expectedReturn,
@@ -242,6 +260,7 @@ export async function loadRetirement(
     grossAnnualCents,
     limit401k,
     limitIra,
+    eligibility,
     limitNotes: [...new Set([limit401k.note, limitIra.note].filter((n): n is string => !!n))],
     k401,
     roth,
@@ -276,4 +295,19 @@ export async function addIraContribution(db: DB, input: z.input<typeof IraContri
 
 export async function deleteIraContribution(db: DB, id: number) {
   return recordChanges(db, "Removed IRA contribution", (rec) => rec.delete(iraContributions, id));
+}
+
+export const RothEligibilityInput = z.object({
+  year: z.number().int().min(2000).max(2100),
+  filingStatus: z.enum(FILING_STATUSES),
+  magiCents: z.number().int().min(0),
+});
+
+/** Save (or update) the filing status and estimated MAGI for a year. */
+export async function saveRothEligibility(db: DB, input: z.input<typeof RothEligibilityInput>) {
+  const v = RothEligibilityInput.parse(input);
+  const [existing] = await db.select().from(rothEligibilityTable).where(eq(rothEligibilityTable.year, v.year));
+  return recordChanges(db, `Saved Roth IRA eligibility inputs for ${v.year}`, (rec) =>
+    existing ? rec.update(rothEligibilityTable, existing.id, v) : rec.insert(rothEligibilityTable, v),
+  );
 }

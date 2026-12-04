@@ -14,10 +14,10 @@ A local-first personal finance app that answers the questions a spreadsheet make
 
 ## Features
 - **Cards & rewards.** Best card for each spending category today, using a bundled catalog of card reward structures. Handles fixed categories, quarterly rotating categories (a Q1–Q4 grid filled from a bundled calendar, with optional AI lookup of newly announced quarters that you approve; activation deadlines, and Discover-style non-retroactive activation), Citi-Custom-Cash-style "top category" rules, spend caps and shared caps.
-- **Promotions.** Tracks 0% intro APRs, balance transfers and sign-up bonus progress, with dashboard alerts as they approach their end.
-- **Debt payoff.** Credit cards and loans together; avalanche vs snowball with an adjustable monthly budget and freed-up minimums rolling over.
-- **Retirement.** 401(k) employer-match gap, yearly IRS limits (stored as data), Roth IRA goal check and a compounding projection chart.
-- **Net worth and cash flow.** Balances recorded as dated snapshots, credit utilization, subscriptions and bills, savings goals (emergency fund).
+- **Promotions and split balances.** 0% intro APRs, balance transfers held alongside regular purchases at different rates, store-card deferred-interest financing (with the payment needed to avoid back-interest), sign-up bonus progress, and statement balances ("pay $X by the due date to avoid interest"), with dashboard alerts.
+- **Debt payoff.** Credit cards (split by rate) and loans together; avalanche vs snowball with an adjustable budget, "add $X/month" and "pay off by date" what-ifs, promo-APR expiry, and student-loan awareness (no extra payments suggested on income-driven repayment or PSLF).
+- **Retirement.** 401(k) employer-match gap, yearly IRS limits and age-based catch-up (stored as data), Roth IRA contributions by tax year (prior year open until April 15), Roth income-eligibility check with the reduced limit, goal check and a projection chart.
+- **Net worth, cash flow and spending.** Balances recorded as dated snapshots with a net-worth chart, credit utilization, housing cost as a share of take-home (rent or own), subscriptions and bills (with a checklist and a monthly set-aside for non-monthly bills), manual expenses alongside imported ones, category budgets, and savings goals.
 - **Card lookup.** Optionally ask Claude to draft a card's reward structure from the issuer's site. You review and approve the draft before anything is saved.
 - **CSV import.** Presets for Chase, TD, Ally, Amex, Capital One, Discover and Citi exports, auto-detection, and a manual column-mapping fallback. Re-importing an overlapping file is safe.
 - **Currency converter.** USD / CAD / GBP / EUR with history chart.

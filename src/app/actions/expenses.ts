@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { ZodError } from "zod";
 import { toCents } from "@/core/money";
 import { requireProfile } from "@/server/profile-context";
+import { clearBudget, setBudget } from "@/services/budgets";
 import { addExpense, deleteExpense, updateExpense, type ExpenseInput } from "@/services/expenses";
 
 export type ActionState = { error?: string; ok?: string } | undefined;
@@ -54,5 +55,21 @@ export async function updateExpenseAction(_: ActionState, fd: FormData): Promise
 export async function deleteExpenseAction(fd: FormData) {
   const { db } = await requireProfile();
   await deleteExpense(db, Number(fd.get("id")));
+  revalidatePath("/", "layout");
+}
+
+export async function setBudgetAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const { db } = await requireProfile();
+  const limit = s(fd, "limit");
+  const category = s(fd, "category") ?? "";
+  return run("Budget saved.", async () => {
+    if (limit === null) await clearBudget(db, category);
+    else await setBudget(db, { category, monthlyLimitCents: toCents(limit) });
+  });
+}
+
+export async function clearBudgetAction(fd: FormData) {
+  const { db } = await requireProfile();
+  await clearBudget(db, String(fd.get("category")));
   revalidatePath("/", "layout");
 }

@@ -16,6 +16,10 @@ import { latestBalances, monthlyNetWorth, netWorth, utilization } from "@/core/n
 import { monthlyCashFlow } from "@/core/cashflow";
 import { buildAlerts } from "@/core/alerts";
 import { today as todayFn } from "@/core/dates";
+import { setAside } from "@/core/bills";
+import { budgetsNeedingAttention } from "@/core/budgets";
+import { statementPayment } from "@/core/statements";
+import { loadBudgetStatuses } from "./budgets";
 
 export async function loadDashboard(db: DB, today = todayFn()) {
   const [accts, snaps, cards, products, loanRows, income, recurring, promos, rules] = await Promise.all([
@@ -47,7 +51,10 @@ export async function loadDashboard(db: DB, today = todayFn()) {
       dueDay: c.dueDay,
       autopay: c.autopay,
       minPaymentCents: c.minPaymentCents ?? 0,
-    }));
+      statementBalanceCents: c.statementBalanceCents,
+      statementDate: c.statementDate,
+    }))
+    .map((c) => ({ ...c, statementPayment: statementPayment({ ...c, today }) }));
 
   const nw = netWorth(live, snaps);
   const util = utilization(cardViews);
@@ -85,6 +92,9 @@ export async function loadDashboard(db: DB, today = todayFn()) {
     recurring: recurring.filter((r) => r.active).map((r) => ({ id: r.id, name: r.name, amountCents: r.amountCents, nextChargeOn: r.nextChargeOn })),
   });
 
+  const activeBills = recurring.filter((r) => r.active).map((r) => ({ name: r.name, amountCents: r.amountCents, frequency: r.frequency, nextChargeOn: r.nextChargeOn }));
+  const budgetStatuses = await loadBudgetStatuses(db, today.slice(0, 7));
+
   const thisQuarter = rotatingThisQuarter(rules, promos, cardViews, today);
   return {
     thisQuarter,
@@ -96,6 +106,9 @@ export async function loadDashboard(db: DB, today = todayFn()) {
     loanCount: loanRows.length,
     cashFlow,
     alerts,
+    setAside: setAside(activeBills, today),
+    budgetAlerts: budgetsNeedingAttention(budgetStatuses),
+    budgetCount: budgetStatuses.length,
   };
 }
 

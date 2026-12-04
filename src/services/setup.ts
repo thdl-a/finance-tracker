@@ -23,6 +23,7 @@ import {
   savingsGoals,
 } from "@/db/schema";
 import { today } from "@/core/dates";
+import { statementCloseDate } from "@/core/statements";
 
 const cents = z.number().int();
 const nonNeg = cents.min(0);
@@ -145,6 +146,8 @@ export async function addCreditCard(db: DB, input: CardInput) {
       minPaymentCents: v.minPaymentCents,
       autopay: v.autopay,
       openedOn: v.openedOn,
+      statementBalanceCents: v.statementBalanceCents,
+      statementDate: v.statementBalanceCents == null ? null : statementCloseDate(v.asOf, v.statementDay),
     });
     await rec.insert(balanceSnapshots, {
       accountId: a.id,
@@ -283,12 +286,27 @@ export const BalanceUpdates = z.array(
   z.object({ accountId: z.number().int(), balanceCents: cents, asOf: isoDate.default(() => today()) }),
 );
 
-/** Append a snapshot per changed account, all in one "Updated balances" history entry. */
-export async function updateBalances(db: DB, updates: z.input<typeof BalanceUpdates>) {
+/** Latest statement balance for a card's account (null clears it). The statement date is the last close day on/before `asOf`. */
+export const StatementUpdates = z
+  .array(z.object({ accountId: z.number().int(), statementBalanceCents: cents.nullable(), asOf: isoDate.default(() => today()) }))
+  .default([]);
+
+/** Append a snapshot per changed account (and update card statements), all in one "Updated balances" history entry. */
+export async function updateBalances(db: DB, updates: z.input<typeof BalanceUpdates>, statements: z.input<typeof StatementUpdates> = []) {
   const v = BalanceUpdates.parse(updates);
+  const st = StatementUpdates.parse(statements);
   const n = v.length;
-  return recordChanges(db, `Updated ${n} balance${n === 1 ? "" : "s"}`, async (rec) => {
+  const label = n === 0 ? "Updated card statement balances" : `Updated ${n} balance${n === 1 ? "" : "s"}`;
+  return recordChanges(db, label, async (rec) => {
     for (const u of v) await rec.insert(balanceSnapshots, u);
+    for (const u of st) {
+      const [card] = await rec.db.select().from(creditCards).where(eq(creditCards.accountId, u.accountId));
+      if (!card) throw new Error("Statement balances apply to credit cards only.");
+      await rec.update(creditCards, card.id, {
+        statementBalanceCents: u.statementBalanceCents,
+        statementDate: u.statementBalanceCents == null ? null : statementCloseDate(u.asOf, card.statementDay),
+      });
+    }
   });
 }
 

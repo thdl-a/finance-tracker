@@ -1,0 +1,42 @@
+/** Bills that don't come every month: how much to set aside monthly, and the next big one. */
+import { monthlyEquivalent, rollForward, type Frequency, type ISODate } from "./dates";
+
+export interface BillInput {
+  name: string;
+  amountCents: number;
+  frequency: Frequency;
+  nextChargeOn?: ISODate | null;
+}
+
+const NON_MONTHLY: Frequency[] = ["quarterly", "semiannual", "annual"];
+
+export function setAside(items: BillInput[], today: ISODate) {
+  const nonMonthly = items.filter((i) => NON_MONTHLY.includes(i.frequency));
+  const monthlyCents = nonMonthly.reduce((s, i) => s + monthlyEquivalent(i.amountCents, i.frequency), 0);
+  const upcoming = nonMonthly
+    .filter((i) => i.nextChargeOn)
+    .map((i) => ({ name: i.name, amountCents: i.amountCents, date: rollForward(i.nextChargeOn!, i.frequency, today) }))
+    .sort((a, b) => a.date.localeCompare(b.date));
+  const next = upcoming[0] ?? null;
+  return { monthlyCents, count: nonMonthly.length, next };
+}
+
+/** Common bills people forget. `match` are lowercase words found in an existing item's name. */
+export const COMMON_BILLS: { key: string; name: string; kind: "bill"; category: string; frequency: Frequency; match: string[] }[] = [
+  { key: "electric", name: "Electric", kind: "bill", category: "utilities", frequency: "monthly", match: ["electric", "power"] },
+  { key: "gas", name: "Gas / heating", kind: "bill", category: "utilities", frequency: "monthly", match: ["heating", "natural gas", "gas bill", "gas/", "gas /"] },
+  { key: "water", name: "Water / trash", kind: "bill", category: "utilities", frequency: "monthly", match: ["water", "trash", "sewer", "garbage"] },
+  { key: "internet", name: "Internet", kind: "bill", category: "phone", frequency: "monthly", match: ["internet", "wifi", "wi-fi", "broadband", "comcast", "xfinity", "fiber"] },
+  { key: "phone", name: "Phone", kind: "bill", category: "phone", frequency: "monthly", match: ["phone", "mobile", "cell", "verizon", "t-mobile", "at&t"] },
+  { key: "car_insurance", name: "Car insurance", kind: "bill", category: "insurance", frequency: "monthly", match: ["car insurance", "auto insurance", "geico", "progressive"] },
+  { key: "car_registration", name: "Car registration (yearly)", kind: "bill", category: "other", frequency: "annual", match: ["registration", "dmv"] },
+  { key: "health_insurance", name: "Health insurance premium", kind: "bill", category: "insurance", frequency: "monthly", match: ["health insurance", "medical premium", "health premium"] },
+  { key: "childcare", name: "Childcare", kind: "bill", category: "other", frequency: "monthly", match: ["childcare", "daycare", "child care", "nanny", "preschool"] },
+  { key: "gym", name: "Gym", kind: "bill", category: "health", frequency: "monthly", match: ["gym", "fitness", "ymca", "peloton"] },
+];
+
+/** Common bills not already covered by an existing item (matched on name words). */
+export function missingCommonBills(existing: { name: string }[]) {
+  const names = existing.map((e) => e.name.toLowerCase());
+  return COMMON_BILLS.filter((b) => !names.some((n) => b.match.some((m) => n.includes(m))));
+}

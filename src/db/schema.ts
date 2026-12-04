@@ -32,7 +32,7 @@ export const ACCOUNT_TYPES = [
 ] as const;
 export type AccountType = (typeof ACCOUNT_TYPES)[number];
 
-export const FREQUENCIES = ["weekly", "biweekly", "semimonthly", "monthly", "quarterly", "annual"] as const;
+export const FREQUENCIES = ["weekly", "biweekly", "semimonthly", "monthly", "quarterly", "semiannual", "annual"] as const;
 export type Frequency = (typeof FREQUENCIES)[number];
 
 export const CURRENCIES = ["USD", "CAD", "GBP", "EUR"] as const;
@@ -169,6 +169,9 @@ export const creditCards = sqliteTable("credit_cards", {
   minPaymentCents: integer("min_payment_cents"),
   autopay: integer("autopay", { mode: "boolean" }).notNull().default(false),
   openedOn: text("opened_on"),
+  /** Latest statement: balance and the date it closed (due date follows from `dueDay`). */
+  statementBalanceCents: integer("statement_balance_cents"),
+  statementDate: text("statement_date"),
 });
 
 export const PROMOTION_KINDS = ["intro_apr", "balance_transfer", "deferred_interest", "signup_bonus", "activation", "other"] as const;
@@ -440,3 +443,47 @@ export const housing = sqliteTable("housing", {
   homeValueAccountId: integer("home_value_account_id").references(() => accounts.id, { onDelete: "set null" }),
   createdAt: createdAt(),
 });
+
+// ---------------------------------------------------------------- budgets
+
+/** Monthly spending limit per category (compared with this month's non-transfer transactions). */
+export const categoryBudgets = sqliteTable(
+  "category_budgets",
+  {
+    id: id(),
+    category: text("category").notNull(),
+    monthlyLimitCents: integer("monthly_limit_cents").notNull(),
+    active: integer("active", { mode: "boolean" }).notNull().default(true),
+  },
+  (t) => [uniqueIndex("category_budgets_category").on(t.category)],
+);
+
+// ---------------------------------------------------------------- Roth IRA eligibility
+
+export const FILING_STATUSES = ["single", "married_joint", "married_separate", "head_of_household"] as const;
+export type FilingStatus = (typeof FILING_STATUSES)[number];
+
+/** The user's filing status and estimated modified AGI for a year (one row per year). */
+export const rothEligibility = sqliteTable(
+  "roth_eligibility",
+  {
+    id: id(),
+    year: integer("year").notNull(),
+    filingStatus: text("filing_status", { enum: FILING_STATUSES }).notNull(),
+    magiCents: integer("magi_cents").notNull(),
+  },
+  (t) => [uniqueIndex("roth_eligibility_year").on(t.year)],
+);
+
+/** IRS Roth IRA MAGI phase-out ranges per year and filing status — data, not code (seeded; see seed-profile.ts). */
+export const rothPhaseouts = sqliteTable(
+  "roth_phaseouts",
+  {
+    id: id(),
+    year: integer("year").notNull(),
+    filingStatus: text("filing_status", { enum: FILING_STATUSES }).notNull(),
+    lowerCents: integer("lower_cents").notNull(),
+    upperCents: integer("upper_cents").notNull(),
+  },
+  (t) => [uniqueIndex("roth_phaseouts_year_status").on(t.year, t.filingStatus)],
+);

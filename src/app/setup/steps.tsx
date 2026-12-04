@@ -13,6 +13,8 @@ import { ActionForm } from "@/components/action-form";
 import { FREQUENCY_OPTIONS, MoneyField, PctField, SelectField, TextField, Field } from "@/components/field";
 import { Button, Card, Empty } from "@/components/ui";
 import { CATEGORIES } from "@/core/categories";
+import { missingCommonBills } from "@/core/bills";
+import { Input } from "@/components/ui";
 import { formatMoney, formatPct } from "@/core/money";
 import type { Overview } from "@/services/overview";
 
@@ -358,6 +360,7 @@ export function RecurringStep({ o }: { o: Overview }) {
           }))}
         />
       </Card>
+      <BillsChecklist o={o} />
       <Card title="Add subscription or bill">
         <ActionForm action={addRecurringAction} resetOnSuccess className="grid gap-4">
           <div className={grid}>
@@ -376,5 +379,34 @@ export function RecurringStep({ o }: { o: Overview }) {
         </ActionForm>
       </Card>
     </div>
+  );
+}
+
+/** Common bills people forget; each has an inline amount + Add that creates the bill with sensible defaults. */
+function BillsChecklist({ o }: { o: Overview }) {
+  const missing = missingCommonBills(o.recurring);
+  if (missing.length === 0) return null;
+  return (
+    <Card title="Did you include…?">
+      <p className="mb-3 text-xs text-slate-500">Common bills not entered yet. Type the amount and add; skip any that don&apos;t apply (health insurance only if it isn&apos;t deducted from your pay).</p>
+      <ul className="grid gap-2 sm:grid-cols-2">
+        {missing.map((b) => (
+          <li key={b.key}>
+            <ActionForm action={addRecurringAction} resetOnSuccess className="flex items-center gap-2 text-sm">
+              <input type="hidden" name="name" value={b.name} />
+              <input type="hidden" name="kind" value={b.kind} />
+              <input type="hidden" name="category" value={b.category} />
+              <input type="hidden" name="frequency" value={b.frequency} />
+              <span className="min-w-0 flex-1 truncate" title={b.name}>{b.name}</span>
+              <span className="relative">
+                <span className="pointer-events-none absolute left-2 top-1.5 text-slate-400">$</span>
+                <Input name="amount" inputMode="decimal" placeholder="0.00" required aria-label={`${b.name} amount`} className="w-24 pl-5" />
+              </span>
+              <Button variant="secondary" aria-label={`Add ${b.name}`}>Add</Button>
+            </ActionForm>
+          </li>
+        ))}
+      </ul>
+    </Card>
   );
 }

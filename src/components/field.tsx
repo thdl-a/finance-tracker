@@ -66,5 +66,6 @@ export const FREQUENCY_OPTIONS = [
   ["semimonthly", "Twice a month"],
   ["monthly", "Monthly"],
   ["quarterly", "Quarterly"],
+  ["semiannual", "Every 6 months"],
   ["annual", "Yearly"],
 ] as const;

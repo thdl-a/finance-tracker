@@ -116,3 +116,30 @@ export function openIraTaxYears(date: string): { taxYear: number; deadline: stri
   if (date <= `${year}-04-15`) years.unshift({ taxYear: year - 1, deadline: `${year}-04-15` });
   return years;
 }
+
+export type RothEligibility =
+  | { status: "full"; limitCents: number }
+  | { status: "partial"; limitCents: number; fullLimitCents: number }
+  | { status: "none"; limitCents: 0; fullLimitCents: number };
+
+/**
+ * Roth IRA contribution limit given modified AGI and the IRS phase-out range (IRS Pub. 590-A).
+ * Reduced limit = limit × (top − MAGI) / (top − bottom), rounded UP to the next $10, with a $200 minimum
+ * while any contribution is still allowed. At or above the top of the range: not eligible.
+ */
+export function rothEligibility({
+  magiCents,
+  lowerCents,
+  upperCents,
+  limitCents,
+}: {
+  magiCents: number;
+  lowerCents: number;
+  upperCents: number;
+  limitCents: number;
+}): RothEligibility {
+  if (magiCents <= lowerCents) return { status: "full", limitCents };
+  if (magiCents >= upperCents) return { status: "none", limitCents: 0, fullLimitCents: limitCents };
+  const reduced = Math.ceil((limitCents * (upperCents - magiCents)) / ((upperCents - lowerCents) * 1000)) * 1000;
+  return { status: "partial", limitCents: Math.min(limitCents, Math.max(20_000, reduced)), fullLimitCents: limitCents };
+}

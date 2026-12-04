@@ -2,6 +2,10 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { requireProfile } from "@/server/profile-context";
 import { expenseAccounts, listExpenses } from "@/services/expenses";
+import { loadBudgetStatuses } from "@/services/budgets";
+import { clearBudgetAction, setBudgetAction } from "@/app/actions/expenses";
+import { ActionForm } from "@/components/action-form";
+import { MoneyField, SelectField } from "@/components/field";
 import { ExpenseForm } from "./expense-form";
 import { DeleteExpenseButton } from "./delete-button";
 import { Button, Card, Empty, Input, PageHeader, Select } from "@/components/ui";
@@ -31,8 +35,9 @@ async function ExpensesContent({ searchParams }: { searchParams: PageProps<"/exp
   const accountId = Number(one(sp.account)) || null;
   const category = one(sp.category) || null;
 
-  const [accounts, data] = await Promise.all([
+  const [accounts, budgets, data] = await Promise.all([
     expenseAccounts(db),
+    loadBudgetStatuses(db, month),
     listExpenses(db, { from: `${month}-01`, to: `${month}-31`, accountId, category }),
   ]);
   const accountName = new Map(accounts.map((a) => [a.id, a.name]));
@@ -50,6 +55,50 @@ async function ExpensesContent({ searchParams }: { searchParams: PageProps<"/exp
         ) : (
           <ExpenseForm accounts={accounts.map((a) => ({ id: a.id, name: a.name }))} today={today} />
         )}
+      </Card>
+
+      <Card title={`Budgets (${month})`}>
+        {budgets.length === 0 ? (
+          <p className="mb-4 text-sm text-slate-500">No budgets yet. Set a monthly limit for a category to see progress here and on the dashboard.</p>
+        ) : (
+          <ul className="mb-4 grid gap-3">
+            {budgets.map((b) => (
+              <li key={b.category} className="text-sm">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-medium">{categoryLabel(b.category)}</span>
+                  <span className="flex items-center gap-3">
+                    <span className={`tabular-nums ${b.over ? "text-rose-600" : ""}`}>
+                      {formatMoney(b.spentCents)} of {formatMoney(b.limitCents)}
+                      {b.over ? ` (${formatMoney(-b.remainingCents)} over)` : ` (${formatMoney(b.remainingCents)} left)`}
+                    </span>
+                    <form action={clearBudgetAction}>
+                      <input type="hidden" name="category" value={b.category} />
+                      <button className="text-xs text-slate-400 hover:text-rose-600" aria-label={`Clear ${categoryLabel(b.category)} budget`}>clear</button>
+                    </form>
+                  </span>
+                </div>
+                <div
+                  role="progressbar"
+                  aria-label={`${categoryLabel(b.category)} budget used`}
+                  aria-valuenow={Math.min(100, Math.round(b.ratio * 100))}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  className="mt-1 h-2 w-full rounded-full bg-slate-200 dark:bg-slate-700"
+                >
+                  <div
+                    className={`h-2 rounded-full ${b.over ? "bg-rose-600" : b.ratio >= 0.8 ? "bg-amber-500" : "bg-blue-600"}`}
+                    style={{ width: `${Math.min(100, Math.round(b.ratio * 100))}%` }}
+                  />
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+        <ActionForm action={setBudgetAction} className="flex flex-wrap items-end gap-3">
+          <SelectField label="Category" name="category" options={Object.entries(CATEGORIES) as [string, string][]} />
+          <MoneyField label="Monthly limit" name="limit" hint="Leave blank to clear this category's budget" />
+          <Button variant="secondary">Set budget</Button>
+        </ActionForm>
       </Card>
 
       <Card
