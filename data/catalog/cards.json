@@ -13,7 +13,7 @@
           "rate": 0.03,
           "capCents": 600000,
           "capPeriod": "year",
-          "notes": "U.S. supermarkets"
+          "notes": "U.S. supermarkets; $6,000/yr cap, then 1%"
         },
         {
           "kind": "fixed",
@@ -21,7 +21,7 @@
           "rate": 0.03,
           "capCents": 600000,
           "capPeriod": "year",
-          "notes": "U.S. online retail"
+          "notes": "U.S. online retail; $6,000/yr cap, then 1%"
         },
         {
           "kind": "fixed",
@@ -29,12 +29,12 @@
           "rate": 0.03,
           "capCents": 600000,
           "capPeriod": "year",
-          "notes": "U.S. gas stations"
+          "notes": "U.S. gas stations; $6,000/yr cap, then 1%"
         }
       ],
       "openToNewApplicants": true,
-      "verifiedAt": null,
-      "confidence": "uncertain",
+      "verifiedAt": "2026-12-04",
+      "confidence": "likely",
       "slug": "amex-blue-cash-everyday",
       "issuer": "American Express",
       "name": "Blue Cash Everyday Card from American Express",
@@ -48,8 +48,8 @@
           "notes": "0% on purchases; verify current offer"
         }
       ],
-      "sourceUrl": "https://www.americanexpress.com/us/credit-cards/card/blue-cash-everyday/",
-      "notes": "From memory; issuer page fetch returned only navigation. Unsure whether the $6,000/yr cap is per category (modeled) or combined. Cash back as statement credit; above the caps earns 1%."
+      "sourceUrl": "https://www.americanexpress.com/us/credit-cards/offers/cash-back-cards/",
+      "notes": "Amex page read 2026-12-04: 3% at U.S. supermarkets, U.S. online retail and U.S. gas stations, each on up to $6,000/yr then 1% (modeled as separate per-category caps, per page wording and NerdWallet); 1% other, as Reward Dollars. Page layout ambiguous on fee and had no APR; $0 fee per Amex 'No Annual Fee' text and secondary sources. 0% intro APR length is typical (verify current offer). Warehouse clubs/superstores do not count as supermarkets/gas. Kept at \"likely\": per-category vs combined cap not stated explicitly by Amex."
     },
     {
       "annualFeeCents": 0,
@@ -60,12 +60,12 @@
           "kind": "fixed",
           "category": "merchant:capital_one_travel",
           "rate": 0.05,
-          "notes": "Hotels and rental cars booked via Capital One Travel"
+          "notes": "Hotels, vacation rentals and rental cars booked via Capital One Travel"
         }
       ],
       "openToNewApplicants": true,
-      "verifiedAt": null,
-      "confidence": "likely",
+      "verifiedAt": "2026-12-04",
+      "confidence": "verified",
       "slug": "capital-one-quicksilver",
       "issuer": "Capital One",
       "name": "Capital One Quicksilver Cash Rewards",
@@ -86,7 +86,7 @@
         }
       ],
       "sourceUrl": "https://www.capitalone.com/credit-cards/quicksilver/",
-      "notes": "From memory/secondary sources; not verified on issuer page."
+      "notes": "Page read 2026-12-04: unlimited 1.5% on everything, 5% on hotels, vacation rentals and rental cars via Capital One Travel, $0 annual and foreign transaction fee, 0% intro APR 15 months on purchases and balance transfers. Balance transfer fee not on page (3% intro / higher later is typical; verify current offer)."
     },
     {
       "annualFeeCents": 0,
@@ -94,8 +94,8 @@
       "centsPerPoint": 1,
       "rules": [],
       "openToNewApplicants": true,
-      "verifiedAt": null,
-      "confidence": "likely",
+      "verifiedAt": "2026-12-04",
+      "confidence": "verified",
       "slug": "discover-it-cash-back",
       "issuer": "Discover",
       "name": "Discover it Cash Back",
@@ -106,7 +106,7 @@
         "capCents": 150000,
         "capPeriod": "quarter",
         "requiresActivation": true,
-        "notes": "Quarterly categories announced by Discover; enter each quarter. Cap amount from memory; the issuer page confirms a quarterly max but not the figure."
+        "notes": "Quarterly categories announced by Discover; activate each quarter. $1,500 per quarter max (up to $75 back), per Discover. Q4 2026: restaurants, entertainment, utilities; Q1 2027: grocery, home improvement, department stores."
       },
       "introOffers": [
         {
@@ -123,8 +123,8 @@
           "notes": "Fee amount not shown on page; typically 3% intro then up to 5%"
         }
       ],
-      "sourceUrl": "https://www.discover.com/credit-cards/cash-back/it-card.html",
-      "notes": "Page read 2026-12-04 confirmed $0 fee, 5% rotating with quarterly max with activation, 1% else, first-year Cashback Match. Not marked verified because the cap figure and fees were not on the page."
+      "sourceUrl": "https://www.discover.com/credit-cards/cash-back/cashback-calendar.html",
+      "notes": "Discover pages read 2026-12-04: $0 fee, 5% on rotating categories up to $1,500/quarter ($75) with activation, 1% else, first-year Cashback Match, 0% intro APR 15 months on purchases and balance transfers. Balance transfer fee not stated by Discover (3% intro then up to 5% is typical; verify)."
     },
     {
       "annualFeeCents": 0,
@@ -135,12 +135,12 @@
           "kind": "fixed",
           "category": "merchant:citi_travel",
           "rate": 0.05,
-          "notes": "Hotels, car rentals and attractions booked via cititravel.com"
+          "notes": "Extra 3% (5% total) on hotels, car rentals and attractions booked via Citi Travel portal"
         }
       ],
       "openToNewApplicants": true,
-      "verifiedAt": null,
-      "confidence": "likely",
+      "verifiedAt": "2026-12-04",
+      "confidence": "verified",
       "slug": "citi-double-cash",
       "issuer": "Citi",
       "name": "Citi Double Cash Card",
@@ -156,7 +156,7 @@
         }
       ],
       "sourceUrl": "https://www.citi.com/credit-cards/citi-double-cash-credit-card",
-      "notes": "2% = 1% when you buy + 1% when you pay. Citi page recommends this card as the alternative to Custom Cash. Terms from memory."
+      "notes": "Citi page read 2026-12-04: 2% (1% buy + 1% pay), no caps/enrollment, $0 fee, 5% total on hotels/car rentals/attractions via Citi Travel. Balance transfer intro APR length/fee were blank in fetched text; 18 months and 3% (min $5) within first 4 months are typical, verify current offer. Citi now recommends this card in place of Custom Cash."
     },
     {
       "annualFeeCents": 0,
@@ -185,8 +185,8 @@
         }
       ],
       "openToNewApplicants": false,
-      "verifiedAt": null,
-      "confidence": "likely",
+      "verifiedAt": "2026-12-04",
+      "confidence": "verified",
       "slug": "citi-custom-cash",
       "issuer": "Citi",
       "name": "Citi Custom Cash Card",
@@ -201,7 +201,7 @@
         }
       ],
       "sourceUrl": "https://www.citi.com/credit-cards/citi-custom-cash-credit-card",
-      "notes": "Citi page (read 2026-12-04) states it is no longer accepting applications as of 2026-05-28; existing cardholders keep the card. Reward terms are from memory, not on that page."
+      "notes": "Citi pages read 2026-12-04: closed to new applications since 2026-05-28 (existing cardholders keep it); terms state 5% on first $500 spend per billing cycle in the top eligible category, 1% otherwise. Eligible category list modeled from secondary sources (restaurants, gas, grocery, select travel, select transit, select streaming, drugstores, home improvement, fitness, live entertainment); Citi decides top category and delivery services like Uber Eats may not count as dining. 0% intro APR is typical for new accounts; not relevant to existing cardholders."
     },
     {
       "annualFeeCents": 0,
@@ -210,7 +210,7 @@
       "rules": [],
       "openToNewApplicants": false,
       "verifiedAt": null,
-      "confidence": "uncertain",
+      "confidence": "likely",
       "slug": "citi-dividend",
       "issuer": "Citi",
       "name": "Citi Dividend Card",
@@ -222,10 +222,10 @@
         "capPeriod": "year",
         "requiresActivation": true,
         "capGroup": "citi-dividend-annual",
-        "notes": "Rotating 5% categories share one annual cap across quarters. Cap figure uncertain."
+        "notes": "Rotating 5% categories each quarter (Q2 2026: Citi Travel and groceries); enroll each quarter. Secondary sources cite $300/yr cash back cap, i.e. $6,000 of spend at 5%, shared across quarters."
       },
-      "sourceUrl": "https://www.citi.com/credit-cards",
-      "notes": "Legacy product closed to new applicants. Terms from memory; check your cardmember agreement."
+      "sourceUrl": "https://www.nerdwallet.com/credit-cards/learn/citi-dividend",
+      "notes": "Legacy product closed to new applicants and not available by product change (secondary sources: NerdWallet, AwardWallet, Doctor of Credit). Rotating 5% with enrollment and about $300/yr cash back cap, 1% base, $0 fee. Citi issuer page not retrievable, so not verified; check your cardmember agreement."
     },
     {
       "annualFeeCents": 0,
@@ -233,8 +233,8 @@
       "centsPerPoint": 1,
       "rules": [],
       "openToNewApplicants": true,
-      "verifiedAt": null,
-      "confidence": "likely",
+      "verifiedAt": "2026-12-04",
+      "confidence": "verified",
       "slug": "citi-diamond-preferred",
       "issuer": "Citi",
       "name": "Citi Diamond Preferred Card",
@@ -245,18 +245,18 @@
           "kind": "intro_apr",
           "promoApr": 0,
           "months": 12,
-          "notes": "0% on purchases"
+          "notes": "0% on purchases; typical, verify current offer"
         },
         {
           "kind": "balance_transfer",
           "promoApr": 0,
           "months": 21,
           "feePct": 0.05,
-          "notes": "Fee 5% or $5 minimum; terms from memory"
+          "notes": "Typical: 3% (min $5) within first 4 months, 5% (min $5) after; verify current offer"
         }
       ],
       "sourceUrl": "https://www.citi.com/credit-cards/citi-diamond-preferred-credit-card",
-      "notes": "No rewards program."
+      "notes": "Citi page read 2026-12-04: balance transfer card, no annual fee, 'does not earn rewards', low intro BT fee within first 4 months. APR months and fee percentages were blank on the fetched page; 12 mo purchases / 21 mo BT and 3-5% fees come from secondary sources (Creditcards.com, NerdWallet); verify current offer."
     },
     {
       "annualFeeCents": 0,
@@ -273,7 +273,7 @@
           "kind": "fixed",
           "category": "dining",
           "rate": 0.03,
-          "notes": "Includes takeout and eligible delivery"
+          "notes": "Dining including takeout and eligible delivery"
         },
         {
           "kind": "fixed",
@@ -282,8 +282,8 @@
         }
       ],
       "openToNewApplicants": true,
-      "verifiedAt": null,
-      "confidence": "likely",
+      "verifiedAt": "2026-12-04",
+      "confidence": "verified",
       "slug": "chase-freedom-unlimited",
       "issuer": "Chase",
       "name": "Chase Freedom Unlimited",
@@ -305,7 +305,7 @@
         }
       ],
       "sourceUrl": "https://creditcards.chase.com/cash-back-credit-cards/freedom/unlimited",
-      "notes": "Ultimate Rewards earned as cash-equivalent at 1 cent. From memory."
+      "notes": "Chase page read 2026-12-04: 5% Chase Travel, 3% dining (incl. takeout/eligible delivery) and drugstores, 1.5% else, $0 fee, 0% intro APR 15 months on purchases and balance transfers (then 18.49-27.99%). BT fee amount not stated on page; 3% (min $5) intro then 5% is typical, verify. Ultimate Rewards valued at 1 cent."
     },
     {
       "annualFeeCents": 0,
@@ -330,8 +330,8 @@
         }
       ],
       "openToNewApplicants": true,
-      "verifiedAt": null,
-      "confidence": "likely",
+      "verifiedAt": "2026-12-04",
+      "confidence": "verified",
       "slug": "chase-freedom-flex",
       "issuer": "Chase",
       "name": "Chase Freedom Flex",
@@ -342,7 +342,7 @@
         "capCents": 150000,
         "capPeriod": "quarter",
         "requiresActivation": true,
-        "notes": "Quarterly categories announced by Chase; enter each quarter."
+        "notes": "Activate each quarter; 5% on up to $1,500 combined per quarter. Q4 2026: grocery (excl. Walmart/Target), dining, American Red Cross; Q1 2027: grocery and top streaming."
       },
       "introOffers": [
         {
@@ -359,7 +359,7 @@
         }
       ],
       "sourceUrl": "https://creditcards.chase.com/cash-back-credit-cards/freedom/flex",
-      "notes": "From memory."
+      "notes": "Chase page read 2026-12-04: 5% rotating on $1,500/quarter with activation, 5% Chase Travel, 3% dining and drugstores, 1% else, $0 fee, 0% intro APR 15 months. Also 2% on Lyft through 2027-09-30 (not modeled). BT fee not stated on page (3% then 5% typical, verify)."
     },
     {
       "annualFeeCents": 15000,
@@ -369,8 +369,8 @@
         {
           "kind": "fixed",
           "category": "merchant:united",
-          "rate": 0.02,
-          "notes": "United purchases"
+          "rate": 0.03,
+          "notes": "3x miles on United purchases (Chase page also shows 9x total on eligible United flights, which includes MileagePlus member miles)"
         },
         {
           "kind": "fixed",
@@ -381,24 +381,24 @@
       ],
       "openToNewApplicants": true,
       "verifiedAt": null,
-      "confidence": "uncertain",
+      "confidence": "likely",
       "slug": "chase-united-explorer",
       "issuer": "Chase",
       "name": "United Explorer Card",
       "network": "visa",
       "annualFeeNotes": "$0 intro first year, then $150",
       "baseRate": 0.01,
-      "sourceUrl": "https://www.theunitedcard.com/",
-      "notes": "centsPerPoint 1.2 is a conservative estimate of United miles value (public valuations run roughly 1.2-1.35; cheap economy redemptions are lower). Also 2x on hotels booked direct, omitted because no matching category. Terms from memory; fee may have changed."
+      "sourceUrl": "https://creditcards.chase.com/travel-credit-cards/united/united-explorer",
+      "notes": "Chase page (fetched summary) 2026-12-04: $0 first year then $150; 3x on United purchases, 2x dining incl. eligible delivery, 2x hotels booked direct (not modeled, no matching category), 1x else. Earn tiers on United purchases changed in April 2026 (secondary sources) and the fetched summary was somewhat ambiguous, so kept at likely. centsPerPoint 1.2 is a conservative estimate of United miles value (public valuations about 1.2-1.35; cheap economy redemptions lower)."
     },
     {
       "annualFeeCents": 0,
       "rewardCurrency": "cash",
       "centsPerPoint": 1,
       "rules": [],
-      "openToNewApplicants": false,
+      "openToNewApplicants": true,
       "verifiedAt": null,
-      "confidence": "uncertain",
+      "confidence": "likely",
       "slug": "chase-slate",
       "issuer": "Chase",
       "name": "Chase Slate",
@@ -406,15 +406,21 @@
       "baseRate": 0,
       "introOffers": [
         {
+          "kind": "intro_apr",
+          "promoApr": 0,
+          "months": 21,
+          "notes": "0% on purchases; verify current offer"
+        },
+        {
           "kind": "balance_transfer",
           "promoApr": 0,
-          "months": 15,
+          "months": 21,
           "feePct": 0.05,
-          "notes": "Legacy offer, historically 0% intro fee in first 60 days"
+          "notes": "Fee amount not on Chase page; greater of $5 or 5% per NerdWallet; verify"
         }
       ],
-      "sourceUrl": "https://creditcards.chase.com/",
-      "notes": "Legacy no-rewards balance-transfer card, closed to new applicants. Successor: Chase Slate Edge (no annual fee, also no rewards, intro APR, can earn APR reduction)."
+      "sourceUrl": "https://creditcards.chase.com/no-annual-fee-credit-cards/slate-credit-cards",
+      "notes": "Chase page read 2026-12-04 (new 2026 Chase Slate, replacing Slate Edge): $0 fee, no rewards program, 0% intro APR 21 months on purchases and balance transfers, then 18.49-28.49% variable; BT fee applies but amount not shown. The original 2020-era Slate (no BT fee) is closed; if you hold that legacy card your terms may differ (check your agreement). Applications appear open."
     },
     {
       "annualFeeCents": 0,
@@ -425,19 +431,19 @@
           "kind": "fixed",
           "category": "merchant:best_buy",
           "rate": 0.05,
-          "notes": "Rewards certificates redeemable at Best Buy; 3% on the standard tier, 5% Plus tier, 6% Total tier (tiers by membership)."
+          "notes": "5% back (2.5 points per $1) on qualifying Best Buy purchases when Standard Credit is chosen; no points on promotional financing purchases"
         }
       ],
       "openToNewApplicants": true,
-      "verifiedAt": null,
-      "confidence": "uncertain",
+      "verifiedAt": "2026-12-04",
+      "confidence": "verified",
       "slug": "my-best-buy-credit-card",
       "issuer": "Citibank",
       "name": "My Best Buy Credit Card",
       "network": "store",
       "baseRate": 0,
-      "sourceUrl": "https://www.bestbuy.com/site/credit-card/credit-card/pcmcat1568233017792.c",
-      "notes": "Closed-loop store card, usable only at Best Buy; rate depends on My Best Buy membership tier, 5% modeled but uncertain. Special financing offers vary."
+      "sourceUrl": "https://corporate.bestbuy.com/2026/reward-points/",
+      "notes": "Best Buy page read 2026-12-04: card earns 5% (2.5 pts/$1) at Best Buy only when you choose Standard Credit (no points on promotional-financing purchases). My Best Buy Plus/Total members (paid membership, price conflicts across Best Buy pages) earn an extra 1% for 6% total since June 2026; not modeled. Old tier-based 3%/5%/6% structure is outdated. Closed-loop store card, usable only at Best Buy and Best Buy-affiliated locations; special financing varies."
     },
     {
       "annualFeeCents": 9500,
