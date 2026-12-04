@@ -81,3 +81,26 @@ describe("split card balances", () => {
     expect(deferred.notes.join(" ")).toMatch(/back-interest/);
   });
 });
+
+describe("student loan details", () => {
+  it("IDR/PSLF loans get no extra payments; the extra goes elsewhere", async () => {
+    const { planPayoff } = await import("@/core/payoff");
+    const debts = buildDebts(
+      {
+        cards: [],
+        loans: [
+          { id: 1, rate: 0.068, monthlyPaymentCents: 20_000, extraPaymentCents: 5_000, repaymentPlan: "income_driven", pursuingPslf: true, rateType: "fixed", account: { name: "Federal", balanceCents: 1_000_000 } },
+          { id: 2, rate: 0.05, monthlyPaymentCents: 30_000, extraPaymentCents: 0, repaymentPlan: null, pursuingPslf: false, rateType: "variable", account: { name: "Private", balanceCents: 500_000 } },
+        ],
+      } as never,
+      "2026-12-04",
+    );
+    const [fed, priv] = debts;
+    expect(fed).toMatchObject({ noExtra: true, extraPaymentCents: 0 });
+    expect(fed.notes.join(" ")).toMatch(/PSLF/);
+    expect(priv.notes.join(" ")).toMatch(/Variable rate/);
+    // Avalanche would target the 6.8% federal loan, but it's minimum-only, so the extra goes to the private loan.
+    const plan = planPayoff(debts, 100_000, "avalanche");
+    expect(plan.order[0].name).toBe("Private");
+  });
+});

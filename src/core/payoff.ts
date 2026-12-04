@@ -22,6 +22,8 @@ export interface Debt {
    * much back-interest is added at once.
    */
   deferredInterestCents?: number;
+  /** Pay only the minimum (e.g. student loans on income-driven repayment or PSLF). */
+  noExtra?: boolean;
 }
 
 /**
@@ -105,7 +107,7 @@ export function planPayoff(debts: Debt[], monthlyBudgetCents: number, strategy: 
     // 3. Extra to targets, in strategy order
     for (const d of active) {
       if (remaining <= 0) break;
-      if (d.balanceCents <= 0) continue;
+      if (d.balanceCents <= 0 || d.noExtra) continue;
       const pay = Math.min(d.balanceCents, remaining);
       d.balanceCents -= pay;
       remaining -= pay;

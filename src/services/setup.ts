@@ -174,6 +174,10 @@ export const LoanInput = z.object({
   originalPrincipalCents: opt(nonNeg),
   termMonths: opt(z.number().int().positive()),
   startDate: opt(isoDate),
+  studentLoanKind: opt(z.enum(["federal", "private"])),
+  repaymentPlan: opt(z.enum(["standard", "graduated", "extended", "income_driven"])),
+  rateType: opt(z.enum(["fixed", "variable"])),
+  pursuingPslf: z.boolean().default(false),
 });
 export type LoanInput = z.input<typeof LoanInput>;
 
@@ -192,6 +196,10 @@ export async function addLoan(db: DB, input: LoanInput) {
       originalPrincipalCents: v.originalPrincipalCents,
       termMonths: v.termMonths,
       startDate: v.startDate,
+      studentLoanKind: v.loanType === "student" ? v.studentLoanKind : null,
+      repaymentPlan: v.loanType === "student" ? v.repaymentPlan : null,
+      rateType: v.rateType,
+      pursuingPslf: v.loanType === "student" && v.studentLoanKind !== "private" && v.pursuingPslf,
     });
   });
 }

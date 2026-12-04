@@ -57,6 +57,13 @@
       "when": 1796419777944,
       "tag": "0007_card_balance_segments",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1796419915719,
+      "tag": "0008_student_loan_details",
+      "breakpoints": true
     }
   ]
 }

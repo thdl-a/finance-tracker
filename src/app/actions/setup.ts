@@ -125,6 +125,10 @@ export async function addLoanAction(_: ActionState, fd: FormData): Promise<Actio
       extraPaymentCents: money(fd, "extra") ?? 0,
       dueDay: int(fd, "dueDay"),
       termMonths: int(fd, "termMonths"),
+      rateType: s(fd, "rateType") as "fixed" | undefined,
+      studentLoanKind: s(fd, "studentLoanKind") as "federal" | undefined,
+      repaymentPlan: s(fd, "repaymentPlan") as "standard" | undefined,
+      pursuingPslf: fd.get("pursuingPslf") === "on",
     }),
   );
 }

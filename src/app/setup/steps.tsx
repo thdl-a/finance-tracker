@@ -256,7 +256,21 @@ export function LoansStep({ o }: { o: Overview }) {
             <MoneyField label="Extra payment / month" name="extra" />
             <TextField label="Due day" name="dueDay" type="number" min={1} max={31} />
             <TextField label="Remaining term (months)" name="termMonths" type="number" min={1} />
+            <SelectField label="Rate type" name="rateType" options={[["fixed", "Fixed"], ["variable", "Variable"]]} />
           </div>
+          <fieldset className="grid gap-4 rounded-lg border border-slate-200 p-3 sm:grid-cols-3 dark:border-slate-800">
+            <legend className="px-1 text-xs text-slate-500">Student loans only</legend>
+            <SelectField label="Federal or private" name="studentLoanKind" options={[["", "—"], ["federal", "Federal"], ["private", "Private"]]} />
+            <SelectField
+              label="Repayment plan"
+              name="repaymentPlan"
+              options={[["", "—"], ["standard", "Standard"], ["graduated", "Graduated"], ["extended", "Extended"], ["income_driven", "Income-driven (IDR)"]]}
+              hint="On IDR or PSLF, paying extra may not save you money"
+            />
+            <label className="flex items-center gap-2 self-end text-sm">
+              <input type="checkbox" name="pursuingPslf" /> Pursuing Public Service Loan Forgiveness
+            </label>
+          </fieldset>
           <div>
             <Button>Add loan</Button>
           </div>

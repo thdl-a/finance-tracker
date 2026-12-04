@@ -168,6 +168,15 @@ export function buildDebts(o: Pick<Overview, "cards" | "loans">, now: ISODate): 
   for (const l of o.loans) {
     const bal = l.account.balanceCents;
     if (bal <= 0) continue;
+    const notes: string[] = [];
+    const idr = l.repaymentPlan === "income_driven";
+    const noExtra = idr || l.pursuingPslf;
+    if (l.pursuingPslf) {
+      notes.push("Pursuing PSLF: the remaining balance is forgiven after 120 qualifying payments, so extra payments are usually wasted. The plan pays only the required amount.");
+    } else if (idr) {
+      notes.push("Income-driven repayment: any balance left at the end of the term may be forgiven, so paying extra may not save money. The plan pays only the required amount; check before prepaying.");
+    }
+    if (l.rateType === "variable") notes.push("Variable rate: the projection assumes today's rate stays the same.");
     out.push({
       id: `loan-${l.id}`,
       name: l.account.name,
@@ -175,8 +184,9 @@ export function buildDebts(o: Pick<Overview, "cards" | "loans">, now: ISODate): 
       balanceCents: bal,
       apr: l.rate,
       minPaymentCents: l.monthlyPaymentCents,
-      extraPaymentCents: l.extraPaymentCents,
-      notes: [],
+      extraPaymentCents: noExtra ? 0 : l.extraPaymentCents,
+      noExtra: noExtra || undefined,
+      notes,
     });
   }
   return out;

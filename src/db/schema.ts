@@ -225,6 +225,11 @@ export const loans = sqliteTable("loans", {
   originalPrincipalCents: integer("original_principal_cents"),
   termMonths: integer("term_months"),
   startDate: text("start_date"),
+  /** Student loans: federal or private, repayment plan, fixed/variable, Public Service Loan Forgiveness. */
+  studentLoanKind: text("student_loan_kind", { enum: ["federal", "private"] }),
+  repaymentPlan: text("repayment_plan", { enum: ["standard", "graduated", "extended", "income_driven"] }),
+  rateType: text("rate_type", { enum: ["fixed", "variable"] }),
+  pursuingPslf: integer("pursuing_pslf", { mode: "boolean" }).notNull().default(false),
 });
 
 // ---------------------------------------------------------------- income
