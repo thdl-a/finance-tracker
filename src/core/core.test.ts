@@ -311,3 +311,14 @@ describe("reward state → quote context", () => {
     expect(quoteCard(card, "gas", "2027-02-01").valueRate).toBe(0.05);
   });
 });
+
+describe("payoff with promo APR expiry", () => {
+  it("charges interest only after the promo ends", () => {
+    const base = { id: 1, name: "Promo", balanceCents: 300_000, minPaymentCents: 10_000 };
+    const forever = planPayoff([{ ...base, apr: 0 }], 10_000, "avalanche");
+    const expiring = planPayoff([{ ...base, apr: 0, promoMonths: 6, afterPromoApr: 0.24 }], 10_000, "avalanche");
+    expect(forever.totalInterestCents).toBe(0);
+    expect(expiring.totalInterestCents).toBeGreaterThan(0);
+    expect(expiring.months).toBeGreaterThan(forever.months);
+  });
+});

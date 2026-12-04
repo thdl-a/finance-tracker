@@ -1,4 +1,5 @@
 /** Read model: turns a profile's cards + loans into engine `Debt[]` (pure and client-safe; the DB loader lives in debt-load.ts). */
+import { monthsBetween } from "@/core/dates";
 import type { Debt } from "@/core/payoff";
 import type { ISODate } from "@/core/dates";
 import type { Overview } from "./overview";
@@ -42,13 +43,22 @@ export function activePromo(promos: PromoLike[], now: ISODate): PromoLike | unde
  * The engine uses one constant APR per debt, so a live promo APR is used as-is and a note
  * explains that the rate will rise when the promo ends.
  */
-export function effectiveApr(regularApr: number, promos: PromoLike[], now: ISODate): { apr: number; note?: string } {
+export function effectiveApr(
+  regularApr: number,
+  promos: PromoLike[],
+  now: ISODate,
+): { apr: number; note?: string; promoMonths?: number; afterPromoApr?: number } {
   const p = activePromo(promos, now);
   if (!p) return { apr: regularApr };
-  const until = p.endsOn ? ` until ${p.endsOn}` : "";
+  const pct = (r: number) => `${(r * 100).toFixed(2)}%`;
+  if (!p.endsOn) {
+    return { apr: p.promoApr as number, note: `Uses the ${pct(p.promoApr!)} promo APR; no end date recorded, so it's assumed to last.` };
+  }
   return {
     apr: p.promoApr as number,
-    note: `Uses the ${(p.promoApr! * 100).toFixed(2)}% promo APR${until}; the planner assumes a constant rate, so interest is understated after the promo ends (regular APR ${(regularApr * 100).toFixed(2)}%).`,
+    promoMonths: Math.max(0, monthsBetween(now, p.endsOn)),
+    afterPromoApr: regularApr,
+    note: `${pct(p.promoApr!)} promo APR until ${p.endsOn}, then ${pct(regularApr)} — the plan accounts for the increase.`,
   };
 }
 
@@ -58,7 +68,7 @@ export function buildDebts(o: Pick<Overview, "cards" | "loans">, now: ISODate): 
     const bal = c.account.balanceCents;
     if (bal <= 0) continue;
     const notes: string[] = [];
-    const { apr, note } = effectiveApr(c.apr, c.promotions, now);
+    const { apr, note, promoMonths, afterPromoApr } = effectiveApr(c.apr, c.promotions, now);
     if (note) notes.push(note);
     let min = c.minPaymentCents ?? 0;
     if (min <= 0) {
@@ -71,6 +81,8 @@ export function buildDebts(o: Pick<Overview, "cards" | "loans">, now: ISODate): 
       kind: "card",
       balanceCents: bal,
       apr,
+      promoMonths,
+      afterPromoApr,
       minPaymentCents: min,
       extraPaymentCents: 0,
       notes,

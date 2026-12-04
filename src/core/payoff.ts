@@ -11,6 +11,17 @@ export interface Debt {
   balanceCents: number;
   apr: number;
   minPaymentCents: number;
+  /**
+   * Promotional rate: `apr` applies for the first `promoMonths` months, then `afterPromoApr`
+   * (e.g. a 0% intro APR ending in 5 months, then 24.99%).
+   */
+  promoMonths?: number;
+  afterPromoApr?: number;
+}
+
+/** APR in force during month `m` (1-based) of the plan. */
+export function aprForMonth(d: Debt, m: number): number {
+  return d.promoMonths != null && d.afterPromoApr != null && m > d.promoMonths ? d.afterPromoApr : d.apr;
 }
 
 export interface PayoffResult {
@@ -61,7 +72,7 @@ export function planPayoff(debts: Debt[], monthlyBudgetCents: number, strategy: 
     // 1. Interest
     for (const d of active) {
       if (d.balanceCents <= 0) continue;
-      const interest = Math.round((d.balanceCents * d.apr) / 12);
+      const interest = Math.round((d.balanceCents * aprForMonth(d, month)) / 12);
       d.balanceCents += interest;
       totalInterest += interest;
     }
