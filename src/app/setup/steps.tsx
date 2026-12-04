@@ -1,0 +1,366 @@
+import type { ReactNode } from "react";
+import {
+  addAccountAction,
+  addCardAction,
+  addGoalAction,
+  addIncomeAction,
+  addLoanAction,
+  addRecurringAction,
+  addRetirementAction,
+  deleteRecordAction,
+} from "@/app/actions/setup";
+import { ActionForm } from "@/components/action-form";
+import { FREQUENCY_OPTIONS, MoneyField, PctField, SelectField, TextField, Field } from "@/components/field";
+import { Button, Card, Empty } from "@/components/ui";
+import { CATEGORIES } from "@/core/categories";
+import { formatMoney, formatPct } from "@/core/money";
+import type { Overview } from "@/services/overview";
+
+const grid = "grid gap-3 sm:grid-cols-2 lg:grid-cols-3";
+const FREQ_LABEL = Object.fromEntries(FREQUENCY_OPTIONS);
+
+function DeleteButton({ kind, id, label }: { kind: string; id: number; label: string }) {
+  return (
+    <form action={deleteRecordAction}>
+      <input type="hidden" name="kind" value={kind} />
+      <input type="hidden" name="id" value={id} />
+      <input type="hidden" name="label" value={label} />
+      <Button variant="ghost" className="text-xs text-rose-600" title="Undoable from History">
+        Delete
+      </Button>
+    </form>
+  );
+}
+
+function List({ items, empty }: { items: { key: string | number; main: ReactNode; sub?: ReactNode; del?: ReactNode }[]; empty: string }) {
+  if (items.length === 0) return <Empty>{empty}</Empty>;
+  return (
+    <ul className="divide-y divide-slate-200 dark:divide-slate-800">
+      {items.map((i) => (
+        <li key={i.key} className="flex items-center gap-3 py-2.5">
+          <div className="min-w-0 flex-1">
+            <p className="font-medium">{i.main}</p>
+            {i.sub && <p className="text-xs text-slate-500">{i.sub}</p>}
+          </div>
+          {i.del}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function accountOptions(o: Overview, types?: string[]) {
+  return [["", "—"] as const, ...o.accounts.filter((a) => !types || types.includes(a.type)).map((a) => [String(a.id), a.name] as const)];
+}
+
+// ---------------------------------------------------------------- steps
+
+export function IncomeStep({ o }: { o: Overview }) {
+  return (
+    <div className="grid gap-6">
+      <Card title="Your income">
+        <List
+          empty="No income yet."
+          items={o.income.map((i) => ({
+            key: i.id,
+            main: i.name,
+            sub: `${i.netPerPaycheckCents != null ? formatMoney(i.netPerPaycheckCents) : "—"} net, ${FREQ_LABEL[i.payFrequency]}${i.grossAnnualCents ? ` · ${formatMoney(i.grossAnnualCents)} gross/yr` : ""}`,
+            del: <DeleteButton kind="income" id={i.id} label={`income ${i.name}`} />,
+          }))}
+        />
+      </Card>
+      <Card title="Add income">
+        <ActionForm action={addIncomeAction} resetOnSuccess className="grid gap-4">
+          <div className={grid}>
+            <TextField label="Employer / source" name="name" required placeholder="Employer" />
+            <SelectField label="Type" name="kind" options={[["salary", "Salary"], ["hourly", "Hourly"], ["bonus", "Bonus"], ["side", "Side income"], ["other", "Other"]]} />
+            <MoneyField label="Gross salary (per year)" name="gross" hint="Used for 401(k) match and Roth eligibility" />
+            <SelectField label="Pay frequency" name="frequency" defaultValue="biweekly" options={[...FREQUENCY_OPTIONS]} />
+            <TextField label="Next payday" name="nextPayday" type="date" />
+            <MoneyField label="Net paycheck (take-home)" name="net" required />
+          </div>
+          <details>
+            <summary className="cursor-pointer text-sm text-slate-500">Optional: paycheck breakdown (per paycheck)</summary>
+            <div className={`${grid} mt-3`}>
+              <MoneyField label="Pre-tax 401(k)" name="pretax401k" />
+              <MoneyField label="Roth 401(k)" name="roth401k" />
+              <MoneyField label="Health / dental / vision" name="health" />
+              <MoneyField label="HSA / FSA" name="hsaFsa" />
+              <MoneyField label="Taxes" name="taxes" />
+              <MoneyField label="Other deductions" name="otherDeductions" />
+            </div>
+          </details>
+          <div>
+            <Button>Add income</Button>
+          </div>
+        </ActionForm>
+      </Card>
+    </div>
+  );
+}
+
+export function AccountsStep({ o }: { o: Overview }) {
+  return (
+    <div className="grid gap-6">
+      <Card title="Bank & other accounts">
+        <List
+          empty="No accounts yet."
+          items={o.bankAccounts.map((a) => ({
+            key: a.id,
+            main: a.name,
+            sub: `${a.type.toUpperCase()}${a.institution ? ` · ${a.institution}` : ""} · ${formatMoney(a.balanceCents)}${a.annualRate ? ` · ${formatPct(a.annualRate)} APY` : ""}`,
+            del: <DeleteButton kind="account" id={a.id} label={`account ${a.name}`} />,
+          }))}
+        />
+      </Card>
+      <Card title="Add account">
+        <ActionForm action={addAccountAction} resetOnSuccess className="grid gap-4">
+          <div className={grid}>
+            <TextField label="Name" name="name" required placeholder="Ally Savings" />
+            <SelectField
+              label="Type"
+              name="type"
+              options={[["checking", "Checking"], ["savings", "Savings"], ["hysa", "High-yield savings"], ["brokerage", "Brokerage"], ["hsa", "HSA"], ["asset", "Asset (car, home…)"]]}
+            />
+            <TextField label="Institution" name="institution" placeholder="TD Bank, Chase, Ally…" />
+            <MoneyField label="Current balance / value" name="balance" required />
+            <PctField label="APY / expected return" name="apy" hint="Optional" />
+          </div>
+          <div>
+            <Button>Add account</Button>
+          </div>
+        </ActionForm>
+      </Card>
+      <GoalsCard o={o} />
+    </div>
+  );
+}
+
+function GoalsCard({ o }: { o: Overview }) {
+  return (
+    <Card title="Savings goals">
+      <List
+        empty="No goals yet (e.g. emergency fund)."
+        items={o.goals.map((g) => ({
+          key: g.id,
+          main: g.name,
+          sub: `${formatMoney(g.targetCents)}${g.targetDate ? ` by ${g.targetDate}` : ""}`,
+          del: <DeleteButton kind="goal" id={g.id} label={`goal ${g.name}`} />,
+        }))}
+      />
+      <ActionForm action={addGoalAction} resetOnSuccess className="mt-4 grid gap-4">
+        <div className={grid}>
+          <TextField label="Goal" name="name" required placeholder="Emergency fund" />
+          <MoneyField label="Target" name="target" required />
+          <TextField label="Target date" name="targetDate" type="date" />
+          <SelectField label="Saved in account" name="linkedAccountId" options={accountOptions(o, ["checking", "savings", "hysa", "brokerage"])} />
+          <MoneyField label="Monthly contribution" name="monthly" />
+        </div>
+        <div>
+          <Button variant="secondary">Add goal</Button>
+        </div>
+      </ActionForm>
+    </Card>
+  );
+}
+
+export function CardsStep({ o }: { o: Overview }) {
+  const productOptions = [["", "Not in the list / other"] as const, ...o.products.map((p) => [String(p.id), `${p.issuer} — ${p.name}`] as const)];
+  return (
+    <div className="grid gap-6">
+      <Card title="Your credit cards">
+        <List
+          empty="No cards yet."
+          items={o.cards.map((c) => ({
+            key: c.id,
+            main: `${c.account.name} ••${c.last4}`,
+            sub: [
+              `${formatMoney(c.account.balanceCents)} of ${formatMoney(c.creditLimitCents)}`,
+              `${formatPct(c.apr)} APR`,
+              c.dueDay ? `due day ${c.dueDay}` : null,
+              c.autopay ? "autopay" : null,
+              ...c.promotions.map((p) => `${p.kind.replace("_", " ")} until ${p.endsOn}`),
+            ]
+              .filter(Boolean)
+              .join(" · "),
+            del: <DeleteButton kind="account" id={c.accountId} label={`card ${c.account.name} ••${c.last4}`} />,
+          }))}
+        />
+      </Card>
+      <Card title="Add credit card">
+        <p className="mb-4 text-sm text-slate-500">Only the last 4 digits are stored — never the full card number.</p>
+        <ActionForm action={addCardAction} resetOnSuccess className="grid gap-4">
+          <div className={grid}>
+            <SelectField label="Card" name="cardProductId" options={productOptions} hint="Pick from the catalog to get its rewards" />
+            <TextField label="Nickname" name="nickname" hint="Optional, or required if not in the list" />
+            <TextField label="Last 4 digits" name="last4" required pattern="\d{4}" maxLength={4} inputMode="numeric" />
+            <MoneyField label="Current balance" name="balance" required />
+            <MoneyField label="Credit limit" name="limit" required />
+            <PctField label="Purchase APR" name="apr" required />
+            <TextField label="Statement closes on day" name="statementDay" type="number" min={1} max={31} />
+            <TextField label="Payment due day" name="dueDay" type="number" min={1} max={31} />
+            <MoneyField label="Minimum payment" name="minPayment" />
+            <Field label="Autopay">
+              <input type="checkbox" name="autopay" className="h-4 w-4" />
+            </Field>
+          </div>
+          <details>
+            <summary className="cursor-pointer text-sm text-slate-500">Optional: active promotion (0% APR, balance transfer, sign-up bonus)</summary>
+            <div className={`${grid} mt-3`}>
+              <SelectField
+                label="Promotion"
+                name="promoKind"
+                options={[["", "None"], ["intro_apr", "Intro APR on purchases"], ["balance_transfer", "Balance transfer APR"], ["signup_bonus", "Sign-up bonus"]]}
+              />
+              <TextField label="Ends on" name="promoEndsOn" type="date" />
+              <PctField label="Promo APR" name="promoApr" />
+              <MoneyField label="Bonus spend target" name="spendTarget" />
+              <MoneyField label="Spent so far" name="spendProgress" />
+            </div>
+          </details>
+          <div>
+            <Button>Add card</Button>
+          </div>
+        </ActionForm>
+      </Card>
+    </div>
+  );
+}
+
+export function LoansStep({ o }: { o: Overview }) {
+  return (
+    <div className="grid gap-6">
+      <Card title="Your loans">
+        <List
+          empty="No loans yet."
+          items={o.loans.map((l) => ({
+            key: l.id,
+            main: l.account.name,
+            sub: `${l.loanType}${l.account.institution ? ` · ${l.account.institution}` : ""} · ${formatMoney(l.account.balanceCents)} at ${formatPct(l.rate)} · ${formatMoney(l.monthlyPaymentCents)}/mo`,
+            del: <DeleteButton kind="account" id={l.accountId} label={`loan ${l.account.name}`} />,
+          }))}
+        />
+      </Card>
+      <Card title="Add loan">
+        <p className="mb-4 text-sm text-slate-500">
+          Student loans from one servicer (e.g. CRI) are often several loans with different rates — add each one separately for accurate payoff dates.
+        </p>
+        <ActionForm action={addLoanAction} resetOnSuccess className="grid gap-4">
+          <div className={grid}>
+            <TextField label="Name" name="name" required placeholder="CRI loan 1-01" />
+            <TextField label="Servicer / lender" name="institution" placeholder="CRI" />
+            <SelectField label="Type" name="loanType" options={[["student", "Student"], ["auto", "Auto"], ["mortgage", "Mortgage"], ["personal", "Personal"], ["other", "Other"]]} />
+            <MoneyField label="Current balance" name="balance" required />
+            <PctField label="Interest rate" name="rate" required />
+            <MoneyField label="Monthly payment" name="payment" required />
+            <MoneyField label="Extra payment / month" name="extra" />
+            <TextField label="Due day" name="dueDay" type="number" min={1} max={31} />
+            <TextField label="Remaining term (months)" name="termMonths" type="number" min={1} />
+          </div>
+          <div>
+            <Button>Add loan</Button>
+          </div>
+        </ActionForm>
+      </Card>
+    </div>
+  );
+}
+
+export function RetirementStep({ o }: { o: Overview }) {
+  return (
+    <div className="grid gap-6">
+      <Card title="Retirement accounts">
+        <List
+          empty="No retirement accounts yet."
+          items={o.retirement.map((r) => ({
+            key: r.id,
+            main: r.account.name,
+            sub: [
+              r.account.type === "401k" ? "401(k)" : "Roth IRA",
+              r.account.institution,
+              formatMoney(r.account.balanceCents),
+              r.traditionalPct != null ? `${formatPct(r.traditionalPct)} traditional` : null,
+              r.rothPct != null ? `${formatPct(r.rothPct)} Roth` : null,
+              r.goalCents ? `goal ${formatMoney(r.goalCents)}${r.goalDate ? ` by ${r.goalDate}` : ""}` : null,
+            ]
+              .filter(Boolean)
+              .join(" · "),
+            del: <DeleteButton kind="account" id={r.accountId} label={`retirement account ${r.account.name}`} />,
+          }))}
+        />
+      </Card>
+      <div className="grid gap-6 lg:grid-cols-2">
+        <Card title="Add 401(k)">
+          <ActionForm action={addRetirementAction} resetOnSuccess className="grid gap-3">
+            <input type="hidden" name="kind" value="401k" />
+            <TextField label="Name" name="name" required defaultValue="401(k)" />
+            <TextField label="Provider" name="institution" placeholder="Vanguard" />
+            <MoneyField label="Current balance" name="balance" required />
+            <PctField label="Your traditional contribution" name="traditionalPct" hint="% of gross pay" />
+            <PctField label="Your Roth 401(k) contribution" name="rothPct" hint="% of gross pay" />
+            <PctField label="Employer match rate" name="matchRate" hint="e.g. 100 for dollar-for-dollar, 50 for half" />
+            <PctField label="Match up to" name="matchUpToPct" hint="% of salary the match applies to, e.g. 4" />
+            <PctField label="Expected yearly return" name="expectedReturn" defaultValue="7" />
+            <div>
+              <Button>Add 401(k)</Button>
+            </div>
+          </ActionForm>
+        </Card>
+        <Card title="Add Roth IRA">
+          <ActionForm action={addRetirementAction} resetOnSuccess className="grid gap-3">
+            <input type="hidden" name="kind" value="roth_ira" />
+            <TextField label="Name" name="name" required defaultValue="Roth IRA" />
+            <TextField label="Provider" name="institution" placeholder="Fidelity" />
+            <MoneyField label="Current balance" name="balance" required />
+            <MoneyField label="Contributed so far this year" name="contributedThisYear" hint="Counts toward the yearly IRS limit" />
+            <MoneyField label="Planned contribution per year" name="annualContribution" />
+            <MoneyField label="Goal amount" name="goal" />
+            <TextField label="Goal date" name="goalDate" type="date" />
+            <PctField label="Expected yearly return" name="expectedReturn" defaultValue="7" />
+            <div>
+              <Button>Add Roth IRA</Button>
+            </div>
+          </ActionForm>
+        </Card>
+      </div>
+    </div>
+  );
+}
+
+export function RecurringStep({ o }: { o: Overview }) {
+  const categoryOptions = Object.entries(CATEGORIES) as [string, string][];
+  return (
+    <div className="grid gap-6">
+      <Card title="Subscriptions & bills">
+        <List
+          empty="Nothing yet."
+          items={o.recurring.map((r) => ({
+            key: r.id,
+            main: r.name,
+            sub: `${r.kind} · ${formatMoney(r.amountCents, r.currency)} ${FREQ_LABEL[r.frequency]?.toLowerCase()}${r.nextChargeOn ? ` · next ${r.nextChargeOn}` : ""}${
+              r.paidWithAccountId ? ` · paid with ${o.accounts.find((a) => a.id === r.paidWithAccountId)?.name ?? "?"}` : ""
+            }`,
+            del: <DeleteButton kind="recurring" id={r.id} label={`${r.kind} ${r.name}`} />,
+          }))}
+        />
+      </Card>
+      <Card title="Add subscription or bill">
+        <ActionForm action={addRecurringAction} resetOnSuccess className="grid gap-4">
+          <div className={grid}>
+            <TextField label="Name" name="name" required placeholder="Netflix, Rent, Phone…" />
+            <SelectField label="Kind" name="kind" options={[["subscription", "Subscription"], ["bill", "Fixed bill"]]} />
+            <MoneyField label="Amount" name="amount" required />
+            <SelectField label="Currency" name="currency" options={[["USD", "USD"], ["CAD", "CAD"], ["GBP", "GBP"], ["EUR", "EUR"]]} />
+            <SelectField label="How often" name="frequency" defaultValue="monthly" options={[...FREQUENCY_OPTIONS]} />
+            <TextField label="Next charge" name="nextChargeOn" type="date" />
+            <SelectField label="Paid with" name="paidWithAccountId" options={accountOptions(o)} hint="Lets the app suggest a better card" />
+            <SelectField label="Category" name="category" defaultValue="streaming" options={categoryOptions} />
+          </div>
+          <div>
+            <Button>Add</Button>
+          </div>
+        </ActionForm>
+      </Card>
+    </div>
+  );
+}

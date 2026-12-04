@@ -1,0 +1,70 @@
+import type { ComponentProps, ReactNode } from "react";
+import { Input, Select } from "./ui";
+
+export function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+  return (
+    <label className="flex flex-col gap-1 text-sm">
+      <span className="font-medium text-slate-700 dark:text-slate-300">{label}</span>
+      {children}
+      {hint && <span className="text-xs text-slate-500">{hint}</span>}
+    </label>
+  );
+}
+
+export function MoneyField({ label, hint, ...props }: { label: string; hint?: string } & ComponentProps<"input">) {
+  return (
+    <Field label={label} hint={hint}>
+      <div className="relative">
+        <span className="pointer-events-none absolute left-2.5 top-1.5 text-sm text-slate-400">$</span>
+        <Input inputMode="decimal" placeholder="0.00" {...props} className="w-full pl-6" />
+      </div>
+    </Field>
+  );
+}
+
+export function PctField({ label, hint, ...props }: { label: string; hint?: string } & ComponentProps<"input">) {
+  return (
+    <Field label={label} hint={hint}>
+      <div className="relative">
+        <Input type="number" step="0.01" min="0" inputMode="decimal" {...props} className="w-full pr-7" />
+        <span className="pointer-events-none absolute right-2.5 top-1.5 text-sm text-slate-400">%</span>
+      </div>
+    </Field>
+  );
+}
+
+export function TextField({ label, hint, ...props }: { label: string; hint?: string } & ComponentProps<"input">) {
+  return (
+    <Field label={label} hint={hint}>
+      <Input {...props} className="w-full" />
+    </Field>
+  );
+}
+
+export function SelectField({
+  label,
+  hint,
+  options,
+  ...props
+}: { label: string; hint?: string; options: (readonly [string, string])[] } & ComponentProps<"select">) {
+  return (
+    <Field label={label} hint={hint}>
+      <Select {...props} className="w-full">
+        {options.map(([v, l]) => (
+          <option key={v} value={v}>
+            {l}
+          </option>
+        ))}
+      </Select>
+    </Field>
+  );
+}
+
+export const FREQUENCY_OPTIONS = [
+  ["weekly", "Weekly"],
+  ["biweekly", "Every 2 weeks"],
+  ["semimonthly", "Twice a month"],
+  ["monthly", "Monthly"],
+  ["quarterly", "Quarterly"],
+  ["annual", "Yearly"],
+] as const;

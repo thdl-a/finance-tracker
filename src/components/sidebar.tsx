@@ -9,6 +9,7 @@ import { Dot } from "./ui";
 
 const NAV = [
   { href: "/", label: "Dashboard" },
+  { href: "/balances", label: "Update balances" },
   { href: "/setup", label: "Setup" },
   { href: "/history", label: "History & restore" },
   { href: "/profiles", label: "Profiles" },
@@ -66,10 +67,11 @@ export async function Sidebar() {
       {undoable && (
         <form action={undoLatestAction} className="mt-auto">
           <button
-            title={`Undo: ${undoable.label}`}
+            title={undoable.label}
             className="w-full truncate rounded-lg border border-slate-300 px-2 py-1.5 text-left text-sm hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-900"
           >
-            ↶ Undo <span className="text-slate-500">{undoable.label}</span>
+            {undoable.revertOfBatchId ? "↷ Redo" : "↶ Undo"}{" "}
+            <span className="text-slate-500">{undoable.label.replace(/^(Undo|Redo): /, "")}</span>
           </button>
         </form>
       )}

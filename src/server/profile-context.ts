@@ -1,6 +1,7 @@
 /** Resolve the active profile for a request (cookie, else last used) and open its database. */
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { io } from "next/cache";
 import { findProfile, lastUsedProfileId, openProfileDb, type Profile } from "@/profiles";
 import type { DB } from "@/db/client";
 
@@ -15,6 +16,8 @@ export async function getActiveProfile(): Promise<Profile | null> {
 export async function requireProfile(): Promise<{ profile: Profile; db: DB }> {
   const profile = await getActiveProfile();
   if (!profile) redirect("/profiles?welcome=1");
+  // Personal data is always read at request time (dates like "today" included).
+  await io();
   const { db } = await openProfileDb(profile.id);
   return { profile, db };
 }
