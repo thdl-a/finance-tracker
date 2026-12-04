@@ -15,6 +15,12 @@ export const IRS_LIMITS: { year: number; kind: (typeof yearlyLimits.$inferInsert
   { year: 2026, kind: "ira_catchup", dollars: 1_100 },
   { year: 2026, kind: "hsa_self", dollars: 4_400 },
   { year: 2026, kind: "hsa_family", dollars: 8_750 },
+  // IRS Notice 2026-66 (announced 2026-11-12). HSA 2027 limits not entered yet.
+  { year: 2027, kind: "401k_employee", dollars: 25_500 },
+  { year: 2027, kind: "401k_catchup", dollars: 8_500 },
+  { year: 2027, kind: "401k_catchup_60_63", dollars: 11_750 },
+  { year: 2027, kind: "ira", dollars: 7_500 },
+  { year: 2027, kind: "ira_catchup", dollars: 1_100 },
 ];
 
 export async function seedProfile(db: DB) {

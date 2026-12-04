@@ -64,6 +64,9 @@ async function Retirement() {
             You turn {v.catchUp.age} in {v.year}, so limits include catch-up contributions
             {v.limit401k.catchUpCents > 0 && <> — 401(k) +{m(v.limit401k.catchUpCents)}{v.catchUp.k401 === "super" ? " (ages 60–63)" : ""}</>}
             {v.limitIra.catchUpCents > 0 && <>, IRA +{m(v.limitIra.catchUpCents)}</>}.
+            {v.limit401k.catchUpCents > 0 && (
+              <> If your FICA wages last year were above the IRS threshold ($150,000 for 2026 catch-ups, $155,000 for 2027), 401(k) catch-up must go in as Roth.</>
+            )}
           </p>
         )}
         {v.limitNotes.length > 0 && (
