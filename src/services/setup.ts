@@ -15,6 +15,7 @@ import {
   creditCards,
   FEDERAL_LOAN_TYPES,
   FREQUENCIES,
+  MIN_PAYMENT_RULES,
   PAY_STRATEGIES,
   incomeSources,
   LOAN_TYPES,
@@ -118,6 +119,7 @@ export const CardInput = z.object({
   statementBalanceCents: opt(cents),
   statementFeesCents: opt(nonNeg),
   payStrategy: opt(z.enum(PAY_STRATEGIES)),
+  minPaymentRule: z.enum(MIN_PAYMENT_RULES).default("standard"),
   asOf: isoDate.default(() => today()),
   creditLimitCents: nonNeg,
   apr: rate,
@@ -157,6 +159,7 @@ export async function addCreditCard(db: DB, input: CardInput) {
       autopay: v.autopay,
       openedOn: v.openedOn,
       statementBalanceCents: v.statementBalanceCents,
+      minPaymentRule: v.minPaymentRule,
       statementDate: v.statementBalanceCents == null ? null : statementCloseDate(v.asOf, v.statementDay),
       statementFeesCents: v.statementFeesCents,
       payStrategy: v.payStrategy,
@@ -437,6 +440,7 @@ export async function updateCreditCard(db: DB, cardId: number, input: CardEditIn
       statementDate,
       statementFeesCents: v.statementFeesCents,
       payStrategy: v.payStrategy,
+      minPaymentRule: v.minPaymentRule,
     });
     await snapshotIfChanged(rec, card.accountId, v.balanceCents, v.asOf);
   });

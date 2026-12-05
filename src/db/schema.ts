@@ -157,6 +157,8 @@ export const rewardRules = sqliteTable("reward_rules", {
 // ---------------------------------------------------------------- user's cards
 
 export const PAY_STRATEGIES = ["statement_full", "minimum"] as const;
+/** How the issuer works out the minimum: standard = 1% + interest + fees, at least $25; floor_plus_1pct = $25 + 1% (e.g. Best Buy). */
+export const MIN_PAYMENT_RULES = ["standard", "floor_plus_1pct"] as const;
 
 export const creditCards = sqliteTable("credit_cards", {
   id: id(),
@@ -180,6 +182,7 @@ export const creditCards = sqliteTable("credit_cards", {
   statementFeesCents: integer("statement_fees_cents"),
   /** How the user usually pays: the statement balance in full, or the minimum due. null = not set (treated as minimum). */
   payStrategy: text("pay_strategy", { enum: PAY_STRATEGIES }),
+  minPaymentRule: text("min_payment_rule", { enum: MIN_PAYMENT_RULES }).notNull().default("standard"),
 });
 
 export const PROMOTION_KINDS = ["intro_apr", "balance_transfer", "deferred_interest", "signup_bonus", "activation", "other"] as const;

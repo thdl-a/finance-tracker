@@ -349,7 +349,7 @@ function CardForm({ card, o }: { card?: Overview["cards"][number]; o: Overview }
   const productOptions = [["", "Not in the list / other"] as const, ...o.products.map((p) => [String(p.id), `${p.issuer} — ${p.name}`] as const)];
   // The account name is the nickname, or the card's name when there isn't one.
   const nickname = card && card.account.name !== card.product?.name && card.account.name !== "Credit card" ? card.account.name : "";
-  const hasMore = Boolean(card && (card.statementBalanceCents != null || card.statementDay || card.statementFeesCents || card.autopay || card.payStrategy));
+  const hasMore = Boolean(card && (card.statementBalanceCents != null || card.statementDay || card.statementFeesCents || card.autopay || card.payStrategy || card.minPaymentRule !== "standard"));
   return (
     <ActionForm action={addCardAction} resetOnSuccess={!editing} className="grid gap-4">
       {card && <input type="hidden" name="id" value={card.id} />}
@@ -373,6 +373,13 @@ function CardForm({ card, o }: { card?: Overview["cards"][number]; o: Overview }
               defaultValue={card ? (card.payStrategy ?? "minimum") : "statement_full"}
               options={[["statement_full", "The full statement balance"], ["minimum", "The minimum payment"]]}
               hint="We work out your minimum payment for you"
+            />
+            <SelectField
+              label="How the minimum payment is worked out"
+              name="minPaymentRule"
+              defaultValue={card?.minPaymentRule ?? "standard"}
+              options={[["standard", "Standard: 1% plus interest and fees, at least $25"], ["floor_plus_1pct", "$25 plus 1% of the balance (e.g. Best Buy)"]]}
+              hint="Check the 'Minimum payment' section of your card's terms"
             />
             <MoneyField label="Fees on last statement" name="statementFees" defaultValue={dollars(card?.statementFeesCents)} hint="Late or yearly fee on your last statement, if any" />
           </div>
@@ -440,6 +447,7 @@ export function CardsStep({ o, edit }: StepProps) {
                 c.statementBalanceCents != null ? `statement balance ${formatMoney(c.statementBalanceCents)}` : null,
                 c.dueDay ? `due day ${c.dueDay}` : "no due day yet",
                 c.payStrategy === "statement_full" ? "pays statement in full" : c.payStrategy === "minimum" ? "pays the minimum" : null,
+                c.minPaymentRule === "floor_plus_1pct" ? "minimum is $25 + 1%" : null,
                 c.autopay ? "autopay" : null,
                 ...[...new Set(c.promotions.map((p) => `${PROMO_KIND_LABEL[p.kind] ?? "Special rate"} until ${formatDate(p.endsOn)}`))],
               ]

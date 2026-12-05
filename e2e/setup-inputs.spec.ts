@@ -14,6 +14,7 @@ test("card setup: statement balance, pay strategy and a deferred-interest promo 
   await page.getByLabel(/^Statement balance/).fill("1000");
   await page.getByLabel(/^Day your statement closes/).fill("20");
   await page.getByLabel("I usually pay").selectOption("minimum");
+  await page.getByLabel("How the minimum payment is worked out").selectOption("floor_plus_1pct");
   await page.getByText("Is part of this balance on a 0% or special offer?").click();
   await page.locator('select[name="promoKind"]').selectOption("deferred_interest");
   const year = String(new Date().getFullYear() + 1);
@@ -26,6 +27,7 @@ test("card setup: statement balance, pay strategy and a deferred-interest promo 
   const row = page.locator("li", { hasText: "Store card ••9876" });
   await expect(row).toContainText("statement balance $1,000.00");
   await expect(row).toContainText("pays the minimum");
+  await expect(row).toContainText("minimum is $25 + 1%");
   await expect(row).toContainText(`until Jun 30, ${year}`);
 });
 

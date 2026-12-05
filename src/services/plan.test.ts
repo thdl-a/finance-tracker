@@ -229,6 +229,14 @@ describe("0% offers", () => {
     expect(plan.periods[0].fixed.some((f) => f.key === "cards")).toBe(false);
   });
 
+  it("a card set to '$25 plus 1%' uses that minimum in the plan", async () => {
+    const db = await freshDb();
+    await addCreditCard(db, { nickname: "Store", last4: "5555", balanceCents: 40_000, statementBalanceCents: 40_000, creditLimitCents: 300_000, apr: 0.2999, statementDay: 16, dueDay: 10, payStrategy: "minimum", minPaymentRule: "floor_plus_1pct", asOf: "2026-12-01" });
+    const input = await loadPlanInput(db, { today: TODAY });
+    expect(input.scheduled[0]).toMatchObject({ name: "Store", amountCents: 2_900, minimumCents: 2_900 });
+    expect(input.debts[0].minPaymentCents).toBe(2_900);
+  });
+
   it("with no statement entered, a pay-in-full card shows about its current balance", async () => {
     const db = await freshDb();
     await addCreditCard(db, { nickname: "Full", last4: "3333", balanceCents: 45_000, creditLimitCents: 300_000, apr: 0.25, dueDay: 20, payStrategy: "statement_full", asOf: "2026-12-01" });

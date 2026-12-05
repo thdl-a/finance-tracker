@@ -1,0 +1,1 @@
+ALTER TABLE `credit_cards` ADD `min_payment_rule` text DEFAULT 'standard' NOT NULL;
