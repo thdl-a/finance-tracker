@@ -205,7 +205,7 @@ describe("0% offers", () => {
     expect(plan.zeroOffers).toHaveLength(1);
     expect(plan.zeroOffers[0]).toMatchObject({ cardName: "Zero", payoffBy: "2026-12-19", urgent: true, balanceCents: 90_000 });
     expect(plan.flags[0]).toMatch(/^Zero 0% ends Dec 31, 2026: \$900\.00 left\. Pay it off by Dec 19, 2026\.$/);
-    expect(plan.periods[0].fixed.find((f) => f.key.startsWith("payoff-"))?.amountCents).toBe(90_000);
+    expect(plan.periods[0].fixed.find((f) => f.key === "cards")?.amountCents).toBe(90_000);
     expect(plan.periods[0].dues.find((d) => d.name === "Zero")).toMatchObject({ date: "2026-12-19", amountCents: 90_000 });
 
     const promoId = plan.zeroOffers[0].promoId!;

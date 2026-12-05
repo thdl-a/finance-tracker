@@ -31,7 +31,7 @@ async function DebtContent() {
         <Empty
           action={
             <ButtonLink variant="secondary" href="/">
-              Back to your plan
+              Back to your dashboard
             </ButtonLink>
           }
         >

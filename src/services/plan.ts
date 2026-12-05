@@ -308,13 +308,17 @@ export async function loadPlanInput(db: DB, opts: { today?: ISODate; birthYear?:
     today,
     settings,
     income,
-    bills: activeBills.map((b) => ({
-      name: b.name,
-      amountCents: b.amountCents,
-      frequency: b.frequency as Frequency,
-      nextChargeOn: b.nextChargeOn,
-      onCard: b.paidWithAccountId != null && cardAccountIds.has(b.paidWithAccountId) ? (ov.cards.find((c) => c.accountId === b.paidWithAccountId)?.account.name ?? null) : null,
-    })),
+    bills: activeBills.map((b) => {
+      const card = b.paidWithAccountId != null ? ov.cards.find((c) => c.accountId === b.paidWithAccountId) : undefined;
+      return {
+        name: b.name,
+        amountCents: b.amountCents,
+        frequency: b.frequency as Frequency,
+        nextChargeOn: b.nextChargeOn,
+        onCard: card?.account.name ?? null,
+        onCardPaidInFull: card?.payStrategy === "statement_full",
+      };
+    }),
     spending,
     debts,
     scheduled,

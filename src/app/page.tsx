@@ -48,7 +48,7 @@ async function PlanContent({ searchParams }: { searchParams: PageProps<"/">["sea
 
   const header = (
     <PageHeader
-      title="Your plan"
+      title="Dashboard"
       subtitle={view === "paycheck" ? "What to do with each paycheck, in order. It updates whenever you change a balance or a bill." : "What to do each month, in order. It updates whenever you change a balance or a bill."}
       actions={<ViewToggle view={view} />}
     />

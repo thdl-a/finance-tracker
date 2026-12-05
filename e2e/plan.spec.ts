@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 // Runs after core-flow/phase2 (alphabetical): the profile has pay, a checking account, a card and bills.
 test("your plan shows each paycheck in order, a month view, and saves its settings", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1, name: "Your plan" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Per paycheck" })).toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("heading", { name: /^Paycheck on / }).first()).toBeVisible();
   await expect(page.getByText("First, cover these").first()).toBeVisible();
@@ -29,13 +29,14 @@ test("a bad plan setting keeps what you typed and explains the fix", async ({ pa
   await expect(page.getByLabel("Expected investment growth per year")).toHaveValue("50");
 });
 
-test("bills and minimums open to show each item; a 0% offer shows its payoff plan and saves a set-aside", async ({ page }) => {
+test("bills and payments due open to show each item; a 0% offer shows its payoff plan and saves a set-aside", async ({ page }) => {
   await page.goto("/");
   const first = page.locator("section", { has: page.getByRole("heading", { name: /^Paycheck on / }) }).first();
-  await first.getByText(/See all \d+ bills?/).click();
-  await expect(first.getByText(/monthly/).first()).toBeVisible();
-  await first.getByText(/See all \d+ debts?/).click();
-  await expect(first.getByText(/0% until .*; to clear it by/).first()).toBeVisible();
+  // each paycheck lists only what's due before the next one, with its date
+  const toggles = first.getByText(/See all \d+ (bills?|cards?|loans?|debts?)/);
+  await expect(toggles.first()).toBeVisible();
+  for (const t of await toggles.all()) await t.click();
+  await expect(first.getByText(/due date set, so this paycheck's share|^due [A-Z][a-z]{2} \d+/).first()).toBeVisible();
 
   // core-flow put part of a card on a 0% balance transfer ending in 2030
   const offers = page.locator("section", { has: page.getByRole("heading", { name: "0% offers" }) });

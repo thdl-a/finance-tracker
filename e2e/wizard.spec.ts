@@ -17,8 +17,8 @@ test("setup: edit an account's minimum balance, skip a step, review, then see th
   await page.goto("/setup?step=review");
   const loans = page.locator("section", { has: page.getByRole("heading", { name: "Loans" }) });
   await expect(loans).toContainText("Doesn't apply");
-  await page.getByRole("link", { name: "See my plan →" }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "Your plan" })).toBeVisible();
+  await page.getByRole("link", { name: "See my dashboard →" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
   await expect(page.getByText(/Checking cushion:/)).toBeVisible();
 });
 

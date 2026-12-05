@@ -20,7 +20,7 @@ const STEP_INFO: Record<SetupStepId, { short: string; intro: string }> = {
   loans: { short: "Loans", intro: "Student, car and other loans. Add each one separately." },
   retirement: { short: "Retirement", intro: "A 401(k) or IRA, if you have one." },
   recurring: { short: "Bills", intro: "Anything that charges you on a schedule: phone, insurance, streaming, utilities." },
-  review: { short: "Review", intro: "Check what you entered, fix anything that looks off, then see your plan." },
+  review: { short: "Review", intro: "Check what you entered, fix anything that looks off, then see your dashboard." },
 };
 
 export default function SetupPage({ searchParams }: PageProps<"/setup">) {

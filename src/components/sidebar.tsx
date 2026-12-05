@@ -12,7 +12,7 @@ import { SidebarShell } from "./nav/sidebar-shell";
 const NAV_GROUPS: NavGroup[] = [
   {
     items: [
-      { href: "/", label: "Your plan" },
+      { href: "/", label: "Dashboard" },
       { href: "/balances", label: "Update balances" },
       { href: "/expenses", label: "Spending" },
       { href: "/overview", label: "Overview" },

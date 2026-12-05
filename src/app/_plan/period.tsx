@@ -4,6 +4,7 @@ import { formatMoney } from "@/core/money";
 import { cx, Disclosure } from "@/components/ui";
 
 const KIND_LABEL: Record<PlanDue["kind"], string> = { card: "Card", loan: "Loan", bill: "Bill" };
+const ITEM_NOUN: Record<string, [string, string]> = { bills: ["bill", "bills"], cards: ["card", "cards"], loans: ["loan", "loans"], minimums: ["debt", "debts"] };
 
 /** Dated payments: "Dec 15 · Chase Freedom · $820.00". */
 export function DuesList({ dues, empty }: { dues: PlanDue[]; empty?: string }) {
@@ -64,7 +65,7 @@ function Line({ n, line, tone }: { n?: number; line: PlanLine | PlanStep; tone: 
         </div>
         {line.detail && <p className="mt-0.5 text-sm text-slate-600 dark:text-slate-400">{line.detail}</p>}
         {"items" in line && line.items && line.items.length > 0 && (
-          <Disclosure className="mt-1" summary={`See all ${line.items.length} ${line.key === "minimums" ? (line.items.length === 1 ? "debt" : "debts") : line.items.length === 1 ? "bill" : "bills"}`}>
+          <Disclosure className="mt-1" summary={`See all ${line.items.length} ${ITEM_NOUN[line.key]?.[line.items.length === 1 ? 0 : 1] ?? "items"}`}>
             <ul className="divide-y divide-slate-100 rounded-lg border border-slate-100 px-3 text-sm dark:divide-slate-800 dark:border-slate-800">
               {line.items.map((it, i) => (
                 <li key={`${it.label}-${i}`} className="flex flex-wrap items-baseline justify-between gap-x-4 py-1.5">
@@ -113,14 +114,14 @@ export function PeriodPlan({ p, view }: { p: PlanPeriod; view: "paycheck" | "mon
         )}
         <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
           {p.spareCents < 0
-            ? `Your bills, spending and minimums need ${formatMoney(p.fixedCents)}, more than this brings in.`
-            : `${formatMoney(p.fixedCents)} covers your bills, spending and minimums${p.spareCents > 0 ? `; ${formatMoney(p.spareCents)} goes toward the steps below.` : "."}`}
+            ? `${formatMoney(p.fixedCents)} is due before ${view === "paycheck" ? "your next paycheck" : "the end of the month"}, more than this brings in.`
+            : `${formatMoney(p.fixedCents)} covers what's due before ${view === "paycheck" ? "your next paycheck" : "the end of the month"} and everyday spending${p.spareCents > 0 ? `; ${formatMoney(p.spareCents)} goes toward the steps below.` : "."}`}
         </p>
       </div>
 
       {p.spareCents < 0 && (
         <p role="alert" className="rounded-lg border border-rose-300 bg-rose-50 px-3 py-2 text-sm text-rose-900 dark:border-rose-800 dark:bg-rose-950 dark:text-rose-200">
-          This {view === "paycheck" ? "paycheck" : "month"} is {formatMoney(-p.spareCents)} short of what your costs need. Use your checking cushion for now, and look for spending or bills to trim.
+          This {view === "paycheck" ? "paycheck" : "month"} is {formatMoney(-p.spareCents)} short of what&apos;s due. Cover it from your checking cushion, or move it from savings before the due date.
         </p>
       )}
 

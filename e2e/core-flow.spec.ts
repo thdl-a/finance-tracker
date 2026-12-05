@@ -38,7 +38,7 @@ test("create profile → setup → plan and overview → update balance → undo
 
   // Your plan is the home page now.
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1, name: "Your plan" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
 
   // Overview: 3,000 − 500
   await page.goto("/overview");

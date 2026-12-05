@@ -125,8 +125,9 @@ describe("buildPlan", () => {
     );
     const line = plan.periods[1].fixed.find((f) => f.key === "deadline-store")!;
     expect(line.label).toBe("Store card: clear by Jun 5, 2027");
-    expect(line.amountCents).toBe(20_000); // 1,200 over 6 months
-    expect(plan.periods[1].fixed.some((f) => f.key === "minimums")).toBe(false);
+    expect(line.amountCents).toBe(17_500); // 1,200 over 6 months, less the $25 minimum
+    // no due day set: the minimum is this month's share under loan payments
+    expect(plan.periods[1].fixed.find((f) => f.key === "minimums")!.items).toEqual([expect.objectContaining({ label: "Store card", amountCents: 2_500 })]);
   });
 
   it("month view groups paydays by month; the first month counts only paydays still to come", () => {

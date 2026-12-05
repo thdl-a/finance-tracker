@@ -81,6 +81,8 @@ export interface PlanBill {
   nextChargeOn?: ISODate | null;
   /** Name of the card it's charged to (paid with that card's bill), if any. */
   onCard?: string | null;
+  /** That card is paid in full each month. */
+  onCardPaidInFull?: boolean;
 }
 
 export interface PlanDebt {
@@ -336,6 +338,17 @@ function withPayoffs(dues: PlanDue[], debts: SimDebt[], from: ISODate, to: ISODa
   return out.sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name));
 }
 
+/** Card payments with no statement yet (paid in full): about the subscriptions charged to that card. */
+function withCardEstimates(dues: PlanDue[], bills: PlanBill[]): PlanDue[] {
+  return dues.map((d) => {
+    if (d.kind !== "card" || d.amountCents != null) return d;
+    const subs = bills.filter((b) => b.onCard === d.name);
+    const est = subs.reduce((s, b) => s + monthlyEquivalent(b.amountCents, b.frequency), 0);
+    if (est <= 0) return d;
+    return { ...d, amountCents: est, estimated: true, detail: `About the subscriptions on it (${subs.map((b) => b.name).join(", ")}); new spending on it is in Everyday spending` };
+  });
+}
+
 interface SimDebt extends PlanDebt {
   /** Monthly payment that clears store financing before its deadline. */
   deadlineMonthlyCents: number;
@@ -438,7 +451,12 @@ export function buildPlan(input: PlanInput, view: PlanView, count = 6): Plan {
   const { settings, today } = input;
   const notes = [...(input.notes ?? [])];
   const monthlyIncomeCents = input.income.reduce((s, i) => s + monthlyEquivalent(i.netPerPaycheckCents, i.payFrequency), 0);
-  const billsCents = input.bills.reduce((s, b) => s + monthlyEquivalent(b.amountCents, b.frequency), 0);
+  // Bills paid from the bank, plus those on cards paid in full (they come back as the card payment).
+  // Bills on a card you pay the minimum on only add to its balance; the minimum is what you pay.
+  const billsCents = input.bills.filter((b) => !b.onCard || b.onCardPaidInFull).reduce((s, b) => s + monthlyEquivalent(b.amountCents, b.frequency), 0);
+  // Bills with no date to place them by: from the bank with no next charge date, or on a paid-in-full card with no due day.
+  const datedCards = new Set(input.scheduled.filter((x) => x.kind === "card").map((x) => x.name));
+  const undatedBankBills = input.bills.filter((b) => (!b.onCard && !b.nextChargeOn) || (b.onCard && b.onCardPaidInFull && !datedCards.has(b.onCard)));
   const spendingCents = input.spending.monthlyCents;
 
   const debts: SimDebt[] = input.debts
@@ -488,7 +506,7 @@ export function buildPlan(input: PlanInput, view: PlanView, count = 6): Plan {
 
   // Before the first payday: what's due now comes out of checking as it stands.
   const firstPay = events[0]?.date ?? null;
-  const beforeDues = firstPay ? withPayoffs(duesBetween(input.scheduled, today, firstPay), debts, today, firstPay) : [];
+  const beforeDues = firstPay ? withCardEstimates(withPayoffs(duesBetween(input.scheduled, today, firstPay), debts, today, firstPay), input.bills) : [];
   for (const d of debts) {
     if (d.zero && firstPay && d.zero.payoffBy < firstPay) {
       d.balanceCents = 0; // paid from checking and the set-aside
@@ -547,76 +565,71 @@ export function buildPlan(input: PlanInput, view: PlanView, count = 6): Plan {
     const incomeCents = r.parts.reduce((s, p) => s + p.amountCents, 0);
     const live = debts.filter((d) => d.balanceCents > 0);
 
-    // Fixed costs for this period.
+    // What's due in this window, on its real date (what's due before the first payday is paid from checking).
+    const dueFrom = firstPay && r.start < firstPay ? firstPay : r.start;
+    const periodDues = withCardEstimates(withPayoffs(duesBetween(input.scheduled, dueFrom, r.end), debts, dueFrom, r.end), input.bills);
+    const dueItem = (d: PlanDue) => ({
+      label: d.name,
+      amountCents: (d.amountCents ?? 0) - (d.fromSavingsCents ?? 0),
+      detail: [`due ${formatDate(d.date, { year: false })}`, d.detail, d.fromSavingsCents ? `${money(d.fromSavingsCents)} more from your set-aside in savings` : null].filter(Boolean).join(" · "),
+    });
+    const total = (items: { amountCents: number }[]) => items.reduce((s, x) => s + x.amountCents, 0);
+
+    // Fixed costs for this period: money leaving your bank before the next paycheck.
     const fixed: PlanLine[] = [];
-    if (billsCents > 0) {
-      const items = [...input.bills]
-        .map((b) => {
-          const due = b.nextChargeOn ? rollForward(b.nextChargeOn, b.frequency, r.start) : null;
-          const when = due && due < r.end ? `due ${formatDate(due, { year: false })}` : null;
-          return { b, due: due && due < r.end ? due : null, detail: [FREQ_WORDS[b.frequency], when, b.onCard ? `on ${b.onCard}` : null].filter(Boolean).join(" · ") };
-        })
-        .sort((x, y) => (x.due ?? "9999").localeCompare(y.due ?? "9999") || y.b.amountCents - x.b.amountCents)
-        .map(({ b, detail }) => ({ label: b.name, amountCents: b.amountCents, detail }));
-      fixed.push({ key: "bills", label: "Bills & subscriptions", amountCents: Math.round(billsCents * f), detail: `${money(billsCents)} a month, with yearly and quarterly bills spread out`, items });
+    const billItems = periodDues.filter((d) => d.kind === "bill").map(dueItem);
+    for (const b of undatedBankBills) {
+      const amt = Math.round(monthlyEquivalent(b.amountCents, b.frequency) * f);
+      if (amt > 0) billItems.push({ label: b.name, amountCents: amt, detail: `${FREQ_WORDS[b.frequency]} ${money(b.amountCents)} · ${b.onCard ? `on ${b.onCard}, which has no due day set` : "no due date set"}, so this paycheck's share` });
     }
+    if (billItems.length) fixed.push({ key: "bills", label: "Bills & subscriptions", amountCents: total(billItems), detail: "Paid from your bank and due in this stretch", items: billItems });
+    const cardItems = periodDues.filter((d) => d.kind === "card" && d.amountCents != null).map(dueItem);
+    if (cardItems.length) fixed.push({ key: "cards", label: "Card payments", amountCents: total(cardItems), detail: "Due in this stretch. Subscriptions charged to a card are paid through it.", items: cardItems });
+    const loanItems = periodDues.filter((d) => d.kind === "loan").map(dueItem);
+    if (loanItems.length) fixed.push({ key: "loans", label: "Loan payments", amountCents: total(loanItems), detail: "Due in this stretch", items: loanItems });
+    // Debts with no due day set: this paycheck's share of the minimum.
+    const undatedMins: { label: string; amountCents: number; detail: string }[] = [];
+    for (const d of live.filter((x) => !x.dueDay && !(x.zero && x.zero.payoffBy < r.end))) {
+      const amt = Math.round(Math.min(d.minPaymentCents, d.balanceCents) * f);
+      if (amt > 0) undatedMins.push({ label: d.name, amountCents: amt, detail: `minimum ${money(Math.min(d.minPaymentCents, d.balanceCents))} a month` });
+    }
+    if (undatedMins.length) fixed.push({ key: "minimums", label: "Minimum payments on debts", amountCents: total(undatedMins), detail: "No due day set, so this paycheck's share. Add a due day to place them on their date.", items: undatedMins });
     if (spendingCents > 0) fixed.push({ key: "spending", label: "Everyday spending", amountCents: Math.round(spendingCents * f), detail: input.spending.detail });
+
+    // Store financing: extra beyond the minimum so it's cleared before back-interest.
     const deadlinePaid = new Map<string, number>();
-    const deadlineLines: PlanLine[] = [];
     for (const d of live.filter((x) => x.deferred && x.deadlineMonthlyCents > 0 && x.promoEndsOn && x.promoEndsOn >= r.start)) {
-      const amt = Math.min(d.balanceCents, Math.round(Math.max(d.deadlineMonthlyCents, d.minPaymentCents) * f));
-      deadlinePaid.set(d.id, amt);
-      deadlineLines.push({
-        key: `deadline-${d.id}`,
-        label: `${d.name}: clear by ${formatDate(d.promoEndsOn)}`,
-        amountCents: amt,
-        detail: `Pay ${money(d.deadlineMonthlyCents)} a month so it's gone in time. Otherwise about ${money(d.deferredInterestCents ?? 0)} of back-interest is added at once.`,
-      });
+      const paid = Math.min(d.balanceCents, Math.round(Math.max(d.deadlineMonthlyCents, d.minPaymentCents) * f));
+      deadlinePaid.set(d.id, paid);
+      const extra = Math.max(0, paid - Math.round(Math.min(d.minPaymentCents, d.balanceCents) * f));
+      if (extra > 0)
+        fixed.push({
+          key: `deadline-${d.id}`,
+          label: `${d.name}: clear by ${formatDate(d.promoEndsOn)}`,
+          amountCents: extra,
+          detail: `On top of the minimum, so it's gone in time (${money(d.deadlineMonthlyCents)} a month in all). Otherwise about ${money(d.deferredInterestCents ?? 0)} of back-interest is added at once.`,
+        });
     }
-    // 0% offers: the payoff in its period (must-pay), else the monthly set-aside.
-    const zeroLines: PlanLine[] = [];
+    // 0% offers: until the payoff (which is in the card payment above), set money aside each paycheck.
     const setAsideNow = new Map<string, number>(); // added to the set-aside at the end of the period
     for (const d of live.filter((x) => x.zero && !x.zero.paidOff)) {
       const z = d.zero!;
       if (z.payoffBy < r.end) {
-        const fromSavings = Math.min(z.saved, d.balanceCents);
-        const amt = d.balanceCents - fromSavings;
-        deadlinePaid.set(d.id, amt);
-        zeroLines.push({
-          key: `payoff-${d.id}`,
-          label: `Pay off ${d.name} by ${formatDate(z.payoffBy, { year: false })}`,
+        deadlinePaid.set(d.id, d.balanceCents);
+        continue;
+      }
+      const m = setAsideMonthly(d.balanceCents, z.saved, d.minPaymentCents, r.start, z.payoffBy);
+      const amt = Math.round(m.setAside * f);
+      if (amt > 0) {
+        fixed.push({
+          key: `setaside-${d.id}`,
+          label: `Set aside for ${d.name} payoff`,
           amountCents: amt,
-          detail: `The 0% ends ${formatDate(d.promoEndsOn)}. Pay the whole ${money(d.balanceCents)}${fromSavings > 0 ? `: ${money(fromSavings)} from your set-aside in savings, the rest from here` : ""}.`,
+          detail: `Keep it in savings (separate from your emergency fund) so the ${money(d.balanceCents)} balance can be paid off by ${formatDate(z.payoffBy)}, a month before the 0% ends. Pay just the minimum until then.`,
         });
-      } else {
-        const m = setAsideMonthly(d.balanceCents, z.saved, d.minPaymentCents, r.start, z.payoffBy);
-        const amt = Math.round(m.setAside * f);
-        if (amt > 0) {
-          zeroLines.push({
-            key: `setaside-${d.id}`,
-            label: `Set aside for ${d.name} payoff`,
-            amountCents: amt,
-            detail: `Keep it in savings (separate from your emergency fund) so the ${money(d.balanceCents)} balance can be paid off by ${formatDate(z.payoffBy)}, a month before the 0% ends. Pay just the minimum until then.`,
-          });
-          setAsideNow.set(d.id, amt);
-        }
+        setAsideNow.set(d.id, amt);
       }
     }
-    const minDebts = live.filter((d) => !deadlinePaid.has(d.id));
-    const minimums = minDebts.reduce((s, d) => s + Math.min(d.minPaymentCents, d.balanceCents), 0);
-    if (minimums > 0) {
-      const items = minDebts
-        .map((d) => {
-          const due = dueIn(d.dueDay, r.start, r.end);
-          const z = d.zero && !d.zero.paidOff ? d.zero : null;
-          const zeroNote = z ? `0% until ${formatDate(d.promoEndsOn, { year: false })}; to clear it by ${formatDate(z.payoffBy, { year: false })}: ${money(setAsideMonthly(d.balanceCents, z.saved, d.minPaymentCents, r.start, z.payoffBy).monthlyToClear)} a month` : null;
-          return { due, label: d.name, amountCents: Math.min(d.minPaymentCents, d.balanceCents), detail: ["a month", due ? `due ${formatDate(due, { year: false })}` : null, zeroNote].filter(Boolean).join(" · ") };
-        })
-        .sort((x, y) => (x.due ?? "9999").localeCompare(y.due ?? "9999") || y.amountCents - x.amountCents)
-        .map(({ label, amountCents, detail }) => ({ label, amountCents, detail }));
-      fixed.push({ key: "minimums", label: "Minimum payments on debts", amountCents: Math.round(minimums * f), detail: `${money(minimums)} a month`, items });
-    }
-    fixed.push(...deadlineLines, ...zeroLines);
     const fixedCents = fixed.reduce((s, x) => s + x.amountCents, 0);
     const spareCents = incomeCents - fixedCents;
 
@@ -708,8 +721,6 @@ export function buildPlan(input: PlanInput, view: PlanView, count = 6): Plan {
     }
     // 9. The rest.
     if (spare > 0) steps.push({ key: "extra", kind: "extra", label: "Extra savings", amountCents: take(spare), detail: "Everything above is covered. Save it, or spend some on something you've planned." });
-
-    const periodDues = withPayoffs(duesBetween(input.scheduled, r.start, r.end), debts, r.start, r.end);
 
     // Move debts forward through the period: paid on payday, then interest on what's left.
     const months = Math.max(0, daysBetween(r.start, r.end)) / AVG_DAYS_PER_MONTH;

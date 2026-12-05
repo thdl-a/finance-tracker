@@ -125,7 +125,7 @@ export async function ReviewStep({ o, progress }: { o: Overview; progress: Setup
     <div className="grid gap-6">
       <Card title="What would make your plan more accurate">
         {gaps.length === 0 ? (
-          <p className="text-base text-slate-700 dark:text-slate-300">Nothing is missing. You&apos;re ready to see your plan.</p>
+          <p className="text-base text-slate-700 dark:text-slate-300">Nothing is missing. You&apos;re ready to see your dashboard.</p>
         ) : (
           <ul className="grid gap-2">
             {gaps.map((g) => (
@@ -185,7 +185,7 @@ export async function ReviewStep({ o, progress }: { o: Overview; progress: Setup
           ← Back
         </ButtonLink>
         <ButtonLink size="lg" href="/" className="w-full sm:w-auto">
-          See my plan →
+          See my dashboard →
         </ButtonLink>
       </div>
     </div>

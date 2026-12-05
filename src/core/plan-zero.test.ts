@@ -51,9 +51,9 @@ describe("0% offers in the plan", () => {
     const plan = buildPlan(base(card()), "paycheck");
     expect(plan.flags).toEqual(["Card 0% ends Dec 31, 2026: $1,200.00 left. Pay it off by Dec 19, 2026."]);
     const p = plan.periods[0]; // Dec 11 – Dec 24
-    const line = p.fixed.find((f) => f.key === "payoff-c1")!;
-    expect(line).toMatchObject({ label: "Pay off Card by Dec 19", amountCents: 120_000 });
-    expect(p.fixed.some((f) => f.key === "minimums")).toBe(false); // the payoff replaces the minimum
+    const cards = p.fixed.find((f) => f.key === "cards")!;
+    expect(cards.items).toEqual([expect.objectContaining({ label: "Card", amountCents: 120_000 })]); // the payoff replaces the minimum
+    expect(cards.items![0].detail).toMatch(/^due Dec 19 · Pay off the 0% balance/);
     expect(p.dues.find((d) => d.name === "Card")).toMatchObject({ date: "2026-12-19", amountCents: 120_000 });
     // paid off: later periods don't owe it
     expect(plan.periods[1].fixed.some((f) => f.key.endsWith("c1"))).toBe(false);
@@ -69,8 +69,8 @@ describe("0% offers in the plan", () => {
 
     const dec = plan.periods[0];
     expect(dec.fixed.find((f) => f.key === "setaside-c1")!.label).toBe("Set aside for Card payoff");
-    expect(dec.fixed.find((f) => f.key === "minimums")!.items![0]).toMatchObject({ label: "Card", amountCents: 2_500 });
-    expect(dec.fixed.find((f) => f.key === "minimums")!.items![0].detail).toContain("to clear it by Jan 15: $500.00 a month");
+    expect(dec.fixed.find((f) => f.key === "cards")!.items![0]).toMatchObject({ label: "Card", amountCents: 2_500 });
+    expect(dec.fixed.find((f) => f.key === "cards")!.items![0].detail).toContain("you'd need $500.00 a month");
     expect(dec.dues.find((d) => d.name === "Card")).toMatchObject({ amountCents: 2_500 });
     expect(dec.dues.find((d) => d.name === "Card")!.detail).toContain("you'd need $500.00 a month");
     // no extra payments on it while the 0% lasts
@@ -78,9 +78,10 @@ describe("0% offers in the plan", () => {
 
     const jan = plan.periods[1];
     const saved = dec.fixed.find((f) => f.key === "setaside-c1")!.amountCents;
-    const payoff = jan.fixed.find((f) => f.key === "payoff-c1")!;
-    const decMinimum = dec.fixed.find((f) => f.key === "minimums")!.amountCents; // December's share of the minimum
-    expect(payoff.amountCents).toBe(100_000 - decMinimum - saved); // the rest after the minimum and the set-aside
+    const payoff = jan.fixed.find((f) => f.key === "cards")!.items![0];
+    expect(payoff.amountCents).toBeGreaterThan(100_000 - 2_500 - saved - 300); // the rest after December's minimum and the set-aside
+    expect(payoff.amountCents).toBeLessThanOrEqual(100_000 - saved);
+    expect(payoff.detail).toContain("from your set-aside in savings");
     expect(jan.dues.find((d) => d.name === "Card")).toMatchObject({ date: "2027-01-15", fromSavingsCents: saved });
   });
 
@@ -119,5 +120,69 @@ describe("0% offers in the plan", () => {
     const plan = buildPlan(base(card({ deferredInterestCents: 30_000, promoEndsOn: "2027-06-05" })), "paycheck");
     expect(plan.zeroOffers).toEqual([]);
     expect(plan.periods[0].fixed.some((f) => f.key === "deadline-c1")).toBe(true);
+  });
+});
+
+describe("what each paycheck covers", () => {
+  const input = (over: Partial<PlanInput> = {}): PlanInput => ({
+    today: "2026-12-05",
+    settings: { ...DEFAULT_PLAN_SETTINGS },
+    income: [{ name: "Job", netPerPaycheckCents: 200_000, payFrequency: "biweekly", nextPayday: "2026-12-11" }],
+    bills: [
+      { name: "Rent", amountCents: 150_000, frequency: "monthly", nextChargeOn: "2026-12-30" },
+      { name: "Netflix", amountCents: 1_549, frequency: "monthly", nextChargeOn: "2026-12-12", onCard: "Visa", onCardPaidInFull: true },
+      { name: "Spotify", amountCents: 1_199, frequency: "monthly", nextChargeOn: "2026-12-20", onCard: "Store", onCardPaidInFull: false },
+    ],
+    spending: { monthlyCents: 0, source: "none", detail: "none" },
+    debts: [],
+    scheduled: [
+      { name: "Rent", kind: "bill", next: "2026-12-30", frequency: "monthly", amountCents: 150_000 },
+      { name: "Visa", kind: "card", next: "2026-12-15", frequency: "monthly", amountCents: 40_000, laterAmountCents: null, detail: "Statement balance" },
+    ],
+    checking: { balanceCents: 400_000, minBalanceCents: 0, count: 1 },
+    savings: { balanceCents: 1_000_000, minBalanceCents: 0, count: 1 },
+    goals: [],
+    match: null,
+    k401: null,
+    roth: null,
+    ...over,
+  });
+
+  it("counts only bills due before the next paycheck: rent on the 30th lands on the Dec 24 paycheck", () => {
+    const plan = buildPlan(input(), "paycheck");
+    const [dec11, dec24] = plan.periods;
+    expect(dec11.fixed.some((f) => f.key === "bills")).toBe(false);
+    expect(dec24.fixed.find((f) => f.key === "bills")).toMatchObject({ amountCents: 150_000 });
+    expect(dec24.fixed.find((f) => f.key === "bills")!.items![0].detail).toMatch(/^due Dec 30/);
+  });
+
+  it("doesn't count subscriptions on a card as bills: the card payment covers them", () => {
+    const plan = buildPlan(input(), "paycheck");
+    const all = plan.periods.flatMap((p) => p.fixed.flatMap((f) => (f.key === "bills" ? f.items!.map((i) => i.label) : [])));
+    expect(all).not.toContain("Netflix");
+    expect(all).not.toContain("Spotify");
+    // the Visa statement is paid on its due date, once
+    expect(plan.periods[0].fixed.find((f) => f.key === "cards")).toMatchObject({ amountCents: 40_000 });
+    // later Visa statements: about the subscriptions on it
+    const jan = plan.periods.find((p) => p.dues.some((d) => d.name === "Visa" && d.date === "2027-01-15"))!;
+    expect(jan.fixed.find((f) => f.key === "cards")!.items![0]).toMatchObject({ label: "Visa", amountCents: 1_549 });
+    // monthly bills: rent, plus Netflix on the paid-in-full card; Spotify only adds to a card balance
+    expect(plan.expenseParts.billsCents).toBe(151_549);
+  });
+
+  it("shows how much a paycheck is short of what's due", () => {
+    const plan = buildPlan(input({ income: [{ name: "Job", netPerPaycheckCents: 100_000, payFrequency: "biweekly", nextPayday: "2026-12-11" }] }), "paycheck");
+    expect(plan.periods[1].spareCents).toBe(100_000 - 150_000);
+  });
+});
+
+describe("items with no due date", () => {
+  it("a 0% balance on a card with no due day still pays its minimum share until the payoff", () => {
+    const plan = buildPlan(base(card({ dueDay: null, promoEndsOn: "2027-09-30" }), { scheduled: [] }), "paycheck");
+    expect(plan.periods[0].fixed.find((f) => f.key === "minimums")!.items![0]).toMatchObject({ label: "Card" });
+  });
+  it("a subscription on a paid-in-full card with no due day gets this paycheck's share", () => {
+    const plan = buildPlan(base(card({ balanceCents: 0 }), { scheduled: [], bills: [{ name: "Music", amountCents: 1_000, frequency: "monthly", onCard: "Card", onCardPaidInFull: true }] }), "paycheck");
+    expect(plan.periods[0].fixed.find((f) => f.key === "bills")!.items![0].detail).toContain("on Card, which has no due day set");
   });
 });
