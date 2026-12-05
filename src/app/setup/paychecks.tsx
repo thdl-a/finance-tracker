@@ -106,7 +106,7 @@ function PayChanges({ incomeId, changes, year }: { incomeId: number; changes: (t
           <DateField label="First paycheck with the new amount" name="effectiveOn" fromYear={year - 1} toYear={year + 2} required />
           <MoneyField label="New take-home per paycheck" name="net" required hint="From your new pay stub, or your best guess" />
           <MoneyField label="New yearly pay before taxes" name="gross" hint="Optional; updates your 401(k) figures" />
-          <TextField label="Note (optional)" name="note" placeholder="e.g. 3% raise" maxLength={120} />
+          <TextField label="Note about the change (optional)" name="note" placeholder="e.g. 3% raise" maxLength={120} />
         </div>
         <div>
           <Button type="submit" variant="secondary">

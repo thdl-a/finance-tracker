@@ -31,11 +31,13 @@ test("add a manual expense, see it in the month total, delete and undo", async (
 
 test("a field with a problem is outlined and gets the cursor", async ({ page }) => {
   await page.goto("/expenses");
-  const amount = page.getByLabel("Amount").first();
+  // The add form only: expenses already listed above it have hidden edit forms with the same labels.
+  const add = page.locator("#add-expense");
+  const amount = add.getByLabel("Amount");
   await amount.fill("abc");
-  await page.getByLabel("Category").first().selectOption("groceries");
-  await page.getByRole("button", { name: "Add expense" }).click();
-  await expect(page.getByRole("alert")).toContainText("Amount");
+  await add.getByLabel("Category").selectOption("groceries");
+  await add.getByRole("button", { name: "Add expense" }).click();
+  await expect(add.getByRole("alert")).toContainText("Amount");
   await expect(amount).toHaveAttribute("aria-invalid", "true");
   await expect(amount).toBeFocused();
   await amount.fill("5");
