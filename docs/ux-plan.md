@@ -173,10 +173,20 @@ Use one term for each concept everywhere:
 - New navigation with the dashboard renamed Overview.
 - Debt page that leads with the answer.
 - Phone-friendly layout.
-- The **"Your plan"** page. Decisions still open:
-  - Per paycheck or per month.
-  - Priority order for spare money.
-  - How spending money is handled.
-  - How much cushion to keep in checking.
+- The **"Your plan"** page (`src/app/page.tsx`, engine `src/core/plan.ts`). Decisions (2026-12-05):
+  - **View:** both, per paycheck (default) and per month, switchable.
+  - **Order for spare money**, by interest rate against an expected investment return of 7.5% (a setting):
+    1. Bills, everyday spending and minimums always come first; store financing is cleared before its deadline.
+    2. A 0% or special rate ending soon whose normal rate is above 7.5%.
+    3. The full 401(k) employer match.
+    4. Checking cushion.
+    5. Emergency fund (3 months of expenses, a setting), then the person's own savings goals.
+    6. Debts above 7.5%, highest rate first.
+    7. Roth IRA up to the limit.
+    8. More 401(k).
+    9. Debts at 7.5% or less.
+    10. Extra savings.
+  - **Spending money:** estimated from the last 3 full months of logged spending (bills left out). If there's no history, the total of spending limits is used. An own figure can be set.
+  - **Checking cushion:** 1.5 months of expenses, or the bank's minimum balance to avoid fees if that's higher. That minimum is a new optional field on bank accounts, e.g. $250. Checking above the cushion moves to savings (HYSA).
 
 **Effort and order:** Phases 1 and 2 are each about a session; Phase 3 is the large one. Start with Phase 2's form-wipe fix, since it's a real bug you'll hit with real data.

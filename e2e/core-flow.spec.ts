@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test("create profile → setup → dashboard → update balance → undo", async ({ page }) => {
+test("create profile → setup → plan and overview → update balance → undo", async ({ page }) => {
   // First run sends you to create a profile.
   await page.goto("/");
   await expect(page).toHaveURL(/\/profiles\?welcome=1/);
@@ -36,8 +36,12 @@ test("create profile → setup → dashboard → update balance → undo", async
   await page.getByRole("button", { name: "Add card" }).click();
   await expect(page.getByText("Chase Freedom Flex ••1234").first()).toBeVisible();
 
-  // Dashboard: 3,000 − 500
+  // Your plan is the home page now.
   await page.goto("/");
+  await expect(page.getByRole("heading", { level: 1, name: "Your plan" })).toBeVisible();
+
+  // Overview: 3,000 − 500
+  await page.goto("/overview");
   await expect(page.getByText("$2,500.00")).toBeVisible();
   await expect(page.getByText("10%")).toBeVisible(); // utilization
 
@@ -46,7 +50,7 @@ test("create profile → setup → dashboard → update balance → undo", async
   await page.locator('input[name^="bal_"]').nth(1).fill("0");
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect(page.getByText("1 balance saved.")).toBeVisible();
-  await page.goto("/");
+  await page.goto("/overview");
   await expect(page.getByText("$3,000.00").first()).toBeVisible();
 
   // Undo from the sidebar

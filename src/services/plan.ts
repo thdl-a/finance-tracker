@@ -1,0 +1,258 @@
+/** "Your plan": loads a profile's data into the plan engine (core/plan.ts), plus the plan's settings. */
+import { and, eq, gte, lt } from "drizzle-orm";
+import { z } from "zod";
+import type { DB } from "@/db/client";
+import { recordChanges } from "@/db/history";
+import { appSettings, categoryBudgets, transactions } from "@/db/schema";
+import { containsWord, setAside } from "@/core/bills";
+import { addMonths, formatMonth, nextDayOfMonth, rollForward, today as todayFn, type Frequency, type ISODate } from "@/core/dates";
+import { formatMoney } from "@/core/money";
+import { buildPlan, DEFAULT_PLAN_SETTINGS, type PlanInput, type PlanScheduled, type PlanSettings, type PlanView } from "@/core/plan";
+import { cardMinimumDue, statementPayment } from "@/core/statements";
+import { buildDebts } from "./debt";
+import { loadOverview } from "./overview";
+import { loadRetirement } from "./retirement";
+
+// ---------------------------------------------------------------- settings
+
+const SETTINGS_KEY = "plan.settings";
+
+export const PlanSettingsInput = z.object({
+  expectedReturn: z.number().min(0).max(0.3),
+  cushionMonths: z.number().min(0).max(12),
+  emergencyMonths: z.number().min(0).max(24),
+  spendingMonthlyCents: z.number().int().min(0).nullable(),
+});
+
+export async function loadPlanSettings(db: DB): Promise<PlanSettings> {
+  const [row] = await db.select().from(appSettings).where(eq(appSettings.key, SETTINGS_KEY));
+  if (!row) return { ...DEFAULT_PLAN_SETTINGS };
+  try {
+    return { ...DEFAULT_PLAN_SETTINGS, ...PlanSettingsInput.partial().parse(JSON.parse(row.value)) };
+  } catch {
+    return { ...DEFAULT_PLAN_SETTINGS };
+  }
+}
+
+export async function savePlanSettings(db: DB, input: z.input<typeof PlanSettingsInput>) {
+  const v = PlanSettingsInput.parse(input);
+  const value = JSON.stringify(v);
+  return recordChanges(db, "Changed plan settings", async (rec) => {
+    const [row] = await rec.tx.select().from(appSettings).where(eq(appSettings.key, SETTINGS_KEY));
+    return row ? rec.update(appSettings, SETTINGS_KEY, { value }) : rec.insert(appSettings, { key: SETTINGS_KEY, value });
+  });
+}
+
+// ---------------------------------------------------------------- setup progress
+
+const SKIPPED_KEY = "setup.skipped";
+
+/** Setup steps the person marked "doesn't apply to me". */
+export async function loadSkippedSteps(db: DB): Promise<string[]> {
+  const [row] = await db.select().from(appSettings).where(eq(appSettings.key, SKIPPED_KEY));
+  try {
+    const v = row ? JSON.parse(row.value) : [];
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function setStepSkipped(db: DB, step: string, skipped: boolean) {
+  const current = await loadSkippedSteps(db);
+  const next = skipped ? [...new Set([...current, step])] : current.filter((s) => s !== step);
+  const value = JSON.stringify(next);
+  return recordChanges(db, skipped ? `Skipped setup step: ${step}` : `Un-skipped setup step: ${step}`, async (rec) => {
+    const [row] = await rec.tx.select().from(appSettings).where(eq(appSettings.key, SKIPPED_KEY));
+    return row ? rec.update(appSettings, SKIPPED_KEY, { value }) : rec.insert(appSettings, { key: SKIPPED_KEY, value });
+  });
+}
+
+// ---------------------------------------------------------------- spending estimate
+
+/**
+ * Everyday spending per month: the average of the last 3 full months that have any spending logged
+ * (bills and subscriptions are left out, since the plan counts them separately). With no history yet,
+ * the total of your spending limits; with neither, nothing.
+ */
+export async function estimateSpending(
+  db: DB,
+  billNames: string[],
+  today: ISODate,
+  override: number | null,
+): Promise<PlanInput["spending"]> {
+  if (override != null) return { monthlyCents: override, source: "override", detail: `Your own figure: ${formatMoney(override)} a month` };
+  const thisMonth = `${today.slice(0, 7)}-01`;
+  const from = addMonths(thisMonth, -3);
+  const rows = await db
+    .select({ date: transactions.date, cents: transactions.amountUsdCents, merchant: transactions.merchant, description: transactions.description })
+    .from(transactions)
+    .where(and(gte(transactions.date, from), lt(transactions.date, thisMonth), eq(transactions.isTransfer, false)));
+  const names = billNames.map((n) => n.toLowerCase().trim()).filter((n) => n.length >= 3);
+  const isBill = (r: { merchant: string | null; description: string | null }) => {
+    const text = `${r.merchant ?? ""} ${r.description ?? ""}`.toLowerCase();
+    return names.some((n) => containsWord(text, n));
+  };
+  const byMonth = new Map<string, number>();
+  for (const r of rows) {
+    if (r.cents <= 0 || isBill(r)) continue;
+    const m = r.date.slice(0, 7);
+    byMonth.set(m, (byMonth.get(m) ?? 0) + r.cents);
+  }
+  if (byMonth.size > 0) {
+    const months = [...byMonth.keys()].sort();
+    const total = [...byMonth.values()].reduce((s, c) => s + c, 0);
+    const avg = Math.round(total / byMonth.size);
+    const span = months.length === 1 ? formatMonth(months[0]) : `${formatMonth(months[0])} – ${formatMonth(months[months.length - 1])}`;
+    return { monthlyCents: avg, source: "history", detail: `Your average for ${span}, not counting bills` };
+  }
+  const budgets = await db.select().from(categoryBudgets).where(eq(categoryBudgets.active, true));
+  const limits = budgets.reduce((s, b) => s + b.monthlyLimitCents, 0);
+  if (limits > 0) return { monthlyCents: limits, source: "limits", detail: "The total of your spending limits (no spending history yet)" };
+  return { monthlyCents: 0, source: "none", detail: "No spending logged yet" };
+}
+
+// ---------------------------------------------------------------- the plan
+
+const BANK_TYPES = new Set(["checking", "savings", "hysa"]);
+const fmt = (c: number) => formatMoney(c);
+
+export async function loadPlanInput(db: DB, opts: { today?: ISODate; birthYear?: number | null } = {}): Promise<PlanInput> {
+  const today = opts.today ?? todayFn();
+  const [ov, settings, ret] = await Promise.all([loadOverview(db), loadPlanSettings(db), loadRetirement(db, fmt, today, { birthYear: opts.birthYear })]);
+  const notes: string[] = [];
+
+  const income = ov.income
+    .filter((i) => i.active && (i.netPerPaycheckCents ?? 0) > 0)
+    .map((i) => ({ name: i.name, netPerPaycheckCents: i.netPerPaycheckCents!, payFrequency: i.payFrequency as Frequency, nextPayday: i.nextPayday }));
+  if (ov.income.some((i) => i.active && (i.netPerPaycheckCents ?? 0) > 0 && !i.nextPayday)) {
+    notes.push("Add your next payday under Setup › Income so the plan lines up with your real paydays (until then it assumes today).");
+  }
+
+  const activeBills = ov.recurring.filter((r) => r.active);
+  const cardAccountIds = new Set(ov.cards.map((c) => c.accountId));
+  const spending = await estimateSpending(
+    db,
+    activeBills.map((b) => b.name),
+    today,
+    settings.spendingMonthlyCents,
+  );
+
+  // Dated payments: card statements, loans, and bills paid straight from the bank.
+  const scheduled: PlanScheduled[] = [];
+  for (const c of ov.cards) {
+    if (!c.dueDay) continue;
+    const bal = c.account.balanceCents;
+    const chargedHere = activeBills.some((b) => b.paidWithAccountId === c.accountId);
+    if (bal <= 0 && !chargedHere) continue;
+    const payInFull = c.payStrategy === "statement_full";
+    const autopay = c.autopay ? " (autopay)" : "";
+    const min = cardMinimumDue({ ...c, balanceCents: bal });
+    const sp = statementPayment({ ...c, balanceCents: bal, today });
+    scheduled.push({
+      name: c.account.name,
+      kind: "card",
+      next: sp?.dueDate ?? nextDayOfMonth(today, c.dueDay),
+      frequency: "monthly",
+      amountCents: sp ? (payInFull ? sp.amountCents : sp.minimumCents) : payInFull ? null : min,
+      laterAmountCents: payInFull ? null : min,
+      detail: (payInFull ? "Pay the full statement balance" : "At least the minimum") + autopay,
+    });
+  }
+  for (const l of ov.loans) {
+    if (!l.dueDay || l.account.balanceCents <= 0) continue;
+    scheduled.push({ name: l.account.name, kind: "loan", next: nextDayOfMonth(today, l.dueDay), frequency: "monthly", amountCents: l.monthlyPaymentCents, detail: "Monthly payment" });
+  }
+  const undated: string[] = [];
+  for (const b of activeBills) {
+    if (b.paidWithAccountId != null && cardAccountIds.has(b.paidWithAccountId)) continue; // on a card statement
+    if (!b.nextChargeOn) {
+      undated.push(b.name);
+      continue;
+    }
+    scheduled.push({ name: b.name, kind: "bill", next: rollForward(b.nextChargeOn, b.frequency as Frequency, today), frequency: b.frequency as Frequency, amountCents: b.amountCents });
+  }
+  if (undated.length) notes.push(`Add a next charge date to ${undated.slice(0, 3).join(", ")}${undated.length > 3 ? ` and ${undated.length - 3} more` : ""} to see ${undated.length === 1 ? "it" : "them"} in your pay-by list.`);
+
+  const debts = buildDebts(ov, today).map((d) => ({
+    id: String(d.id),
+    name: d.name,
+    balanceCents: d.balanceCents,
+    apr: d.apr,
+    minPaymentCents: d.minPaymentCents,
+    promoEndsOn: d.promoEndsOn ?? null,
+    afterPromoApr: d.afterPromoApr,
+    deferredInterestCents: d.deferredInterestCents,
+    noExtra: d.noExtra,
+  }));
+
+  const bank = (types: string[]) => {
+    const list = ov.accounts.filter((a) => types.includes(a.type) && BANK_TYPES.has(a.type));
+    return { balanceCents: list.reduce((s, a) => s + a.balanceCents, 0), minBalanceCents: list.reduce((s, a) => s + (a.minBalanceCents ?? 0), 0), count: list.length };
+  };
+
+  // Retirement: match, extra 401(k) room, Roth room.
+  const gross = ret.grossAnnualCents;
+  const k = ret.k401[0];
+  let match: PlanInput["match"] = null;
+  let k401: PlanInput["k401"] = null;
+  if (k && gross > 0) {
+    const current = k.plan.employeePct;
+    const target = k.plan.pctForFullMatch;
+    if (!k.plan.fullMatch && target > current) {
+      match = { accountName: k.account.name, currentPct: current, targetPct: target, monthlyCostCents: Math.round(((target - current) * gross) / 12), missedAnnualCents: k.plan.missedMatchCents };
+    }
+    if (ret.limit401k.amountCents != null) {
+      const planned = Math.max(k.plan.employeeAnnualCents, Math.round(Math.max(current, target) * gross));
+      k401 = { accountName: k.account.name, extraMonthlyRoomCents: Math.max(0, Math.round((ret.limit401k.amountCents - planned) / 12)) };
+    }
+  }
+  const r = ret.roth[0];
+  const elig = ret.eligibility.result;
+  const yearlyLimitCents = elig ? elig.limitCents : ret.limitIra.amountCents;
+  let roth: PlanInput["roth"] = null;
+  if (r) {
+    roth = {
+      accountName: r.account.name,
+      rooms: r.taxYears.filter((t) => t.roomLeftCents != null).map((t) => ({ taxYear: t.taxYear, deadline: t.deadline, roomLeftCents: t.roomLeftCents! })),
+      yearlyLimitCents,
+    };
+  } else if (gross > 0 && yearlyLimitCents != null) {
+    roth = { accountName: null, rooms: [{ taxYear: ret.year, deadline: `${ret.year + 1}-04-15`, roomLeftCents: yearlyLimitCents }], yearlyLimitCents };
+  }
+  if (roth && elig?.status === "none") {
+    roth.blockedReason = `Your income is over the Roth IRA limit for ${ret.year}, so the plan skips it. A "backdoor" Roth is one way around this; ask a tax professional.`;
+  }
+
+  return {
+    today,
+    settings,
+    income,
+    bills: activeBills.map((b) => ({ name: b.name, amountCents: b.amountCents, frequency: b.frequency as Frequency })),
+    spending,
+    debts,
+    scheduled,
+    checking: bank(["checking"]),
+    savings: bank(["savings", "hysa"]),
+    goals: ov.goals.filter((g) => (g.monthlyContributionCents ?? 0) > 0).map((g) => ({ name: g.name, monthlyCents: g.monthlyContributionCents! })),
+    match,
+    k401,
+    roth,
+    notes,
+  };
+}
+
+export async function loadPlan(db: DB, view: PlanView, opts: { today?: ISODate; birthYear?: number | null } = {}) {
+  const input = await loadPlanInput(db, opts);
+  return buildPlan(input, view);
+}
+
+/** Monthly amount to put aside for bills that don't come every month, and the next one due. */
+export async function loadSetAside(db: DB, today: ISODate = todayFn()) {
+  const ov = await loadOverview(db);
+  return setAside(
+    ov.recurring.filter((r) => r.active).map((r) => ({ name: r.name, amountCents: r.amountCents, frequency: r.frequency as Frequency, nextChargeOn: r.nextChargeOn })),
+    today,
+  );
+}
+export type { Plan, PlanView } from "@/core/plan";

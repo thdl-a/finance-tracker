@@ -1,0 +1,1 @@
+ALTER TABLE `accounts` ADD `min_balance_cents` integer;

@@ -3,7 +3,7 @@
  * writes through `recordChanges`, so each user action is one undoable history entry.
  */
 import { ensureActivationReminders } from "@/catalog/rotating";
-import { eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import type { DB } from "@/db/client";
 import { recordChanges } from "@/db/history";
@@ -25,6 +25,7 @@ import {
   savingsGoals,
 } from "@/db/schema";
 import { today } from "@/core/dates";
+import type { Recorder } from "@/db/history";
 import { statementCloseDate } from "@/core/statements";
 
 const cents = z.number().int();
@@ -71,13 +72,15 @@ export const AccountInput = z.object({
   balanceCents: cents,
   asOf: isoDate.default(() => today()),
   annualRate: opt(rate),
+  /** Balance the bank requires to avoid a monthly fee. */
+  minBalanceCents: opt(nonNeg),
 });
 export type AccountInput = z.input<typeof AccountInput>;
 
 export async function addAccount(db: DB, input: AccountInput) {
   const v = AccountInput.parse(input);
   return recordChanges(db, `Added account: ${v.name}`, async (rec) => {
-    const a = await rec.insert(accounts, { name: v.name, type: v.type, institution: v.institution, annualRate: v.annualRate });
+    const a = await rec.insert(accounts, { name: v.name, type: v.type, institution: v.institution, annualRate: v.annualRate, minBalanceCents: v.minBalanceCents });
     await rec.insert(balanceSnapshots, { accountId: a.id, asOf: v.asOf, balanceCents: v.balanceCents });
     return a;
   });
@@ -360,4 +363,130 @@ export type DeletableKind = keyof typeof DELETABLE;
 /** Delete a record (and, for accounts, everything attached). Undoable from History. */
 export async function deleteRecord(db: DB, kind: DeletableKind, id: number, label: string) {
   return recordChanges(db, `Deleted ${label}`, (rec) => rec.delete(DELETABLE[kind], id));
+}
+
+// ---------------------------------------------------------------- edits
+//
+// Each edit takes the same input as its "add" counterpart (so one form serves both) and is one
+// undoable history entry. A changed balance appends a dated snapshot instead of overwriting history.
+
+async function latestBalance(db: Recorder["db"], accountId: number) {
+  const [row] = await db
+    .select()
+    .from(balanceSnapshots)
+    .where(eq(balanceSnapshots.accountId, accountId))
+    .orderBy(desc(balanceSnapshots.asOf), desc(balanceSnapshots.id))
+    .limit(1);
+  return row?.balanceCents ?? null;
+}
+
+async function snapshotIfChanged(rec: Recorder, accountId: number, balanceCents: number | null | undefined, asOf: string) {
+  if (balanceCents == null) return;
+  if ((await latestBalance(rec.db, accountId)) === balanceCents) return;
+  await rec.insert(balanceSnapshots, { accountId, asOf, balanceCents });
+}
+
+async function getOrThrow<T>(rows: Promise<T[]>, what: string): Promise<T> {
+  const [row] = await rows;
+  if (!row) throw new Error(`That ${what} isn't there anymore. Refresh the page and try again.`);
+  return row;
+}
+
+export async function updateIncome(db: DB, id: number, input: IncomeInput) {
+  const v = IncomeInput.parse(input);
+  await getOrThrow(db.select().from(incomeSources).where(eq(incomeSources.id, id)), "income");
+  return recordChanges(db, `Edited income: ${v.name}`, (rec) => rec.update(incomeSources, id, v));
+}
+
+export async function updateAccount(db: DB, id: number, input: AccountInput) {
+  const v = AccountInput.parse(input);
+  await getOrThrow(db.select().from(accounts).where(and(eq(accounts.id, id))), "account");
+  return recordChanges(db, `Edited account: ${v.name}`, async (rec) => {
+    await rec.update(accounts, id, { name: v.name, type: v.type, institution: v.institution, annualRate: v.annualRate, minBalanceCents: v.minBalanceCents });
+    await snapshotIfChanged(rec, id, v.balanceCents, v.asOf);
+  });
+}
+
+export const CardEditInput = CardInput.omit({ promotions: true, openedOn: true, minPaymentCents: true });
+export type CardEditInput = z.input<typeof CardEditInput>;
+
+/** Edit everything about a card except its special rates (those have their own form on the Cards page). */
+export async function updateCreditCard(db: DB, cardId: number, input: CardEditInput) {
+  const v = CardEditInput.parse(input);
+  const card = await getOrThrow(db.select().from(creditCards).where(eq(creditCards.id, cardId)), "card");
+  const product = v.cardProductId ? (await db.select().from(cardProducts).where(eq(cardProducts.id, v.cardProductId)))[0] : undefined;
+  if (v.cardProductId && !product) throw new Error("That card isn't in the list anymore. Pick another or leave it blank.");
+  const display = v.nickname || product?.name || "Credit card";
+  return recordChanges(db, `Edited card: ${display} ••${v.last4}`, async (rec) => {
+    await rec.update(accounts, card.accountId, { name: display, institution: product?.issuer ?? null, annualRate: v.apr });
+    // A changed statement balance (or statement day) dates the statement on file afresh.
+    const statementChanged = v.statementBalanceCents !== card.statementBalanceCents || v.statementDay !== card.statementDay;
+    const statementDate =
+      v.statementBalanceCents == null ? null : statementChanged ? statementCloseDate(v.asOf, v.statementDay) : card.statementDate;
+    await rec.update(creditCards, cardId, {
+      cardProductId: product?.id ?? null,
+      last4: v.last4,
+      creditLimitCents: v.creditLimitCents,
+      apr: v.apr,
+      statementDay: v.statementDay,
+      dueDay: v.dueDay,
+      autopay: v.autopay,
+      statementBalanceCents: v.statementBalanceCents,
+      statementDate,
+      statementFeesCents: v.statementFeesCents,
+      payStrategy: v.payStrategy,
+    });
+    await snapshotIfChanged(rec, card.accountId, v.balanceCents, v.asOf);
+  });
+}
+
+export async function updateLoan(db: DB, loanId: number, input: LoanInput) {
+  const v = LoanInput.parse(input);
+  const loan = await getOrThrow(db.select().from(loans).where(eq(loans.id, loanId)), "loan");
+  const student = v.loanType === "student";
+  return recordChanges(db, `Edited loan: ${v.name}`, async (rec) => {
+    await rec.update(accounts, loan.accountId, { name: v.name, institution: v.institution, annualRate: v.rate });
+    await rec.update(loans, loanId, {
+      loanType: v.loanType,
+      rate: v.rate,
+      monthlyPaymentCents: v.monthlyPaymentCents,
+      extraPaymentCents: v.extraPaymentCents,
+      dueDay: v.dueDay,
+      originalPrincipalCents: v.originalPrincipalCents,
+      termMonths: v.termMonths,
+      startDate: v.startDate,
+      studentLoanKind: student ? v.studentLoanKind : null,
+      repaymentPlan: student ? v.repaymentPlan : null,
+      rateType: v.rateType,
+      pursuingPslf: student && v.studentLoanKind !== "private" && v.pursuingPslf,
+      federalLoanType: student && v.studentLoanKind !== "private" ? v.federalLoanType : null,
+    });
+    await snapshotIfChanged(rec, loan.accountId, v.balanceCents, v.asOf);
+  });
+}
+
+/** Edit a 401(k) or Roth IRA (its kind can't change). Contributions are recorded on the Retirement page. */
+export async function updateRetirementAccount(db: DB, accountId: number, input: RetirementInput) {
+  const v = RetirementInput.parse(input);
+  const settings = await getOrThrow(db.select().from(retirementSettings).where(eq(retirementSettings.accountId, accountId)), "retirement account");
+  // The kind can't change, and contributions are recorded on the Retirement page.
+  const { name: n, institution, balanceCents, asOf, ...all } = v;
+  const rest = Object.fromEntries(Object.entries(all).filter(([k]) => k !== "kind" && k !== "contributedThisYearCents")) as Omit<typeof all, "kind" | "contributedThisYearCents">;
+  return recordChanges(db, `Edited retirement account: ${n}`, async (rec) => {
+    await rec.update(accounts, accountId, { name: n, institution, annualRate: rest.expectedReturn });
+    await rec.update(retirementSettings, settings.id, rest);
+    await snapshotIfChanged(rec, accountId, balanceCents, asOf);
+  });
+}
+
+export async function updateRecurring(db: DB, id: number, input: RecurringInput) {
+  const v = RecurringInput.parse(input);
+  await getOrThrow(db.select().from(recurringExpenses).where(eq(recurringExpenses.id, id)), "bill");
+  return recordChanges(db, `Edited ${v.kind}: ${v.name}`, (rec) => rec.update(recurringExpenses, id, v));
+}
+
+export async function updateSavingsGoal(db: DB, id: number, input: GoalInput) {
+  const v = GoalInput.parse(input);
+  await getOrThrow(db.select().from(savingsGoals).where(eq(savingsGoals.id, id)), "goal");
+  return recordChanges(db, `Edited goal: ${v.name}`, (rec) => rec.update(savingsGoals, id, v));
 }

@@ -63,7 +63,16 @@ function Inner({ seed, seeds, now, onSelect }: { seed: ProjectionSeed; seeds: Pr
         In {years} years ({startYear + years}): <strong className="tabular-nums">{formatMoney(Math.round(final.balance * 100))}</strong>, of which{" "}
         {formatMoney(Math.round(final.contributed * 100))} is money you put in and the rest is growth. What-if only; nothing is saved.
       </p>
-      <div className="h-72 w-full">
+      <ul className="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600 dark:text-slate-400" aria-label="Chart legend">
+        <li className="flex items-center gap-1.5"><span aria-hidden className="inline-block h-0.5 w-5 bg-blue-600" /> Projected balance</li>
+        <li className="flex items-center gap-1.5"><span aria-hidden className="inline-block h-0.5 w-5 bg-slate-400" /> Money you put in</li>
+        {seed.goalCents ? <li className="flex items-center gap-1.5"><span aria-hidden className="inline-block w-5 border-t-2 border-dashed border-green-600" /> Goal</li> : null}
+      </ul>
+      <div
+        className="h-72 w-full"
+        role="img"
+        aria-label={`Line chart for ${seed.name}: projected balance grows from ${formatMoney(seed.balanceCents)} today to ${formatMoney(Math.round(final.balance * 100))} in ${years} years, of which ${formatMoney(Math.round(final.contributed * 100))} is money you put in${seed.goalCents ? `. Goal: ${formatMoney(seed.goalCents)}` : ""}.`}
+      >
         <ResponsiveContainer width="100%" height="100%">
           <LineChart data={data} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
             <CartesianGrid strokeDasharray="3 3" stroke="#94a3b833" />

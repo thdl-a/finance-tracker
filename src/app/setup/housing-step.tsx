@@ -2,14 +2,13 @@ import { saveHousingAction } from "@/app/actions/housing";
 import { DateField } from "@/components/date-field";
 import { ActionForm } from "@/components/action-form";
 import { MoneyField, PctField, SelectField, TextField } from "@/components/field";
-import { Button, Card, Disclosure } from "@/components/ui";
+import { Button, ButtonLink, Card, Disclosure } from "@/components/ui";
 import { formatMoney, formatPct } from "@/core/money";
 import { requireProfile } from "@/server/profile-context";
 import { loadHousing, mortgageLoans } from "@/services/housing";
 import type { Overview } from "@/services/overview";
-
-const grid = "grid gap-3 sm:grid-cols-2 lg:grid-cols-3";
-const dollars = (c: number | null | undefined) => (c == null ? undefined : (c / 100).toFixed(2));
+import { Choice } from "./choice";
+import { dollars, grid, hint, stepHref } from "./shared";
 
 export async function HousingStep({ o }: { o: Overview }) {
   const { db } = await requireProfile();
@@ -17,64 +16,99 @@ export async function HousingStep({ o }: { o: Overview }) {
   const row = h?.row;
   const rent = row?.mode === "rent" ? row : undefined;
   const own = row?.mode === "own" ? row : undefined;
+  const year = new Date().getFullYear();
   const payFrom = [["", "—"] as const, ...o.accounts.filter((a) => ["checking", "savings", "hysa", "credit_card"].includes(a.type)).map((a) => [String(a.id), a.name] as const)];
+  const homeValue = own?.homeValueAccountId != null ? o.accounts.find((a) => a.id === own.homeValueAccountId)?.balanceCents : undefined;
+
+  const rentForm = (
+    <ActionForm action={saveHousingAction} className="grid gap-4">
+      <input type="hidden" name="mode" value="rent" />
+      <div className={grid}>
+        <MoneyField label="Monthly rent" name="rent" required defaultValue={dollars(rent?.monthlyRentCents)} />
+        <SelectField label="Paid with" name="paidWithAccountId" options={payFrom} defaultValue={rent?.paidWithAccountId != null ? String(rent.paidWithAccountId) : ""} hint="The account your rent comes out of" />
+      </div>
+      <Disclosure summary="More options" open={Boolean(rent?.rentersInsuranceMonthlyCents || rent?.leaseEndsOn)}>
+        <div className={grid}>
+          <MoneyField label="Renter's insurance (per month)" name="rentersInsurance" defaultValue={dollars(rent?.rentersInsuranceMonthlyCents)} />
+          <DateField
+            label="Lease ends"
+            name="leaseEndsOn"
+            defaultValue={rent?.leaseEndsOn ?? ""}
+            fromYear={year - 1}
+            toYear={year + 5}
+            hint="You'll see a reminder 60 days before"
+          />
+        </div>
+      </Disclosure>
+      <div>
+        <Button>Save rent</Button>
+      </div>
+    </ActionForm>
+  );
+
+  const ownForm = (
+    <ActionForm action={saveHousingAction} className="grid gap-4">
+      <input type="hidden" name="mode" value="own" />
+      <div className={grid}>
+        <MoneyField label="Estimated home value" name="homeValue" defaultValue={dollars(homeValue)} hint="Counts toward what you own" />
+        <MoneyField label="Escrow (per month)" name="escrow" defaultValue={dollars(own?.escrowMonthlyCents)} hint="Taxes and insurance included in your mortgage payment" />
+        <MoneyField label="HOA / condo fees (per month)" name="hoa" defaultValue={dollars(own?.hoaMonthlyCents)} />
+      </div>
+      <Disclosure summary="More options" open={Boolean(own?.propertyTaxAnnualCents || own?.homeInsuranceAnnualCents)}>
+        <div className={grid}>
+          <MoneyField label="Property tax (per year)" name="propertyTax" defaultValue={dollars(own?.propertyTaxAnnualCents)} hint="Only counted separately when there's no escrow" />
+          <MoneyField label="Home insurance (per year)" name="homeInsurance" defaultValue={dollars(own?.homeInsuranceAnnualCents)} hint="Only counted separately when there's no escrow" />
+        </div>
+      </Disclosure>
+      {own?.mortgageLoanId ? (
+        <div className="flex flex-wrap items-center gap-3 rounded-lg border border-slate-200 p-3 dark:border-slate-800">
+          <p className="min-w-0 flex-1 basis-60 text-sm text-slate-700 dark:text-slate-300">
+            Your mortgage is saved as a loan. Change its balance, rate or payment there.
+          </p>
+          <ButtonLink variant="secondary" size="sm" href={stepHref("loans", own.mortgageLoanId)} aria-label="Edit mortgage">
+            Edit
+          </ButtonLink>
+        </div>
+      ) : (
+        <Disclosure summary="Mortgage" open={mortgages.length === 0}>
+          <div className={grid}>
+            {mortgages.length > 0 && <SelectField label="Link existing mortgage" name="mortgageLoanId" options={[["", "—"], ...mortgages.map((m) => [String(m.id), m.name] as const)]} />}
+            <TextField label="New mortgage name" name="mortgageName" placeholder="Mortgage" />
+            <MoneyField label="Balance" name="mortgageBalance" />
+            <PctField label="Interest rate" name="mortgageRate" />
+            <MoneyField label="Monthly mortgage payment (without taxes and insurance)" name="mortgagePayment" />
+            <TextField label="Term (months)" name="mortgageTermMonths" type="number" min="1" placeholder="360" />
+          </div>
+        </Disclosure>
+      )}
+      <div>
+        <Button>Save home</Button>
+      </div>
+    </ActionForm>
+  );
 
   return (
     <div className="grid gap-6">
       <Card title="Your housing">
         {h ? (
-          <p className="text-sm">
+          <p className="text-base">
             {row!.mode === "rent" ? "Renting" : "Own"} · <span className="font-medium tabular-nums">{formatMoney(h.monthlyCostCents)}/mo</span>
             {h.pctOfTakeHome != null && ` · ${formatPct(h.pctOfTakeHome, 0)} of take-home`}
           </p>
         ) : (
-          <p className="text-sm text-slate-500 dark:text-slate-400">Not set up yet. Fill in whichever applies (rent or own). You can switch later, and saving again updates your bills instead of duplicating them.</p>
+          <p className={hint}>Not set up yet. Choose rent or own below. You can switch later, and saving again updates your bills instead of duplicating them.</p>
         )}
       </Card>
 
-      <Card title="I rent">
-        <ActionForm action={saveHousingAction} className="grid gap-4">
-          <input type="hidden" name="mode" value="rent" />
-          <div className={grid}>
-            <MoneyField label="Monthly rent" name="rent" required defaultValue={dollars(rent?.monthlyRentCents)} />
-            <MoneyField label="Renter's insurance (per month)" name="rentersInsurance" defaultValue={dollars(rent?.rentersInsuranceMonthlyCents)} />
-            <DateField label="Lease ends" name="leaseEndsOn" defaultValue={rent?.leaseEndsOn ?? ""} fromYear={new Date().getFullYear() - 1} toYear={new Date().getFullYear() + 5} hint="You'll see a reminder on the dashboard 60 days before" />
-            <SelectField label="Paid with" name="paidWithAccountId" options={payFrom} defaultValue={rent?.paidWithAccountId != null ? String(rent.paidWithAccountId) : ""} />
-          </div>
-          <div>
-            <Button>Save rent</Button>
-          </div>
-        </ActionForm>
-      </Card>
-
-      <Card title="I own">
-        <ActionForm action={saveHousingAction} className="grid gap-4">
-          <input type="hidden" name="mode" value="own" />
-          <div className={grid}>
-            <MoneyField label="Estimated home value" name="homeValue" hint="Counts toward what you own" />
-            <MoneyField label="Escrow (per month)" name="escrow" defaultValue={dollars(own?.escrowMonthlyCents)} hint="Taxes and insurance included in your mortgage payment" />
-            <MoneyField label="HOA / condo fees (per month)" name="hoa" defaultValue={dollars(own?.hoaMonthlyCents)} />
-            <MoneyField label="Property tax (per year)" name="propertyTax" defaultValue={dollars(own?.propertyTaxAnnualCents)} hint="Only counted separately when there's no escrow" />
-            <MoneyField label="Home insurance (per year)" name="homeInsurance" defaultValue={dollars(own?.homeInsuranceAnnualCents)} hint="Only counted separately when there's no escrow" />
-          </div>
-          {own?.mortgageLoanId ? (
-            <p className="text-sm text-slate-500 dark:text-slate-400">Mortgage is linked to an existing loan. To change its balance use Update balances; to change the rate or payment, delete it under Loans and add it again.</p>
-          ) : (
-            <Disclosure summary="Mortgage" open={mortgages.length === 0}>
-              <div className={grid}>
-                {mortgages.length > 0 && <SelectField label="Link existing mortgage" name="mortgageLoanId" options={[["", "—"], ...mortgages.map((m) => [String(m.id), m.name] as const)]} />}
-                <TextField label="New mortgage name" name="mortgageName" placeholder="Mortgage" />
-                <MoneyField label="Balance" name="mortgageBalance" />
-                <PctField label="Interest rate" name="mortgageRate" />
-                <MoneyField label="Monthly mortgage payment (without taxes and insurance)" name="mortgagePayment" />
-                <TextField label="Term (months)" name="mortgageTermMonths" type="number" min="1" placeholder="360" />
-              </div>
-            </Disclosure>
-          )}
-          <div>
-            <Button>Save home</Button>
-          </div>
-        </ActionForm>
+      <Card title="Rent or own?">
+        <Choice
+          legend="Do you rent or own your home?"
+          defaultValue={row?.mode}
+          options={[
+            { value: "rent", label: "I rent", content: rentForm },
+            { value: "own", label: "I own", content: ownForm },
+          ]}
+        />
       </Card>
     </div>
   );

@@ -1,7 +1,7 @@
 import { addPromotionAction, promotionProgressAction } from "@/app/actions/rewards";
-import { DateField } from "@/components/date-field";
+import { PromotionFields } from "./promo-fields";
 import { ActionForm } from "@/components/action-form";
-import { Button, Card, cx, Disclosure, Empty, Input, Select } from "@/components/ui";
+import { Button, Card, cx, Disclosure, Empty, Input } from "@/components/ui";
 import { daysBetween, formatDate, monthsBetween } from "@/core/dates";
 import { formatMoney, formatPct } from "@/core/money";
 import { deferredInterestCharge, deferredPromoMonths } from "@/core/payoff";
@@ -116,62 +116,7 @@ function AddPromotion({ data }: { data: RewardsData }) {
         Enter the part of the balance at the special rate; the rest is treated as regular purchases at the card&apos;s interest rate.
       </p>
       <ActionForm action={addPromotionAction} className="mt-3 grid gap-3 sm:grid-cols-3" resetOnSuccess>
-        <label className="grid gap-1 text-sm">
-          Card
-          <Select name="creditCardId" required>
-            {data.views.map((v) => (
-              <option key={v.card.id} value={v.card.id}>
-                {v.engine.name}
-              </option>
-            ))}
-          </Select>
-        </label>
-        <label className="grid gap-1 text-sm">
-          Type
-          <Select name="kind" defaultValue="balance_transfer">
-            <option value="balance_transfer">Balance transfer</option>
-            <option value="deferred_interest">Store financing (no interest if paid in time)</option>
-            <option value="intro_apr">0% on purchases</option>
-            <option value="signup_bonus">Sign-up bonus</option>
-          </Select>
-        </label>
-        <DateField label="Ends on" name="endsOn" required fromYear={new Date().getFullYear() - 1} toYear={new Date().getFullYear() + 6} />
-        <label className="grid gap-1 text-sm">
-          Amount owed on this promo
-          <Input name="balance" inputMode="decimal" placeholder="e.g. 2500" />
-          <span className="text-xs text-slate-500 dark:text-slate-400">Just the part of the balance at the special rate. Leave empty if it covers the whole card.</span>
-        </label>
-        <label className="grid gap-1 text-sm">
-          Special interest rate (%)
-          <Input name="promoApr" inputMode="decimal" defaultValue="0" />
-        </label>
-        <label className="grid gap-1 text-sm">
-          Transfer fee
-          <Input name="fee" inputMode="decimal" placeholder="balance transfers only" />
-        </label>
-        <fieldset className="grid gap-3 rounded-lg border border-slate-200 p-3 sm:col-span-3 sm:grid-cols-3 dark:border-slate-800">
-          <legend className="px-1 text-xs text-slate-500 dark:text-slate-400">Store financing only</legend>
-          <label className="grid gap-1 text-sm">
-            Original purchase amount
-            <Input name="original" inputMode="decimal" />
-          </label>
-          <DateField label="Purchase date" name="purchasedOn" fromYear={new Date().getFullYear() - 6} toYear={new Date().getFullYear()} />
-          <label className="grid gap-1 text-sm">
-            Interest rate charged if not paid in time (%)
-            <Input name="retroApr" inputMode="decimal" placeholder="e.g. 30.99" />
-          </label>
-        </fieldset>
-        <fieldset className="grid gap-3 rounded-lg border border-slate-200 p-3 sm:col-span-3 sm:grid-cols-3 dark:border-slate-800">
-          <legend className="px-1 text-xs text-slate-500 dark:text-slate-400">Sign-up bonus only</legend>
-          <label className="grid gap-1 text-sm">
-            Spend required
-            <Input name="spendTarget" inputMode="decimal" />
-          </label>
-          <label className="grid gap-1 text-sm">
-            Bonus value
-            <Input name="bonusValue" inputMode="decimal" />
-          </label>
-        </fieldset>
+        <PromotionFields cards={data.views.map((v) => ({ id: v.card.id, name: v.engine.name }))} />
         <div className="sm:col-span-3">
           <Button>Add</Button>
         </div>

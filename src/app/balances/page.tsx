@@ -3,7 +3,14 @@ import { requireProfile } from "@/server/profile-context";
 import { loadOverview } from "@/services/overview";
 import { updateBalancesAction } from "@/app/actions/setup";
 import { ActionForm } from "@/components/action-form";
-import { Button, ButtonLink, Card, Empty, Input, PageHeader } from "@/components/ui";
+import {
+  Button,
+  ButtonLink,
+  Card,
+  Empty,
+  Input,
+  PageHeader,
+} from "@/components/ui";
 import { formatDate, today } from "@/core/dates";
 import { statementCloseDate } from "@/core/statements";
 import { PageSkeleton } from "@/components/page-skeleton";
@@ -12,14 +19,20 @@ const GROUPS: { label: string; types: string[]; hint?: string }[] = [
   { label: "Bank & cash", types: ["checking", "savings", "hysa"] },
   { label: "Credit cards", types: ["credit_card"], hint: "how much you owe" },
   { label: "Loans", types: ["loan"], hint: "how much you owe" },
-  { label: "Retirement & investments", types: ["401k", "roth_ira", "brokerage", "hsa"] },
+  {
+    label: "Retirement & investments",
+    types: ["401k", "roth_ira", "brokerage", "hsa"],
+  },
   { label: "Other assets", types: ["asset"] },
 ];
 
 export default function BalancesPage() {
   return (
     <>
-      <PageHeader title="Update balances" subtitle="Type the new balance for anything that changed. We keep the old ones to show your progress, and every save can be undone. Got a new account or card? Add it in Setup." />
+      <PageHeader
+        title="Update balances"
+        subtitle="Type the new balance for anything that changed. We keep the old ones to show your progress, and every save can be undone. Got a new account or card? Add it in Setup."
+      />
       <Suspense fallback={<PageSkeleton />}>
         <BalancesForm />
       </Suspense>
@@ -35,7 +48,8 @@ async function BalancesForm() {
   if (o.accounts.length === 0) {
     return (
       <Empty action={<ButtonLink href="/setup">Go to Setup</ButtonLink>}>
-        Nothing to update yet. Once you&apos;ve added your accounts in Setup, come here after payday to type in new balances.
+        Nothing to update yet. Once you&apos;ve added your accounts in Setup,
+        come here after payday to type in new balances.
       </Empty>
     );
   }
@@ -49,51 +63,124 @@ async function BalancesForm() {
         const hasCard = g.types.includes("credit_card");
         if (rows.length === 0) return null;
         return (
-          <Card key={g.label} title={`${g.label}${g.hint ? ` (${g.hint})` : ""}`}>
-            {g.types.includes("credit_card") && <p className="mb-2 text-xs text-slate-500 dark:text-slate-400">Optional: your latest statement balance shows what to pay to avoid interest. It needs the card&apos;s statement and due days (edit them on the Cards page).</p>}
+          <Card
+            key={g.label}
+            title={`${g.label}${g.hint ? ` (${g.hint})` : ""}`}
+          >
+            {g.types.includes("credit_card") && (
+              <p className="mb-2 text-sm text-slate-600 dark:text-slate-400">
+                Optional: your latest statement balance shows what to pay to
+                avoid interest. It needs the card&apos;s statement and due days
+                (edit them on the Cards page).
+              </p>
+            )}
             <div className="grid gap-2">
-              <div className={`hidden items-end gap-3 text-xs font-medium text-slate-500 sm:grid dark:text-slate-400 ${hasCard ? "sm:grid-cols-[1fr_10rem_10rem]" : "sm:grid-cols-[1fr_10rem]"}`} aria-hidden>
+              <div
+                className={`hidden items-end gap-3 text-xs font-medium text-slate-600 sm:grid dark:text-slate-400 ${hasCard ? "sm:grid-cols-[1fr_10rem_10rem]" : "sm:grid-cols-[1fr_10rem]"}`}
+                aria-hidden
+              >
                 <span />
                 <span className="text-right">Balance today</span>
-                {hasCard && <span className="text-right">Statement balance (optional)</span>}
+                {hasCard && (
+                  <span className="text-right">Last statement (optional)</span>
+                )}
               </div>
               {rows.map((a) => {
                 const card = o.cards.find((c) => c.accountId === a.id);
                 return (
-                  <label key={a.id} className={`grid grid-cols-1 items-center gap-1 text-sm sm:gap-3 ${card ? "sm:grid-cols-[1fr_10rem_10rem]" : "sm:grid-cols-[1fr_10rem]"}`}>
+                  <div
+                    key={a.id}
+                    className={`grid grid-cols-1 items-center gap-2 border-t border-slate-100 pt-2 text-sm first:border-t-0 first:pt-0 sm:gap-3 sm:border-t-0 sm:pt-0 ${card ? "sm:grid-cols-[1fr_10rem_10rem]" : "sm:grid-cols-[1fr_10rem]"}`}
+                  >
                     <span>
                       {a.name}
-                      {card && <span className="text-slate-500 dark:text-slate-400"> ••{card.last4}</span>}
-                      <span className="block text-xs text-slate-500 dark:text-slate-400">last updated {a.asOf ? formatDate(a.asOf) : "never"}</span>
+                      {card && (
+                        <span className="text-slate-500 dark:text-slate-400">
+                          {" "}
+                          ••{card.last4}
+                        </span>
+                      )}
+                      <span className="block text-xs text-slate-500 dark:text-slate-400">
+                        last updated {a.asOf ? formatDate(a.asOf) : "never"}
+                      </span>
                     </span>
-                    <span className="relative">
-                      <span className="pointer-events-none absolute left-2.5 top-1.5 text-slate-500 dark:text-slate-400">$</span>
-                      <input type="hidden" name={`orig_${a.id}`} value={dollars(a.balanceCents)} />
-                      <Input name={`bal_${a.id}`} aria-label={`${a.name} balance today`} defaultValue={dollars(a.balanceCents)} inputMode="decimal" className="w-full pl-6 text-right tabular-nums" />
-                    </span>
-                    {card && (
-                      <span className="relative" title="Optional: the balance on your latest statement">
-                        <span className="pointer-events-none absolute left-2.5 top-1.5 text-slate-500 dark:text-slate-400">$</span>
-                        <input type="hidden" name={`origstmt_${a.id}`} value={card.statementBalanceCents == null ? "" : dollars(card.statementBalanceCents)} />
-                        <input type="hidden" name={`stmtcycle_${a.id}`} value={newStatementCycle(card) ? "new" : ""} />
+                    <span className="grid gap-0.5">
+                      <span
+                        className="text-xs font-medium text-slate-600 sm:hidden dark:text-slate-400"
+                        aria-hidden
+                      >
+                        Balance today
+                      </span>
+                      <span className="relative">
+                        <span className="pointer-events-none absolute left-2.5 top-1.5 text-slate-500 dark:text-slate-400">
+                          $
+                        </span>
+                        <input
+                          type="hidden"
+                          name={`orig_${a.id}`}
+                          value={dollars(a.balanceCents)}
+                        />
                         <Input
-                          name={`stmt_${a.id}`}
-                          aria-label={`${a.name} statement balance`}
-                          placeholder="optional"
-                          defaultValue={card.statementBalanceCents == null ? "" : dollars(card.statementBalanceCents)}
+                          name={`bal_${a.id}`}
+                          aria-label={`${a.name} balance today`}
+                          defaultValue={dollars(a.balanceCents)}
                           inputMode="decimal"
                           className="w-full pl-6 text-right tabular-nums"
                         />
                       </span>
+                    </span>
+                    {card && (
+                      <span
+                        className="grid gap-0.5"
+                        title="Optional: the balance on your latest statement"
+                      >
+                        <span
+                          className="text-xs font-medium text-slate-600 sm:hidden dark:text-slate-400"
+                          aria-hidden
+                        >
+                          Last statement (optional)
+                        </span>
+                        <span className="relative">
+                          <span className="pointer-events-none absolute left-2.5 top-1.5 text-slate-500 dark:text-slate-400">
+                            $
+                          </span>
+                          <input
+                            type="hidden"
+                            name={`origstmt_${a.id}`}
+                            value={
+                              card.statementBalanceCents == null
+                                ? ""
+                                : dollars(card.statementBalanceCents)
+                            }
+                          />
+                          <input
+                            type="hidden"
+                            name={`stmtcycle_${a.id}`}
+                            value={newStatementCycle(card) ? "new" : ""}
+                          />
+                          <Input
+                            name={`stmt_${a.id}`}
+                            aria-label={`${a.name} statement balance`}
+                            placeholder="optional"
+                            defaultValue={
+                              card.statementBalanceCents == null
+                                ? ""
+                                : dollars(card.statementBalanceCents)
+                            }
+                            inputMode="decimal"
+                            className="w-full pl-6 text-right tabular-nums"
+                          />
+                        </span>
+                      </span>
                     )}
-                  </label>
+                  </div>
                 );
               })}
             </div>
           </Card>
         );
       })}
-      <div>
+      <div className="sticky bottom-0 -mx-1 border-t border-slate-200 bg-white/95 px-1 py-3 backdrop-blur dark:border-slate-800 dark:bg-slate-950/95">
         <Button>Save changes</Button>
       </div>
     </ActionForm>
@@ -101,7 +188,13 @@ async function BalancesForm() {
 }
 
 /** A statement has closed since the one on file, so re-entering the same amount still records the new cycle. */
-function newStatementCycle(card: { statementDay?: number | null; statementDate?: string | null }) {
+function newStatementCycle(card: {
+  statementDay?: number | null;
+  statementDate?: string | null;
+}) {
   const closed = statementCloseDate(today(), card.statementDay);
-  return closed != null && (card.statementDate == null || closed > card.statementDate);
+  return (
+    closed != null &&
+    (card.statementDate == null || closed > card.statementDate)
+  );
 }

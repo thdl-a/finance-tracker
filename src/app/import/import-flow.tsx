@@ -183,7 +183,7 @@ export function ImportFlow({ accounts, maxBytes }: { accounts: AccountOption[]; 
             )}
           </div>
           <details className="text-sm">
-            <summary className="cursor-pointer text-slate-600 dark:text-slate-300">Or paste CSV text</summary>
+            <summary className="cursor-pointer text-slate-600 dark:text-slate-300">Or paste the file contents</summary>
             <div className="mt-2 grid gap-2">
               <textarea
                 value={pasted}

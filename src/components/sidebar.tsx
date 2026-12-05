@@ -6,21 +6,37 @@ import { openProfileDb } from "@/profiles";
 import { switchProfileAction } from "@/app/actions/profiles";
 import { redoLatestAction, undoLatestAction } from "@/app/actions/history";
 import { Dot } from "./ui";
-import { NavLinks } from "./nav-links";
+import { NavLinks, type NavGroup } from "./nav-links";
+import { SidebarShell } from "./nav/sidebar-shell";
 
-const NAV = [
-  { href: "/", label: "Dashboard" },
-  { href: "/balances", label: "Update balances" },
-  { href: "/expenses", label: "Expenses" },
-  { href: "/cards", label: "Cards & rewards" },
-  { href: "/debt", label: "Debt payoff" },
-  { href: "/retirement", label: "Retirement" },
-  { href: "/import", label: "Import transactions" },
-  { href: "/cards/lookup", label: "Card lookup" },
-  { href: "/currency", label: "Currency converter" },
-  { href: "/setup", label: "Setup" },
-  { href: "/history", label: "History & restore" },
-  { href: "/profiles", label: "Profiles" },
+const NAV_GROUPS: NavGroup[] = [
+  {
+    items: [
+      { href: "/", label: "Your plan" },
+      { href: "/balances", label: "Update balances" },
+      { href: "/expenses", label: "Spending" },
+      { href: "/overview", label: "Overview" },
+    ],
+  },
+  {
+    title: "Details",
+    items: [
+      { href: "/cards", label: "Cards & rewards" },
+      { href: "/debt", label: "Debt payoff" },
+      { href: "/retirement", label: "Retirement" },
+    ],
+  },
+  {
+    title: "Settings & tools",
+    items: [
+      { href: "/setup", label: "Setup" },
+      { href: "/import", label: "Import spending" },
+      { href: "/cards/lookup", label: "Card lookup" },
+      { href: "/currency", label: "Currency" },
+      { href: "/history", label: "History & saved copies" },
+      { href: "/profiles", label: "Profiles" },
+    ],
+  },
 ];
 
 export async function Sidebar() {
@@ -29,9 +45,7 @@ export async function Sidebar() {
   const { undo, redo } = active ? await undoRedoTargets((await openProfileDb(active.id)).db) : {};
 
   return (
-    <aside className="flex w-60 shrink-0 flex-col gap-6 border-r border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-950">
-      <div className="text-lg font-semibold tracking-tight">Finance</div>
-
+    <SidebarShell>
       <div>
         <div className="mb-1 text-xs font-medium uppercase text-slate-500 dark:text-slate-400">Profile</div>
         {active ? (
@@ -64,7 +78,7 @@ export async function Sidebar() {
         )}
       </div>
 
-      <NavLinks items={NAV} />
+      <NavLinks groups={NAV_GROUPS} />
 
       {(undo || redo) && (
         <div className="mt-auto grid gap-2">
@@ -84,7 +98,7 @@ export async function Sidebar() {
           )}
         </div>
       )}
-    </aside>
+    </SidebarShell>
   );
 }
 
@@ -92,5 +106,5 @@ const HISTORY_BUTTON =
   "w-full truncate rounded-lg border border-slate-300 px-2 py-1.5 text-left text-sm hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-900";
 
 export function SidebarSkeleton() {
-  return <aside className="w-60 shrink-0 border-r border-slate-200 dark:border-slate-800" />;
+  return <aside className="hidden w-60 shrink-0 border-r border-slate-200 md:block dark:border-slate-800" />;
 }

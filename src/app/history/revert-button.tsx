@@ -18,14 +18,14 @@ export function RevertButton({ batchId, label }: { batchId: number; label: strin
       {state?.conflicts && (
         <div className="max-w-sm rounded-lg border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900 dark:bg-amber-950 dark:text-amber-100">
           <p className="font-medium">
-            This was changed again later{state.conflicts.length > 1 ? ` (${state.conflicts.length} items)` : ""}.
+            You changed {state.conflicts.length > 1 ? `${state.conflicts.length} of these items` : "this"} again later, so this can&apos;t be {label === "Redo" ? "redone" : "undone"} on its own.
           </p>
-          <p>Going back now would replace those later edits.</p>
+          <p>If you go ahead anyway, those later edits will be lost.</p>
           <form action={action} className="mt-2">
             <input type="hidden" name="batchId" value={batchId} />
             <input type="hidden" name="force" value="1" />
             <Button variant="danger" disabled={pending}>
-              {label} anyway (later edits to it will be lost)
+              {label} anyway and lose the later edits
             </Button>
           </form>
         </div>

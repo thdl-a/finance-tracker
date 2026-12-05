@@ -1,0 +1,195 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { eq } from "drizzle-orm";
+import { closeAllConnections, type DB } from "@/db/client";
+import { accounts, balanceSnapshots, creditCards, incomeSources, loans, recurringExpenses, retirementSettings, savingsGoals } from "@/db/schema";
+import { revertBatch } from "@/db/history";
+import { createProfile, openProfileDb } from "@/profiles";
+import {
+  addAccount,
+  addCreditCard,
+  addIncome,
+  addLoan,
+  addRecurring,
+  addRetirementAccount,
+  addSavingsGoal,
+  updateAccount,
+  updateCreditCard,
+  updateIncome,
+  updateLoan,
+  updateRecurring,
+  updateRetirementAccount,
+  updateSavingsGoal,
+} from "./setup";
+import { addExpense } from "./expenses";
+import { setBudget } from "./budgets";
+import { estimateSpending, loadPlan, loadPlanInput, loadPlanSettings, loadSkippedSteps, savePlanSettings, setStepSkipped } from "./plan";
+
+let dir: string;
+let n = 0;
+async function freshDb(): Promise<DB> {
+  const p = await createProfile({ name: `Plan test ${++n}` });
+  return (await openProfileDb(p.id)).db;
+}
+beforeAll(() => {
+  dir = mkdtempSync(path.join(tmpdir(), "finance-plan-"));
+  process.env.DATA_DIR = dir;
+});
+afterAll(async () => {
+  await closeAllConnections();
+  rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+});
+
+const TODAY = "2026-12-05";
+const latest = async (db: DB, accountId: number) =>
+  (await db.select().from(balanceSnapshots).where(eq(balanceSnapshots.accountId, accountId))).sort((a, b) => b.id - a.id)[0].balanceCents;
+
+describe("editing records", () => {
+  it("edits income, accounts, loans, bills and goals as single undoable changes", async () => {
+    const db = await freshDb();
+    const inc = (await addIncome(db, { name: "Job", payFrequency: "biweekly", netPerPaycheckCents: 200_000 })).result;
+    const { batchId } = await updateIncome(db, inc.id, { name: "New job", payFrequency: "semimonthly", netPerPaycheckCents: 250_000, nextPayday: "2026-12-15" });
+    expect((await db.select().from(incomeSources))[0]).toMatchObject({ name: "New job", payFrequency: "semimonthly", netPerPaycheckCents: 250_000, nextPayday: "2026-12-15" });
+    await revertBatch(db, batchId);
+    expect((await db.select().from(incomeSources))[0]).toMatchObject({ name: "Job", netPerPaycheckCents: 200_000 });
+
+    const acct = (await addAccount(db, { name: "TD", type: "checking", balanceCents: 100_000, asOf: "2026-12-01" })).result;
+    await updateAccount(db, acct.id, { name: "TD Convenience", type: "checking", balanceCents: 100_000, minBalanceCents: 25_000, asOf: TODAY });
+    expect((await db.select().from(accounts).where(eq(accounts.id, acct.id)))[0]).toMatchObject({ name: "TD Convenience", minBalanceCents: 25_000 });
+    // unchanged balance: no new snapshot; changed: one more
+    expect(await db.select().from(balanceSnapshots).where(eq(balanceSnapshots.accountId, acct.id))).toHaveLength(1);
+    await updateAccount(db, acct.id, { name: "TD Convenience", type: "checking", balanceCents: 90_000, minBalanceCents: 25_000, asOf: TODAY });
+    expect(await latest(db, acct.id)).toBe(90_000);
+
+    const loan = (await addLoan(db, { name: "Loan", loanType: "student", studentLoanKind: "federal", balanceCents: 500_000, rate: 0.05, monthlyPaymentCents: 10_000 })).result;
+    await updateLoan(db, loan.id, { name: "Loan", loanType: "auto", studentLoanKind: "federal", pursuingPslf: true, balanceCents: 480_000, rate: 0.06, monthlyPaymentCents: 12_000, dueDay: 10 });
+    const l = (await db.select().from(loans).where(eq(loans.id, loan.id)))[0];
+    expect(l).toMatchObject({ loanType: "auto", rate: 0.06, studentLoanKind: null, pursuingPslf: false, dueDay: 10 });
+    expect(await latest(db, l.accountId)).toBe(480_000);
+
+    const bill = (await addRecurring(db, { name: "Phone", kind: "bill", amountCents: 5_000 })).result;
+    await updateRecurring(db, bill.id, { name: "Phone", kind: "bill", amountCents: 6_000, frequency: "monthly", nextChargeOn: "2026-12-20" });
+    expect((await db.select().from(recurringExpenses))[0]).toMatchObject({ amountCents: 6_000, nextChargeOn: "2026-12-20" });
+
+    const goal = (await addSavingsGoal(db, { name: "Trip", targetCents: 100_000 })).result;
+    await updateSavingsGoal(db, goal.id, { name: "Trip", targetCents: 150_000, monthlyContributionCents: 10_000 });
+    expect((await db.select().from(savingsGoals))[0]).toMatchObject({ targetCents: 150_000, monthlyContributionCents: 10_000 });
+  });
+
+  it("edits a card's details and re-dates its statement only when the statement changes", async () => {
+    const db = await freshDb();
+    await addCreditCard(db, { nickname: "Card", last4: "1234", balanceCents: 50_000, statementBalanceCents: 40_000, creditLimitCents: 500_000, apr: 0.25, statementDay: 20, dueDay: 15, asOf: "2026-12-01" });
+    const [card] = await db.select().from(creditCards);
+    expect(card.statementDate).toBe("2026-11-20");
+    await updateCreditCard(db, card.id, { nickname: "Renamed", last4: "1234", balanceCents: 50_000, statementBalanceCents: 40_000, creditLimitCents: 600_000, apr: 0.22, statementDay: 20, dueDay: 15, payStrategy: "minimum", asOf: "2026-12-25" });
+    const after = (await db.select().from(creditCards))[0];
+    expect(after).toMatchObject({ creditLimitCents: 600_000, apr: 0.22, payStrategy: "minimum", statementDate: "2026-11-20" });
+    expect((await db.select().from(accounts).where(eq(accounts.id, card.accountId)))[0].name).toBe("Renamed");
+    await updateCreditCard(db, card.id, { nickname: "Renamed", last4: "1234", balanceCents: 30_000, statementBalanceCents: 30_000, creditLimitCents: 600_000, apr: 0.22, statementDay: 20, dueDay: 15, asOf: "2026-12-25" });
+    expect((await db.select().from(creditCards))[0].statementDate).toBe("2026-12-20");
+    expect(await latest(db, card.accountId)).toBe(30_000);
+  });
+
+  it("edits a retirement account without changing its kind", async () => {
+    const db = await freshDb();
+    const r = (await addRetirementAccount(db, { kind: "401k", name: "401(k)", balanceCents: 100_000, matchRate: 1, matchUpToPct: 0.04 })).result;
+    await updateRetirementAccount(db, r.accountId, { kind: "roth_ira", name: "Work 401(k)", balanceCents: 120_000, matchRate: 0.5, matchUpToPct: 0.06, expectedReturn: 0.075 });
+    const a = (await db.select().from(accounts).where(eq(accounts.id, r.accountId)))[0];
+    expect(a).toMatchObject({ name: "Work 401(k)", type: "401k" });
+    expect((await db.select().from(retirementSettings))[0]).toMatchObject({ matchRate: 0.5, matchUpToPct: 0.06, expectedReturn: 0.075 });
+  });
+
+  it("refuses to edit something that's gone", async () => {
+    const db = await freshDb();
+    await expect(updateRecurring(db, 999, { name: "X", kind: "bill", amountCents: 1 })).rejects.toThrow(/isn't there anymore/);
+  });
+});
+
+describe("plan settings and setup skips", () => {
+  it("defaults, saves and undoes plan settings", async () => {
+    const db = await freshDb();
+    expect(await loadPlanSettings(db)).toEqual({ expectedReturn: 0.075, cushionMonths: 1.5, emergencyMonths: 3, spendingMonthlyCents: null });
+    const { batchId } = await savePlanSettings(db, { expectedReturn: 0.06, cushionMonths: 2, emergencyMonths: 6, spendingMonthlyCents: 80_000 });
+    expect(await loadPlanSettings(db)).toMatchObject({ expectedReturn: 0.06, spendingMonthlyCents: 80_000 });
+    await savePlanSettings(db, { expectedReturn: 0.07, cushionMonths: 2, emergencyMonths: 6, spendingMonthlyCents: null });
+    expect((await loadPlanSettings(db)).expectedReturn).toBe(0.07);
+    await revertBatch(db, batchId + 1);
+    expect((await loadPlanSettings(db)).expectedReturn).toBe(0.06);
+  });
+  it("remembers skipped setup steps", async () => {
+    const db = await freshDb();
+    await setStepSkipped(db, "loans", true);
+    await setStepSkipped(db, "housing", true);
+    await setStepSkipped(db, "loans", false);
+    expect(await loadSkippedSteps(db)).toEqual(["housing"]);
+  });
+});
+
+describe("spending estimate", () => {
+  it("averages the last full months with spending, leaving out bills; else uses spending limits", async () => {
+    const db = await freshDb();
+    const acct = (await addAccount(db, { name: "Checking", type: "checking", balanceCents: 0 })).result;
+    expect(await estimateSpending(db, [], TODAY, null)).toMatchObject({ source: "none", monthlyCents: 0 });
+    await setBudget(db, { category: "groceries", monthlyLimitCents: 40_000 });
+    expect(await estimateSpending(db, [], TODAY, null)).toMatchObject({ source: "limits", monthlyCents: 40_000 });
+    await addExpense(db, { date: "2026-10-03", amountCents: 30_000, category: "groceries", accountId: acct.id, description: "Market" });
+    await addExpense(db, { date: "2026-11-03", amountCents: 50_000, category: "groceries", accountId: acct.id, description: "Market" });
+    await addExpense(db, { date: "2026-11-04", amountCents: 1_599, category: "entertainment", accountId: acct.id, description: "Netflix" });
+    await addExpense(db, { date: "2026-11-05", amountCents: -5_000, category: "groceries", accountId: acct.id, description: "Refund" });
+    await addExpense(db, { date: "2026-12-02", amountCents: 99_000, category: "groceries", accountId: acct.id, description: "This month" });
+    const est = await estimateSpending(db, ["Netflix"], TODAY, null);
+    expect(est).toMatchObject({ source: "history", monthlyCents: 40_000 });
+    expect(est.detail).toBe("Your average for October 2026 – November 2026, not counting bills");
+    expect(await estimateSpending(db, [], TODAY, 12_300)).toMatchObject({ source: "override", monthlyCents: 12_300 });
+  });
+});
+
+describe("loadPlan", () => {
+  it("turns a profile into a paycheck plan with dated payments", async () => {
+    const db = await freshDb();
+    const checking = (await addAccount(db, { name: "TD", type: "checking", balanceCents: 300_000, minBalanceCents: 25_000 })).result;
+    await addAccount(db, { name: "Ally", type: "hysa", balanceCents: 200_000 });
+    await addIncome(db, { name: "Job", payFrequency: "biweekly", nextPayday: "2026-11-27", netPerPaycheckCents: 200_000, grossAnnualCents: 7_000_000 });
+    await addRecurring(db, { name: "Rent", kind: "bill", amountCents: 120_000, nextChargeOn: "2027-01-01", paidWithAccountId: checking.id });
+    await addRecurring(db, { name: "Gym", kind: "subscription", amountCents: 4_000 }); // no date
+    await addCreditCard(db, { nickname: "Visa", last4: "1111", balanceCents: 80_000, statementBalanceCents: 60_000, creditLimitCents: 500_000, apr: 0.27, statementDay: 20, dueDay: 15, payStrategy: "minimum", asOf: "2026-12-01" });
+    await addLoan(db, { name: "Student loan", loanType: "student", studentLoanKind: "federal", balanceCents: 1_500_000, rate: 0.055, monthlyPaymentCents: 15_000, dueDay: 28 });
+    await addRetirementAccount(db, { kind: "401k", name: "401(k)", balanceCents: 0, traditionalPct: 0.02, matchRate: 1, matchUpToPct: 0.05 });
+    await addRetirementAccount(db, { kind: "roth_ira", name: "Roth IRA", balanceCents: 0 });
+
+    const input = await loadPlanInput(db, { today: TODAY });
+    expect(input.checking).toEqual({ balanceCents: 300_000, minBalanceCents: 25_000, count: 1 });
+    expect(input.match).toMatchObject({ currentPct: 0.02, targetPct: 0.05, monthlyCostCents: 17_500 });
+    expect(input.roth?.rooms[0]).toMatchObject({ taxYear: 2026, roomLeftCents: 750_000 });
+    expect(input.scheduled.map((s) => [s.name, s.next, s.amountCents])).toEqual([
+      ["Visa", "2026-12-15", expect.any(Number)],
+      ["Student loan", "2026-12-28", 15_000],
+      ["Rent", "2027-01-01", 120_000],
+    ]);
+    expect(input.notes?.join(" ")).toMatch(/next charge date to Gym/);
+
+    const plan = await loadPlan(db, "paycheck", { today: TODAY });
+    expect(plan.periods[0].label).toBe("Paycheck on Dec 11, 2026");
+    expect(plan.beforeNextPay.dues).toEqual([]);
+    const kinds = plan.periods[0].steps.map((s) => s.kind);
+    expect(kinds[0]).toBe("match");
+    // 27% card beats 7.5%; the 5.5% student loan comes after the Roth
+    expect(plan.highRateDebts.map((d) => d.name)).toEqual(["Visa"]);
+    expect(plan.lowRateDebts.map((d) => d.name)).toEqual(["Student loan"]);
+    const month = await loadPlan(db, "month", { today: TODAY });
+    expect(month.periods[1].dues.map((d) => d.name)).toEqual(["Rent", "Visa", "Student loan"]);
+  });
+});
+
+describe("setup progress", () => {
+  it("counts a step done when something is added or it's skipped", async () => {
+    const { loadSetupProgress } = await import("./setup-progress");
+    const db = await freshDb();
+    expect(await loadSetupProgress(db)).toMatchObject({ doneCount: 0, totalCount: 7, complete: false, nextStep: "accounts" });
+    await addAccount(db, { name: "Checking", type: "checking", balanceCents: 0 });
+    await setStepSkipped(db, "income", true);
+    expect(await loadSetupProgress(db)).toMatchObject({ doneCount: 2, nextStep: "housing", skipped: ["income"] });
+  });
+});

@@ -8,6 +8,7 @@ import { Converter } from "./converter";
 import { formatAsOf, providerLabel, TREND_CURRENCIES } from "./helpers";
 import { RefreshButton } from "./refresh-button";
 import { TrendChart, type Histories } from "./trend-chart";
+import { FxWidget } from "@/components/fx-widget";
 import { PageSkeleton } from "@/components/page-skeleton";
 
 export default function CurrencyPage() {
@@ -72,6 +73,7 @@ async function CurrencyContent() {
         <RefreshButton />
       </div>
       <Converter rates={latest.rates} />
+      <FxWidget />
       <TrendChart histories={histories} />
     </div>
   );

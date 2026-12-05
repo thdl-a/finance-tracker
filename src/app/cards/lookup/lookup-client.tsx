@@ -104,8 +104,8 @@ export function LookupClient({ hasApiKey }: { hasApiKey: boolean }) {
         {!hasApiKey && (
           <div className="mb-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm dark:border-amber-800 dark:bg-amber-950">
             Automatic lookup isn&apos;t set up — that&apos;s optional. You can still enter the card&apos;s rewards yourself with “Start a blank draft”.
-            <Disclosure summary="For whoever set up this app" className="mt-2">
-              Add <code className="font-mono">ANTHROPIC_API_KEY</code> to <code className="font-mono">.env.local</code> and restart the app.
+            <Disclosure summary="Technical details" className="mt-2">
+              To turn on automatic lookup, add <code className="font-mono">ANTHROPIC_API_KEY</code> to <code className="font-mono">.env.local</code> and restart the app.
             </Disclosure>
           </div>
         )}
@@ -232,7 +232,7 @@ export function LookupClient({ hasApiKey }: { hasApiKey: boolean }) {
                       </td>
                       <td className="py-1 pr-2">
                         {r.kind === "fixed" ? (
-                          <Input list="category-keys" value={r.category} onChange={(e) => setRule(i, { category: e.target.value })} className="w-44 font-mono" aria-label="Category key" placeholder="groceries or merchant:name" />
+                          <Input list="category-keys" value={r.category} onChange={(e) => setRule(i, { category: e.target.value })} className="w-44 font-mono" aria-label="Category" placeholder="groceries or merchant:name" />
                         ) : (
                           <Input value={r.eligible} onChange={(e) => setRule(i, { eligible: e.target.value })} className="w-44 font-mono" aria-label="Eligible categories" placeholder="dining, gas, groceries" />
                         )}

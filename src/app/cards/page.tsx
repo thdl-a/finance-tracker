@@ -24,8 +24,8 @@ export default function CardsPage() {
         subtitle="Which card to use for what, plus special rates and bonuses."
         actions={
           <>
-            <ButtonLink href="/setup?step=cards">Add a card</ButtonLink>
-            <ButtonLink variant="secondary" href="/cards/lookup">Find a card&apos;s rewards</ButtonLink>
+            <ButtonLink href="/setup?step=cards">Add card</ButtonLink>
+            <ButtonLink variant="secondary" href="/cards/lookup">Look up a card</ButtonLink>
           </>
         }
       />
@@ -103,7 +103,7 @@ function YourCards({ data }: { data: RewardsData }) {
       <ul className="divide-y divide-slate-200 dark:divide-slate-800">
         {data.views.map((v) => (
           <li key={v.card.id} className="py-3 text-sm">
-            <div className="flex flex-wrap items-baseline gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <span className="font-medium">{v.engine.name}</span>
               {v.product?.confidence && v.product.confidence !== "verified" && (
                 <span className="rounded bg-amber-100 px-1.5 text-xs text-amber-900 dark:bg-amber-900 dark:text-amber-100" title="These rewards haven't been confirmed with the card company. Check your cardmember agreement.">
@@ -111,6 +111,9 @@ function YourCards({ data }: { data: RewardsData }) {
                 </span>
               )}
               <span className="ml-auto text-xs text-slate-500 dark:text-slate-400">est. rewards this year {formatMoney(data.earnedYtd.get(v.card.id) ?? 0)}</span>
+              <ButtonLink variant="secondary" size="sm" href={`/setup?step=cards&edit=${v.card.id}`} aria-label={`Edit card ${v.engine.name}`}>
+                Edit card
+              </ButtonLink>
             </div>
             {(() => {
               const pay = statementPayment({ ...v.card, balanceCents: v.balanceCents, today: data.today });

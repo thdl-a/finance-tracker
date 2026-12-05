@@ -35,7 +35,7 @@ async function HistoryContent({ searchParams }: { searchParams: Promise<{ blocke
     <div className="grid gap-6 lg:grid-cols-[1fr_22rem]">
       {blocked && !blocked.revertedByBatchId && (
         <p role="alert" className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm lg:col-span-2 dark:bg-amber-950">
-          Couldn&apos;t {blocked.revertOfBatchId ? "redo" : "undo"} “{blocked.label}”: some of its records were changed again later. Use its button below to see your options, or leave it.
+          Couldn&apos;t {blocked.revertOfBatchId ? "redo" : "undo"} “{blocked.label}”: you changed some of it again later, so it can&apos;t be done on its own. Use its button below to see your options, or leave it as it is.
         </p>
       )}
       <Card title="Changes">

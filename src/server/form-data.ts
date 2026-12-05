@@ -55,6 +55,12 @@ const LABELS: Record<string, string> = {
   homeInsurance: "Home insurance",
   hoa: "HOA / condo fees",
   homeValue: "Home value",
+  minBalance: "Minimum balance to avoid fees",
+  minBalanceCents: "Minimum balance to avoid fees",
+  cushionMonths: "Months of expenses to keep in checking",
+  emergencyMonths: "Months of expenses in your emergency fund",
+  spendingMonthly: "Everyday spending per month",
+  spendingMonthlyCents: "Everyday spending per month",
   fee: "Transfer fee",
   original: "Original purchase amount",
   spendTarget: "Spend required",
@@ -99,7 +105,7 @@ const LABELS: Record<string, string> = {
   monthlyLimitCents: "Monthly limit",
 };
 
-const RATE_KEYS = new Set(["apr", "rate", "promoApr", "retroApr", "annualRate", "apy", "traditionalPct", "rothPct", "matchUpToPct", "expectedReturn", "vestedPct"]);
+const RATE_KEYS = new Set(["expectedReturn", "apr", "rate", "promoApr", "retroApr", "annualRate", "apy", "traditionalPct", "rothPct", "matchUpToPct", "expectedReturn", "vestedPct"]);
 const DAY_KEYS = new Set(["statementDay", "dueDay"]);
 
 const label = (key: string) => LABELS[key] ?? key.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/Cents$/, "").replace(/^./, (c) => c.toUpperCase());
@@ -160,7 +166,7 @@ function issueMessage(i: ZodError["issues"][number]): string {
       else msg = `${name} must be at least ${raw.minimum}.`;
       break;
     case "too_big":
-      if (RATE_KEYS.has(key)) msg = `${name} must be between 0% and 100%.`;
+      if (RATE_KEYS.has(key)) msg = `${name} must be between 0% and ${+(Number(raw.maximum ?? 1) * 100).toFixed(2)}%.`;
       else if (DAY_KEYS.has(key)) msg = `${name} must be a day from 1 to 31.`;
       else if (raw.origin === "string") msg = `${name} is too long (${raw.maximum} characters at most).`;
       else msg = `${name} must be at most ${raw.maximum}.`;

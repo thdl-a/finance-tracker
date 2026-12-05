@@ -7,13 +7,14 @@ test("card setup: statement balance, pay strategy and a deferred-interest promo 
   await page.getByLabel("Nickname").fill("Store card");
   await page.getByLabel("Last 4 digits").fill("9876");
   await page.getByLabel("Current balance").fill("1200");
-  await page.getByLabel(/^Statement balance/).fill("1000");
   await page.getByLabel("Credit limit").fill("3000");
   await page.getByLabel("Interest rate (APR)").fill("29.99");
-  await page.getByLabel(/^Day your statement closes/).fill("20");
   await page.getByLabel("Payment due day").fill("15");
+  await page.getByText("More options").click();
+  await page.getByLabel(/^Statement balance/).fill("1000");
+  await page.getByLabel(/^Day your statement closes/).fill("20");
   await page.getByLabel("I usually pay").selectOption("minimum");
-  await page.getByText("Optional: special rate on this card").click();
+  await page.getByText("Is part of this balance on a 0% or special offer?").click();
   await page.locator('select[name="promoKind"]').selectOption("deferred_interest");
   const year = String(new Date().getFullYear() + 1);
   await page.getByLabel("Ends on month").selectOption("6");

@@ -12,7 +12,7 @@ export default function ImportPage() {
     <>
       <PageHeader
         title="Import spending"
-        subtitle="Optional — saves typing. On your bank's website find 'Download transactions', choose CSV, then add the file here."
+        subtitle="Optional, and it saves typing. On your bank's website, look for “Download transactions” and choose CSV (a spreadsheet file), then add that bank file here."
       />
       <Disclosure summary="How this works" className="mb-6">
         <p className="text-sm text-slate-600 dark:text-slate-300">

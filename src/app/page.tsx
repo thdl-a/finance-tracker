@@ -1,153 +1,236 @@
 import Link from "next/link";
-import { StatementDue } from "@/components/statement-due";
 import { Suspense } from "react";
 import { requireProfile } from "@/server/profile-context";
-import { loadDashboard } from "@/services/dashboard";
-import { loadHousing } from "@/services/housing";
-import { formatDate, today as todayFn } from "@/core/dates";
-import { formatMoney } from "@/core/money";
-import { categoryLabel } from "@/core/categories";
-import { ButtonLink, Card, Empty, PageHeader } from "@/components/ui";
-import { FxWidget } from "@/components/fx-widget";
-import { NetWorthChart } from "@/components/net-worth-chart";
+import { loadPlan, loadSetAside } from "@/services/plan";
+import { loadSetupProgress } from "@/services/setup-progress";
+import { formatDate } from "@/core/dates";
+import { formatMoney, formatPct } from "@/core/money";
+import type { Plan, PlanView } from "@/core/plan";
+import { ButtonLink, Card, cx, Disclosure, Empty, PageHeader } from "@/components/ui";
 import { PageSkeleton } from "@/components/page-skeleton";
+import { DuesList, PeriodPlan } from "./_plan/period";
+import { PlanSettingsForm } from "./_plan/settings-form";
 
-export default function DashboardPage() {
+export default function PlanPage({ searchParams }: PageProps<"/">) {
   return (
-    <Suspense fallback={<PageSkeleton />}>
-      <Dashboard />
+    <Suspense fallback={<PageSkeleton cards={3} />}>
+      <PlanContent searchParams={searchParams} />
     </Suspense>
   );
 }
 
-function Stat({ label, value, hint }: { label: string; value: string; hint?: string }) {
+function ViewToggle({ view }: { view: PlanView }) {
+  const item = (v: PlanView, label: string) => (
+    <Link
+      href={v === "paycheck" ? "/" : "/?view=month"}
+      aria-current={view === v ? "page" : undefined}
+      className={cx(
+        "rounded-md px-3 py-1.5 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600/40",
+        view === v ? "bg-white text-slate-900 shadow-sm dark:bg-slate-700 dark:text-white" : "text-slate-700 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white",
+      )}
+    >
+      {label}
+    </Link>
+  );
   return (
-    <Card>
-      <p className="text-xs font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">{label}</p>
-      <p className="mt-1 text-2xl font-semibold tabular-nums">{value}</p>
-      {hint && <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{hint}</p>}
+    <nav aria-label="Plan view" className="inline-flex rounded-lg bg-slate-100 p-1 dark:bg-slate-800">
+      {item("paycheck", "Per paycheck")}
+      {item("month", "Per month")}
+    </nav>
+  );
+}
+
+async function PlanContent({ searchParams }: { searchParams: PageProps<"/">["searchParams"] }) {
+  const view: PlanView = (await searchParams).view === "month" ? "month" : "paycheck";
+  const { profile, db } = await requireProfile();
+  const [plan, progress, aside] = await Promise.all([loadPlan(db, view, { birthYear: profile.birthYear }), loadSetupProgress(db), loadSetAside(db)]);
+
+  const header = (
+    <PageHeader
+      title="Your plan"
+      subtitle={view === "paycheck" ? "What to do with each paycheck, in order. It updates whenever you change a balance or a bill." : "What to do each month, in order. It updates whenever you change a balance or a bill."}
+      actions={<ViewToggle view={view} />}
+    />
+  );
+
+  if (plan.monthlyIncomeCents === 0) {
+    return (
+      <>
+        {header}
+        <Empty action={<ButtonLink size="lg" href={progress.doneCount === 0 ? "/setup" : "/setup?step=income"}>{progress.doneCount === 0 ? "Start setup" : "Add your pay"}</ButtonLink>}>
+          Your plan shows where each paycheck should go: bills first, then a cushion, savings, debt and investing, in the order that helps you most. Start by adding your accounts and take-home pay. It takes about 15 minutes, and you can stop any time.
+        </Empty>
+      </>
+    );
+  }
+
+  const [first, ...rest] = plan.periods;
+  return (
+    <>
+      {header}
+      <div className="grid gap-6">
+        {!progress.complete && progress.nextStep && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 dark:border-blue-900 dark:bg-blue-950">
+            <p className="text-sm text-blue-950 dark:text-blue-100">
+              <span className="font-semibold">
+                Finish setup ({progress.doneCount}/{progress.totalCount})
+              </span>{" "}
+              — the more you add, the more accurate this plan is.
+            </p>
+            <ButtonLink size="sm" href={`/setup?step=${progress.nextStep}`}>
+              Continue setup
+            </ButtonLink>
+          </div>
+        )}
+
+        {plan.notes.length > 0 && (
+          <Card title="To make this plan more accurate">
+            <ul className="list-disc space-y-1 pl-5 text-sm text-slate-700 dark:text-slate-300">
+              {plan.notes.map((n) => (
+                <li key={n}>{n}</li>
+              ))}
+            </ul>
+          </Card>
+        )}
+
+        <BeforeNextPay plan={plan} />
+
+        {first && (
+          <Card title={first.label}>
+            <PeriodPlan p={first} view={view} />
+          </Card>
+        )}
+
+        {rest.length > 0 && (
+          <section aria-labelledby="later" className="grid gap-3">
+            <h2 id="later" className="text-lg font-semibold">
+              {view === "paycheck" ? "Next paychecks" : "Next months"}
+            </h2>
+            {rest.map((p) => (
+              <div key={p.key} className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+                <Disclosure
+                  summary={
+                    <span>
+                      {p.label} · {formatMoney(p.incomeCents)}
+                      {p.steps[0] && <span className="font-normal text-slate-600 dark:text-slate-400"> · first: {p.steps[0].label.toLowerCase()}</span>}
+                    </span>
+                  }
+                >
+                  <PeriodPlan p={p} view={view} />
+                </Disclosure>
+              </div>
+            ))}
+          </section>
+        )}
+
+        <HowItDecides plan={plan} />
+
+        <Card title="Your monthly numbers">
+          <dl className="grid gap-x-8 gap-y-2 text-sm sm:grid-cols-2">
+            <Row label="Take-home pay" value={formatMoney(plan.monthlyIncomeCents)} />
+            <Row label="Bills & subscriptions" value={formatMoney(plan.expenseParts.billsCents)} />
+            <Row label="Everyday spending" value={formatMoney(plan.expenseParts.spendingCents)} hint={plan.spending.detail} />
+            <Row label="Minimum payments on debts" value={formatMoney(plan.expenseParts.minimumsCents)} />
+            <Row label="Monthly expenses" value={formatMoney(plan.monthlyExpensesCents)} strong />
+            <Row label="Left over" value={formatMoney(plan.monthlyIncomeCents - plan.monthlyExpensesCents)} strong />
+          </dl>
+          {aside.count > 0 && (
+            <p className="mt-4 text-sm text-slate-700 dark:text-slate-300">
+              Save {formatMoney(aside.monthlyCents)} a month for yearly and quarterly bills
+              {aside.next && ` (next: ${aside.next.name}, ${formatMoney(aside.next.amountCents)} on ${formatDate(aside.next.date)})`}. It&apos;s already part of the bills line above.
+            </p>
+          )}
+          {plan.spending.source !== "history" && plan.spending.source !== "override" && (
+            <p className="mt-3 text-sm text-slate-600 dark:text-slate-400">
+              Everyday spending is a guess until you log some spending. <Link className="underline" href="/expenses">Add spending</Link> or set your own figure in Plan settings below.
+            </p>
+          )}
+        </Card>
+
+        <Card title="Plan settings">
+          <PlanSettingsForm settings={plan.settings} estimateText={plan.spending.source === "override" ? "" : `Estimate now: ${formatMoney(plan.spending.monthlyCents)}. ${plan.spending.detail}.`} />
+        </Card>
+      </div>
+    </>
+  );
+}
+
+function Row({ label, value, hint, strong }: { label: string; value: string; hint?: string; strong?: boolean }) {
+  return (
+    <div className="flex items-baseline justify-between gap-4 border-b border-slate-100 py-1.5 dark:border-slate-800">
+      <dt className={cx("text-slate-700 dark:text-slate-300", strong && "font-semibold text-slate-900 dark:text-slate-100")}>
+        {label}
+        {hint && <span className="block text-xs text-slate-600 dark:text-slate-400">{hint}</span>}
+      </dt>
+      <dd className={cx("tabular-nums", strong && "font-semibold")}>{value}</dd>
+    </div>
+  );
+}
+
+function BeforeNextPay({ plan }: { plan: Plan }) {
+  const b = plan.beforeNextPay;
+  if (!b.until) return null;
+  const hasSomething = b.dues.length > 0 || b.moveToSavingsCents > 0;
+  return (
+    <Card title={`Before your next paycheck (${formatDate(b.until)})`}>
+      {b.shortCents > 0 && (
+        <p role="alert" className="mb-3 rounded-lg border border-rose-300 bg-rose-50 px-3 py-2 text-sm text-rose-900 dark:border-rose-800 dark:bg-rose-950 dark:text-rose-200">
+          Checking has {formatMoney(b.checkingCents)} but {formatMoney(b.knownCents)} is due. Move {formatMoney(b.shortCents)} from savings, or pay the minimum on a card for now.
+        </p>
+      )}
+      <DuesList dues={b.dues} empty="Nothing with a due date before then." />
+      {b.moveToSavingsCents > 0 && (
+        <p className="mt-3 rounded-lg bg-green-50 px-3 py-2 text-sm text-green-900 dark:bg-green-950 dark:text-green-200">
+          Checking has more than you need. Move <strong>{formatMoney(b.moveToSavingsCents)}</strong> to savings. That still leaves your {formatMoney(plan.cushion.targetCents)} cushion and what&apos;s due above.
+        </p>
+      )}
+      {hasSomething && b.shortCents === 0 && <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">Paid from what&apos;s in checking now ({formatMoney(b.checkingCents)}).</p>}
     </Card>
   );
 }
 
-const SEVERITY = { critical: "border-rose-300 bg-rose-50 dark:bg-rose-950", warning: "border-amber-300 bg-amber-50 dark:bg-amber-950", info: "border-slate-200 bg-white dark:bg-slate-900" };
-
-async function Dashboard() {
-  const { profile, db } = await requireProfile();
-  const d = await loadDashboard(db);
-  const housing = await loadHousing(db, todayFn());
-
+function HowItDecides({ plan }: { plan: Plan }) {
+  const s = plan.settings;
+  const months = (n: number) => `${+n.toFixed(2)} month${n === 1 ? "" : "s"}`;
+  const debts = (list: Plan["highRateDebts"]) => list.map((d) => `${d.name} (${formatPct(d.apr)})`).join(", ");
   return (
-    <>
-      <PageHeader title={`Hi, ${profile.name}`} subtitle="Based on the balances you last entered." />
-      {d.isEmpty ? (
-        <Empty action={<ButtonLink size="lg" href="/setup">Start setup</ButtonLink>}>
-          Let&apos;s get started. Add your income, accounts, cards, loans and bills — about 15–20 minutes, and you can stop and come back any time.
-        </Empty>
-      ) : (
-        <div className="grid gap-6">
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <Stat label="Net worth" value={formatMoney(d.netWorth.netWorthCents)} hint={`${formatMoney(d.netWorth.assetsCents)} assets`} />
-            <Stat label="Total debt" value={formatMoney(d.netWorth.liabilitiesCents)} hint={`${d.cards.length} cards · ${d.loanCount} loans`} />
-            <Stat
-              label="Credit used"
-              value={`${Math.round(d.utilization.overall * 100)}%`}
-              hint={`${formatMoney(d.utilization.totalBalanceCents)} of ${formatMoney(d.utilization.totalLimitCents)} in total limits — under 30% helps your credit score`}
-            />
-            <Stat label="Left over each month" value={formatMoney(d.cashFlow.leftoverCents)} hint={`after bills, from ${formatMoney(d.cashFlow.incomeCents)} take-home`} />
-          </div>
-          <p className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
-            {housing && (
-              <span className={housing.pctOfTakeHome != null && housing.pctOfTakeHome > 0.3 ? "text-amber-700 dark:text-amber-400" : undefined}>
-                Housing: {formatMoney(housing.monthlyCostCents)}/mo
-                {housing.pctOfTakeHome != null && ` · ${Math.round(housing.pctOfTakeHome * 100)}% of take-home`}
-                {housing.leaseDaysLeft != null && housing.leaseDaysLeft <= 60 && (
-                  <span className="ml-2 font-medium text-amber-700 dark:text-amber-400">
-                    {housing.leaseDaysLeft >= 0 ? `Lease ends in ${housing.leaseDaysLeft} day${housing.leaseDaysLeft === 1 ? "" : "s"}` : "Lease has ended"}
-                  </span>
-                )}
-              </span>
-            )}
-            <Link href="/expenses" className="font-medium underline">
-              Add spending
-            </Link>
-          </p>
-          {d.thisQuarter.length > 0 && (
-            <p className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
-              <Link href="/cards" className="font-medium underline">
-                5% bonus this season:
-              </Link>
-              {d.thisQuarter.map((q) => (
-                <span key={q.cardName}>
-                  {q.cardName}: {q.categories.join(", ")}{" "}
-                  {q.activated ? (
-                    <span className="text-green-700 dark:text-green-400">✓</span>
-                  ) : (
-                    <span className="text-amber-700 dark:text-amber-400">(turn it on{q.activateBy ? ` by ${formatDate(q.activateBy)}` : ""})</span>
-                  )}
-                </span>
-              ))}
-            </p>
-          )}
-          {d.netWorthSeries.length >= 2 && (
-            <Card title="Net worth over time">
-              <NetWorthChart data={d.netWorthSeries} />
-            </Card>
-          )}
-          <Suspense fallback={null}>
-            <FxWidget />
-          </Suspense>
-          {d.setAside.monthlyCents > 0 && (
-            <p className="text-sm">
-              Save <span className="font-medium tabular-nums">{formatMoney(d.setAside.monthlyCents)} a month</span> for yearly and quarterly bills
-              {d.setAside.next && (
-                <>
-                  {" "}
-                  · next: {d.setAside.next.name} {formatMoney(d.setAside.next.amountCents)} on {formatDate(d.setAside.next.date)}
-                </>
-              )}
-            </p>
-          )}
-          {d.cards.some((c) => c.statementPayment) && (
-            <Card title="Card payments due">
-              <ul className="grid gap-1 text-sm">
-                {d.cards
-                  .filter((c) => c.statementPayment)
-                  .map((c) => (
-                    <li key={c.id}>
-                      {c.name}: <StatementDue p={c.statementPayment!} autopay={c.autopay} />
-                    </li>
-                  ))}
-              </ul>
-            </Card>
-          )}
-          {d.budgetAlerts.length > 0 && (
-            <Card title="Spending limits" actions={<Link href="/expenses" className="text-xs underline">All spending limits</Link>}>
-              <ul className="grid gap-1 text-sm">
-                {d.budgetAlerts.map((b) => (
-                  <li key={b.category} className={b.over ? "text-rose-600" : "text-amber-700 dark:text-amber-400"}>
-                    {categoryLabel(b.category)}: {formatMoney(b.spentCents)} of {formatMoney(b.limitCents)} ({Math.round(b.ratio * 100)}%{b.over ? ", over" : ""})
-                  </li>
-                ))}
-              </ul>
-            </Card>
-          )}
-          <Card title="Alerts">
-            {d.alerts.length === 0 ? (
-              <p className="text-sm text-slate-500 dark:text-slate-400">Nothing needs attention right now.</p>
-            ) : (
-              <ul className="grid gap-2">
-                {d.alerts.map((a, i) => (
-                  <li key={i} className={`rounded-lg border px-3 py-2 text-sm ${SEVERITY[a.severity]}`}>
-                    <span className="font-semibold">{a.severity === "critical" ? "Urgent: " : a.severity === "warning" ? "Heads up: " : ""}</span>
-                    {a.message}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Card>
-        </div>
-      )}
-    </>
+    <Card title="How the plan decides">
+      <ol className="list-decimal space-y-2 pl-5 text-sm text-slate-700 dark:text-slate-300">
+        <li>
+          <strong>Bills, everyday spending and minimum payments</strong> always come first, so nothing is late. Store financing that charges back-interest gets paid off before its deadline.
+        </li>
+        <li>
+          <strong>A 0% or special rate ending soon</strong> gets cleared before the normal rate starts, when that rate is above {formatPct(s.expectedReturn)}.
+        </li>
+        <li>
+          <strong>Your 401(k) employer match</strong>: free money, usually a 50–100% return.
+        </li>
+        <li>
+          <strong>Checking cushion</strong>: {months(s.cushionMonths)} of expenses
+          {plan.cushion.fromMinimum ? `, raised to your bank's ${formatMoney(plan.cushion.minBalanceCents)} minimum` : ""} = {formatMoney(plan.cushion.targetCents)}. You have {formatMoney(plan.cushion.balanceCents)}.
+        </li>
+        <li>
+          <strong>Emergency fund in savings</strong>: {months(s.emergencyMonths)} of expenses = {formatMoney(plan.emergency.targetCents)}. You have {formatMoney(plan.emergency.balanceCents)}. Then your own savings goals.
+        </li>
+        <li>
+          <strong>Debts charging more than {formatPct(s.expectedReturn)}</strong> (what investing is expected to earn), highest rate first
+          {plan.highRateDebts.length ? `: ${debts(plan.highRateDebts)}` : ": none right now"}.
+        </li>
+        <li>
+          <strong>Roth IRA</strong>, up to the yearly limit.
+        </li>
+        <li>
+          <strong>More 401(k)</strong>, up to the yearly limit (set at work).
+        </li>
+        <li>
+          <strong>Debts charging {formatPct(s.expectedReturn)} or less</strong>
+          {plan.lowRateDebts.length ? `: ${debts(plan.lowRateDebts)}` : ": none right now"}. Investing is expected to earn more than they cost, so they get only their minimum until the steps above are done.
+        </li>
+        <li>
+          <strong>Anything left</strong> goes to extra savings.
+        </li>
+      </ol>
+      <p className="mt-3 text-sm text-slate-600 dark:text-slate-400">Change the expected growth, cushion or emergency fund in Plan settings. This is a guide, not financial advice.</p>
+    </Card>
   );
 }

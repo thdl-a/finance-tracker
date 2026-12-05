@@ -9,7 +9,10 @@ import type { DebtItem } from "@/services/debt";
 
 const money = (c: number) => formatMoney(c);
 
-export const STRATEGY_LABEL: Record<Strategy, string> = { avalanche: "Highest interest first", snowball: "Smallest balance first" };
+export const STRATEGY_LABEL: Record<Strategy, string> = {
+  avalanche: "Highest interest first",
+  snowball: "Smallest balance first",
+};
 
 /** "I can add $X/month": minimums only vs minimums + X, per strategy. */
 export function ExtraPanel({ debts, minimumsCents, today }: { debts: DebtItem[]; minimumsCents: number; today: ISODate }) {
@@ -30,7 +33,15 @@ export function ExtraPanel({ debts, minimumsCents, today }: { debts: DebtItem[];
     <Card title="What if I add extra each month?">
       <label className="flex flex-wrap items-center gap-2 text-sm">
         I can add $
-        <Input type="number" min={0} step="1" value={text} onChange={(e) => setText(e.target.value)} className="w-28" aria-label="Extra per month in dollars" />
+        <Input
+          type="number"
+          min={0}
+          step="1"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          className="w-28"
+          aria-label="Extra per month in dollars"
+        />
         a month on top of your minimum payments ({money(minimumsCents)})
       </label>
       <div className="mt-3 grid gap-3 sm:grid-cols-2">
@@ -44,12 +55,16 @@ export function ExtraPanel({ debts, minimumsCents, today }: { debts: DebtItem[];
                 <div>
                   <dt className="text-xs text-slate-500 dark:text-slate-400">Debt-free date</dt>
                   <dd className="font-semibold tabular-nums">{formatDate(addMonths(today, more.months))}</dd>
-                  <dd className="text-xs text-slate-500 dark:text-slate-400">{base.feasible ? `was ${formatDate(addMonths(today, base.months))}` : "minimums never pay it off"}</dd>
+                  <dd className="text-xs text-slate-500 dark:text-slate-400">
+                    {base.feasible ? `was ${formatDate(addMonths(today, base.months))}` : "minimums never pay it off"}
+                  </dd>
                 </div>
                 <div>
                   <dt className="text-xs text-slate-500 dark:text-slate-400">You&apos;d save</dt>
                   <dd className="font-semibold tabular-nums">
-                    {base.feasible ? `${base.months - more.months} months sooner · ${money(base.totalInterestCents - more.totalInterestCents)} less interest` : "—"}
+                    {base.feasible
+                      ? `${base.months - more.months} months sooner · ${money(base.totalInterestCents - more.totalInterestCents)} less interest`
+                      : "—"}
                   </dd>
                 </div>
               </dl>
@@ -92,7 +107,14 @@ function CardTarget({ card, today }: { card: DebtItem; today: ISODate }) {
       </div>
       <label className="flex items-center gap-2">
         By
-        <Input type="date" value={date} min={addMonths(today, 1)} onChange={(e) => e.target.value && setDate(e.target.value)} className="w-40" aria-label={`Pay off ${card.name} by`} />
+        <Input
+          type="date"
+          value={date}
+          min={addMonths(today, 1)}
+          onChange={(e) => e.target.value && setDate(e.target.value)}
+          className="w-40"
+          aria-label={`Pay off ${card.name} by`}
+        />
       </label>
       <p className="tabular-nums">
         {needed == null ? (

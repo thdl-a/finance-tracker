@@ -28,52 +28,79 @@ export function RotatingGrid({ data, drafts, lookupOk }: { data: RewardsData; dr
   if (programs.length === 0) return null;
   const today = data.today;
   const cols = columns(today);
+  const isCurrent = (c: Col) => c.start <= today && today <= c.end;
+  const nowCols = cols.filter(isCurrent);
+  const otherCols = cols.filter((c) => !isCurrent(c));
+  const table = (list: Col[]) => <GridTable cols={list} programs={programs} today={today} drafts={drafts} lookupOk={lookupOk} />;
 
   return (
     <Card title="Rotating categories">
-      <p className="mb-3 text-xs text-slate-500 dark:text-slate-400">
+      <p className="mb-3 text-sm text-slate-600 dark:text-slate-400">
         Filled in from the app&apos;s quarterly calendar{lookupOk ? ", and looked up automatically about a month before each quarter (you approve before it's used)" : ""}. Turn on the bonus on your card&apos;s website, then tick it here.
       </p>
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[56rem] table-fixed border-separate border-spacing-1 text-sm">
-          <thead>
-            <tr className="text-left text-xs uppercase text-slate-500 dark:text-slate-400">
-              <th className="w-44 px-2">Card</th>
-              {cols.map((c) => {
-                const current = c.start <= today && today <= c.end;
-                return (
-                  <th key={c.start} className={cx("rounded px-2 py-1", current && "bg-slate-100 text-slate-900 dark:bg-slate-800 dark:text-slate-100")}>
-                    {QUARTER_MONTHS[c.quarter - 1]} {c.year}
-                    {current && <span className="block font-normal normal-case">now</span>}
-                  </th>
-                );
-              })}
-            </tr>
-          </thead>
-          <tbody>
-            {programs.map(({ product, cards }) => {
-              const tpl = product.rotating!;
+      {nowCols.length > 0 ? table(nowCols) : null}
+      {otherCols.length > 0 && (
+        <Disclosure summary="Other quarters" className="mt-3" open={nowCols.length === 0}>
+          {table(otherCols)}
+        </Disclosure>
+      )}
+    </Card>
+  );
+}
+
+function GridTable({
+  cols,
+  programs,
+  today,
+  drafts,
+  lookupOk,
+}: {
+  cols: Col[];
+  programs: ReturnType<typeof rotatingPrograms>;
+  today: string;
+  drafts: Map<string, DraftRecord>;
+  lookupOk: boolean;
+}) {
+  return (
+    <div className="overflow-x-auto">
+      <table className={cx("w-full table-fixed border-separate border-spacing-1 text-sm", cols.length > 1 ? "min-w-[56rem]" : "min-w-[28rem]")}>
+        <thead>
+          <tr className="text-left text-xs uppercase text-slate-500 dark:text-slate-400">
+            <th className="w-44 px-2">Card</th>
+            {cols.map((c) => {
+              const current = c.start <= today && today <= c.end;
               return (
-                <tr key={product.id} className="align-top">
-                  <td className="px-2 py-2">
-                    <p className="font-medium">{product.name}</p>
-                    <p className="text-xs text-slate-500 dark:text-slate-400">
-                      {formatPct(tpl.rate)}
-                      {tpl.capCents ? ` on ${formatMoney(tpl.capCents)}/${tpl.capPeriod}` : ""}
-                      {tpl.requiresActivation ? (tpl.activationRetroactive === false ? " · turn on the bonus before spending" : " · turn on the bonus each quarter") : ""}
-                    </p>
-                    <p className="text-xs text-slate-500 dark:text-slate-400">{cards.map((v) => `••${v.card.last4}`).join(", ")}</p>
-                  </td>
-                  {cols.map((c) => (
-                    <QuarterCell key={c.start} col={c} today={today} productId={product.id} cards={cards} drafts={drafts} lookupOk={lookupOk} />
-                  ))}
-                </tr>
+                <th key={c.start} className={cx("rounded px-2 py-1", current && "bg-slate-100 text-slate-900 dark:bg-slate-800 dark:text-slate-100")}>
+                  {QUARTER_MONTHS[c.quarter - 1]} {c.year}
+                  {current && <span className="block font-normal normal-case">now</span>}
+                </th>
               );
             })}
-          </tbody>
-        </table>
-      </div>
-    </Card>
+          </tr>
+        </thead>
+        <tbody>
+          {programs.map(({ product, cards }) => {
+            const tpl = product.rotating!;
+            return (
+              <tr key={product.id} className="align-top">
+                <td className="px-2 py-2">
+                  <p className="font-medium">{product.name}</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    {formatPct(tpl.rate)}
+                    {tpl.capCents ? ` on ${formatMoney(tpl.capCents)}/${tpl.capPeriod}` : ""}
+                    {tpl.requiresActivation ? (tpl.activationRetroactive === false ? " · turn on the bonus before spending" : " · turn on the bonus each quarter") : ""}
+                  </p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">{cards.map((v) => `••${v.card.last4}`).join(", ")}</p>
+                </td>
+                {cols.map((c) => (
+                  <QuarterCell key={c.start} col={c} today={today} productId={product.id} cards={cards} drafts={drafts} lookupOk={lookupOk} />
+                ))}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
   );
 }
 

@@ -12,8 +12,15 @@ import {
   addRetirementAccount,
   addSavingsGoal,
   deleteRecord,
+  updateAccount,
   updateBalances,
   updateCardSettings,
+  updateCreditCard,
+  updateIncome,
+  updateLoan,
+  updateRecurring,
+  updateRetirementAccount,
+  updateSavingsGoal,
   type DeletableKind,
 } from "@/services/setup";
 
@@ -30,10 +37,17 @@ async function run(label: string, fn: () => Promise<unknown>): Promise<ActionSta
   return { ok: `${label} saved. Changed your mind? Use Undo in the sidebar.` };
 }
 
+/**
+ * Every "add" action below also edits: a form with a hidden `id` field (the record's id; for
+ * retirement accounts the account id) updates that record instead of adding a new one.
+ */
+const editId = (fd: FormData) => int(fd, "id");
+
 export async function addIncomeAction(_: ActionState, fd: FormData): Promise<ActionState> {
   const { db } = await requireProfile();
-  return run("Income", () =>
-    addIncome(db, {
+  const id = editId(fd);
+  return run("Income", () => {
+    const v = {
       name: s(fd, "name") ?? "",
       kind: (s(fd, "kind") ?? "salary") as "salary",
       grossAnnualCents: money(fd, "gross"),
@@ -48,27 +62,49 @@ export async function addIncomeAction(_: ActionState, fd: FormData): Promise<Act
       taxesCents: money(fd, "taxes"),
       otherDeductionsCents: money(fd, "otherDeductions"),
       depositAccountId: int(fd, "depositAccountId"),
-    }),
-  );
+    };
+    return id ? updateIncome(db, id, v) : addIncome(db, v);
+  });
 }
 
 export async function addAccountAction(_: ActionState, fd: FormData): Promise<ActionState> {
   const { db } = await requireProfile();
-  return run("Account", () =>
-    addAccount(db, {
+  const id = editId(fd);
+  return run("Account", () => {
+    const v = {
       name: s(fd, "name") ?? "",
       type: (s(fd, "type") ?? "checking") as "checking",
       institution: s(fd, "institution"),
       balanceCents: money(fd, "balance") ?? 0,
       annualRate: pct(fd, "apy"),
-    }),
-  );
+      minBalanceCents: money(fd, "minBalance"),
+    };
+    return id ? updateAccount(db, id, v) : addAccount(db, v);
+  });
 }
 
 export async function addCardAction(_: ActionState, fd: FormData): Promise<ActionState> {
   const { db } = await requireProfile();
   const promoKind = s(fd, "promoKind");
+  const id = editId(fd);
   return run("Card", async () => {
+    if (id) {
+      // Special rates are edited on the Cards page; the card form edits everything else.
+      return updateCreditCard(db, id, {
+        cardProductId: int(fd, "cardProductId"),
+        nickname: s(fd, "nickname"),
+        last4: s(fd, "last4") ?? "",
+        balanceCents: money(fd, "balance") ?? 0,
+        statementBalanceCents: money(fd, "statementBalance"),
+        statementFeesCents: money(fd, "statementFees"),
+        payStrategy: (s(fd, "payStrategy") ?? null) as "minimum" | null,
+        creditLimitCents: required(money(fd, "limit"), "limit"),
+        apr: required(pct(fd, "apr"), "apr"),
+        statementDay: int(fd, "statementDay"),
+        dueDay: int(fd, "dueDay"),
+        autopay: bool(fd, "autopay"),
+      });
+    }
     const deferred = promoKind === "deferred_interest";
     if (promoKind && !s(fd, "promoEndsOn")) throw new Error("Pick the month, day and year the promotion ends.");
     await addCreditCard(db, {
@@ -119,8 +155,9 @@ export async function updateCardSettingsAction(_: ActionState, fd: FormData): Pr
 
 export async function addLoanAction(_: ActionState, fd: FormData): Promise<ActionState> {
   const { db } = await requireProfile();
-  return run("Loan", () =>
-    addLoan(db, {
+  const id = editId(fd);
+  return run("Loan", () => {
+    const v = {
       name: s(fd, "name") ?? "",
       institution: s(fd, "institution"),
       loanType: (s(fd, "loanType") ?? "other") as "other",
@@ -135,14 +172,16 @@ export async function addLoanAction(_: ActionState, fd: FormData): Promise<Actio
       repaymentPlan: s(fd, "repaymentPlan") as "standard" | undefined,
       pursuingPslf: fd.get("pursuingPslf") === "on",
       federalLoanType: s(fd, "federalLoanType") as "plus" | undefined,
-    }),
-  );
+    };
+    return id ? updateLoan(db, id, v) : addLoan(db, v);
+  });
 }
 
 export async function addRetirementAction(_: ActionState, fd: FormData): Promise<ActionState> {
   const { db } = await requireProfile();
-  return run("Retirement account", () =>
-    addRetirementAccount(db, {
+  const id = editId(fd);
+  return run("Retirement account", () => {
+    const v = {
       kind: (s(fd, "kind") ?? "401k") as "401k",
       name: s(fd, "name") ?? "",
       institution: s(fd, "institution"),
@@ -156,14 +195,16 @@ export async function addRetirementAction(_: ActionState, fd: FormData): Promise
       goalCents: money(fd, "goal"),
       goalDate: s(fd, "goalDate"),
       expectedReturn: pct(fd, "expectedReturn") ?? 0.07,
-    }),
-  );
+    };
+    return id ? updateRetirementAccount(db, id, v) : addRetirementAccount(db, v);
+  });
 }
 
 export async function addRecurringAction(_: ActionState, fd: FormData): Promise<ActionState> {
   const { db } = await requireProfile();
-  return run("Bill or subscription", () =>
-    addRecurring(db, {
+  const id = editId(fd);
+  return run("Bill or subscription", () => {
+    const v = {
       name: s(fd, "name") ?? "",
       kind: (s(fd, "kind") ?? "subscription") as "subscription",
       amountCents: required(money(fd, "amount"), "amount"),
@@ -172,21 +213,24 @@ export async function addRecurringAction(_: ActionState, fd: FormData): Promise<
       nextChargeOn: s(fd, "nextChargeOn"),
       paidWithAccountId: int(fd, "paidWithAccountId"),
       category: s(fd, "category") ?? "other",
-    }),
-  );
+    };
+    return id ? updateRecurring(db, id, v) : addRecurring(db, v);
+  });
 }
 
 export async function addGoalAction(_: ActionState, fd: FormData): Promise<ActionState> {
   const { db } = await requireProfile();
-  return run("Goal", () =>
-    addSavingsGoal(db, {
+  const id = editId(fd);
+  return run("Goal", () => {
+    const v = {
       name: s(fd, "name") ?? "",
       targetCents: required(money(fd, "target"), "target"),
       targetDate: s(fd, "targetDate"),
       linkedAccountId: int(fd, "linkedAccountId"),
       monthlyContributionCents: money(fd, "monthly"),
-    }),
-  );
+    };
+    return id ? updateSavingsGoal(db, id, v) : addSavingsGoal(db, v);
+  });
 }
 
 export async function deleteRecordAction(fd: FormData) {

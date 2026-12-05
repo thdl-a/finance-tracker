@@ -1,5 +1,4 @@
 import { io } from "next/cache";
-import Link from "next/link";
 import { Card } from "@/components/ui";
 import { formatAsOf, formatRate } from "@/app/currency/helpers";
 import { getFxService } from "@/fx/server";
@@ -20,7 +19,7 @@ export async function FxWidget() {
     );
   }
   return (
-    <Card title="Exchange rates" actions={<Link href="/currency" className="text-xs font-medium underline">Convert</Link>}>
+    <Card title="Exchange rates">
       <ul className="grid gap-1 text-sm tabular-nums">
         {TARGETS.map((c) => (
           <li key={c} className="flex justify-between">

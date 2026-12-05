@@ -1,0 +1,124 @@
+import type { ReactNode } from "react";
+import { deleteRecordAction } from "@/app/actions/setup";
+import { Button, ButtonLink, Empty } from "@/components/ui";
+import { ConfirmButton } from "@/components/confirm-button";
+import { FREQUENCY_OPTIONS } from "@/components/field";
+import type { Overview } from "@/services/overview";
+
+export const grid = "grid gap-3 sm:grid-cols-2 lg:grid-cols-3";
+export const FREQ_LABEL: Record<string, string> = Object.fromEntries(FREQUENCY_OPTIONS);
+export const LOAN_TYPE_LABEL: Record<string, string> = { student: "Student loan", auto: "Car loan", mortgage: "Mortgage", personal: "Personal loan", other: "Other loan" };
+export const ACCOUNT_TYPE_LABEL: Record<string, string> = {
+  checking: "Checking",
+  savings: "Savings",
+  hysa: "High-yield savings",
+  brokerage: "Investment account",
+  hsa: "Health savings account (HSA)",
+  asset: "Car, home or other",
+};
+export const KIND_LABEL: Record<string, string> = { subscription: "Subscription", bill: "Bill" };
+
+/** Cents → "12.34" for a prefilled money input. */
+export const dollars = (c: number | null | undefined) => (c == null ? undefined : (c / 100).toFixed(2));
+/** A rate stored as 0.2499 → "24.99" for a prefilled percent input. */
+export const pctVal = (r: number | null | undefined) => (r == null ? undefined : String(Math.round(r * 10000) / 100));
+
+export function accountOptions(o: Overview, types?: string[]) {
+  return [["", "—"] as const, ...o.accounts.filter((a) => !types || types.includes(a.type)).map((a) => [String(a.id), a.name] as const)];
+}
+
+export function stepHref(step: string, edit?: string | number) {
+  return `/setup?step=${step}${edit != null ? `&edit=${edit}` : ""}`;
+}
+
+/** The anchor id of an item (its row, or its edit form when open). */
+export const anchorId = (key: string | number) => `item-${key}`;
+
+export function DeleteButton({ kind, id, label }: { kind: string; id: number; label: string }) {
+  return (
+    <form action={deleteRecordAction}>
+      <input type="hidden" name="kind" value={kind} />
+      <input type="hidden" name="id" value={id} />
+      <input type="hidden" name="label" value={label} />
+      <ConfirmButton
+        variant="danger-ghost"
+        size="sm"
+        title="You can undo this"
+        confirm={`Delete ${label}?${kind === "account" ? " Its balance history and anything attached to it go too." : ""}\n\nChanged your mind later? Use Undo in the sidebar.`}
+      >
+        Delete
+      </ConfirmButton>
+    </form>
+  );
+}
+
+/** Opens an item's edit form in place (`?edit=<id>`). */
+export function EditLink({ step, editKey, name }: { step: string; editKey: string | number; name: string }) {
+  return (
+    <ButtonLink variant="secondary" size="sm" href={`${stepHref(step, editKey)}#${anchorId(editKey)}`} aria-label={`Edit ${name}`}>
+      Edit
+    </ButtonLink>
+  );
+}
+
+export interface ListItem {
+  key: string | number;
+  main: ReactNode;
+  sub?: ReactNode;
+  /** Edit and Delete buttons. */
+  actions?: ReactNode;
+  /** When set, shown in place of the row: this item's edit form. */
+  editing?: ReactNode;
+}
+
+export function List({ items, empty }: { items: ListItem[]; empty: ReactNode }) {
+  if (items.length === 0) return <Empty>{empty}</Empty>;
+  return (
+    <ul className="divide-y divide-slate-200 dark:divide-slate-800">
+      {items.map((i) => (
+        <li key={i.key} id={anchorId(i.key)} className="scroll-mt-4 py-3">
+          {i.editing ? (
+            <div className="rounded-lg border border-blue-200 bg-blue-50/60 p-4 dark:border-blue-900 dark:bg-blue-950/30">{i.editing}</div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+              <div className="min-w-0 flex-1 basis-48">
+                <p className="font-medium">{i.main}</p>
+                {i.sub && <p className="text-sm text-slate-600 dark:text-slate-400">{i.sub}</p>}
+              </div>
+              {i.actions && <div className="flex shrink-0 items-center gap-1">{i.actions}</div>}
+            </div>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Submit buttons under a form: "Add X" for a new item, "Save changes" + Cancel when editing. */
+export function FormActions({ editing, addLabel, step, variant = "primary" }: { editing: boolean; addLabel: string; step: string; variant?: "primary" | "secondary" }) {
+  if (!editing) {
+    return (
+      <div>
+        <Button variant={variant}>{addLabel}</Button>
+      </div>
+    );
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <Button>Save changes</Button>
+      <ButtonLink variant="ghost" href={stepHref(step)}>
+        Cancel
+      </ButtonLink>
+    </div>
+  );
+}
+
+/** Heading for an edit form shown in place of a list row. */
+export function EditingTitle({ children }: { children: ReactNode }) {
+  return <h3 className="mb-3 text-base font-semibold text-slate-900 dark:text-slate-100">Editing {children}</h3>;
+}
+
+export const hint = "text-sm text-slate-600 dark:text-slate-400";
+
+/** `?edit=12` → 12; anything else → null. */
+export const numId = (v?: string) => (v && /^\d+$/.test(v) ? Number(v) : null);

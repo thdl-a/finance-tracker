@@ -51,6 +51,8 @@ export const accounts = sqliteTable("accounts", {
   isLiability: integer("is_liability", { mode: "boolean" }).notNull().default(false),
   /** APY for savings, expected annual return for investments. */
   annualRate: real("annual_rate"),
+  /** Bank accounts: balance to keep to avoid a monthly fee (e.g. $250), if the bank requires one. */
+  minBalanceCents: integer("min_balance_cents"),
   currency: text("currency", { enum: CURRENCIES }).notNull().default("USD"),
   archived: integer("archived", { mode: "boolean" }).notNull().default(false),
   notes: text("notes"),

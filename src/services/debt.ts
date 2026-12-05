@@ -11,6 +11,8 @@ export interface DebtItem extends Debt {
   extraPaymentCents: number;
   /** Notes about assumptions (promo APR, estimated minimum). */
   notes: string[];
+  /** When the special rate on this balance ends, if it does. */
+  promoEndsOn?: string | null;
 }
 
 export interface PromoLike {
@@ -145,6 +147,7 @@ export function buildDebts(o: Pick<Overview, "cards" | "loans">, now: ISODate): 
         minPaymentCents,
         extraPaymentCents: 0,
         notes,
+        promoEndsOn: p.endsOn ?? null,
       });
     }
 
@@ -163,6 +166,7 @@ export function buildDebts(o: Pick<Overview, "cards" | "loans">, now: ISODate): 
         minPaymentCents: segments.length ? Math.max(0, cardMin - segments.reduce((s, p) => s + share(Math.round(p.balanceCents! * scale)), 0)) : cardMin,
         extraPaymentCents: 0,
         notes,
+        promoEndsOn: restPromo.promoMonths != null ? (activePromo(c.promotions, now)?.endsOn ?? null) : null,
       });
     }
   }

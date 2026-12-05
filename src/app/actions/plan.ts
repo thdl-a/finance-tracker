@@ -1,0 +1,30 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { friendlyError, money, pct, required, s } from "@/server/form-data";
+import { requireProfile } from "@/server/profile-context";
+import { savePlanSettings } from "@/services/plan";
+import type { ActionState } from "./setup";
+
+/** Plan settings: expected return (%), cushion and emergency-fund months, optional own spending figure. */
+export async function savePlanSettingsAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const { db } = await requireProfile();
+  try {
+    const months = (k: string) => {
+      const v = s(fd, k);
+      const n = v === null ? NaN : Number(v);
+      if (!Number.isFinite(n)) throw new Error(k === "cushionMonths" ? "Months to keep in checking: enter a number, like 1.5." : "Emergency fund months: enter a number, like 3.");
+      return n;
+    };
+    await savePlanSettings(db, {
+      expectedReturn: required(pct(fd, "expectedReturn"), "expectedReturn"),
+      cushionMonths: months("cushionMonths"),
+      emergencyMonths: months("emergencyMonths"),
+      spendingMonthlyCents: money(fd, "spendingMonthly"),
+    });
+  } catch (err) {
+    return { error: friendlyError(err) };
+  }
+  revalidatePath("/", "layout");
+  return { ok: "Plan settings saved. Changed your mind? Use Undo in the sidebar." };
+}
