@@ -6,7 +6,7 @@ import { createRestorePointAction, deleteRestorePointAction, restoreRestorePoint
 import { Button, Card, Empty, Input, PageHeader } from "@/components/ui";
 import { RevertButton } from "./revert-button";
 
-export default function HistoryPage() {
+export default function HistoryPage({ searchParams }: { searchParams: Promise<{ blocked?: string }> }) {
   return (
     <>
       <PageHeader
@@ -14,7 +14,7 @@ export default function HistoryPage() {
         subtitle="Undo any change, or roll the whole profile back to a restore point. Undoing is itself recorded, so you can redo it."
       />
       <Suspense fallback={<p className="text-sm text-slate-500">Loading…</p>}>
-        <HistoryContent />
+        <HistoryContent searchParams={searchParams} />
       </Suspense>
     </>
   );
@@ -23,12 +23,20 @@ export default function HistoryPage() {
 const when = (iso: string) => new Date(iso).toLocaleString();
 const kb = (n: number) => `${Math.max(1, Math.round(n / 1024))} KB`;
 
-async function HistoryContent() {
+async function HistoryContent({ searchParams }: { searchParams: Promise<{ blocked?: string }> }) {
   const { profile, db } = await requireProfile();
   const [batches, points] = [await listBatches(db, { limit: 100 }), listRestorePoints(profile.id)];
+  const blockedId = Number((await searchParams).blocked) || null;
+  const blocked = blockedId ? batches.find((b) => b.id === blockedId) : undefined;
 
   return (
     <div className="grid gap-6 lg:grid-cols-[1fr_22rem]">
+      {blocked && !blocked.revertedByBatchId && (
+        <p role="alert" className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm lg:col-span-2 dark:bg-amber-950">
+          Couldn&apos;t {blocked.revertOfBatchId ? "redo" : "undo"} “{blocked.label}”: some of its records were changed again later. Use its button below to see
+          what&apos;s in the way and undo it anyway, or leave it.
+        </p>
+      )}
       <Card title="Changes">
         {batches.length === 0 ? (
           <Empty>No changes yet. Everything you add or edit will show up here.</Empty>

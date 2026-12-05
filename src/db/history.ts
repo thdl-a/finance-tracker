@@ -12,7 +12,7 @@
  * are deleted through the recorder first and nullable references are set to NULL, so reverting a delete
  * brings back the dependent rows too.
  */
-import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { desc, eq, inArray, sql } from "drizzle-orm";
 import { getTableConfig, type SQLiteColumn, type SQLiteTable } from "drizzle-orm/sqlite-core";
 import type { DB } from "./client";
 import * as schema from "./schema";
@@ -234,10 +234,13 @@ export async function revertBatch(db: DB, batchId: number, opts: { force?: boole
       },
       { revertOfBatchId: batchId },
     );
-    if (revertBatchId) {
-      await db.update(changeBatches).set({ revertedByBatchId: revertBatchId }).where(eq(changeBatches.id, batchId));
-    }
-    return { ok: true, revertBatchId };
+    // Nothing left to change (e.g. the rows are already gone): still record the undo, so the
+    // batch is marked reverted and the Undo button moves on instead of pointing at it forever.
+    const markerId =
+      revertBatchId ||
+      (await db.insert(changeBatches).values({ label, revertOfBatchId: batchId }).returning({ id: changeBatches.id }))[0].id;
+    await db.update(changeBatches).set({ revertedByBatchId: markerId }).where(eq(changeBatches.id, batchId));
+    return { ok: true, revertBatchId: markerId };
   } catch (err) {
     if (err instanceof ConflictAbort) return { ok: false, conflicts: err.conflicts };
     throw err;
@@ -293,13 +296,41 @@ export async function getBatchChanges(db: DB, batchId: number) {
   return db.select().from(changeLog).where(eq(changeLog.batchId, batchId)).orderBy(changeLog.id);
 }
 
-/** The batch a global "Undo" button would revert: the newest batch that hasn't been reverted. */
+type BatchRow = typeof changeBatches.$inferSelect;
+
+/**
+ * What the global Undo and Redo buttons act on. Each user action starts a chain
+ * (action ← undo ← redo ← undo …); its newest link (the tip) is the one to revert next.
+ * An even-length chain back to the action means the action is in effect.
+ * - undo: the most recently touched action still in effect → revert its tip (the action or its redo).
+ * - redo: the most recently undone action → revert its undo; only while no new action came after it.
+ */
+export async function undoRedoTargets(db: DB): Promise<{ undo?: BatchRow & { title: string }; redo?: BatchRow & { title: string } }> {
+  const all = await db.select().from(changeBatches).orderBy(desc(changeBatches.id));
+  const byId = new Map(all.map((b) => [b.id, b]));
+  const rootOf = (b: BatchRow) => {
+    let depth = 0;
+    let cur = b;
+    while (cur.revertOfBatchId != null && byId.has(cur.revertOfBatchId) && depth < 10_000) {
+      cur = byId.get(cur.revertOfBatchId)!;
+      depth++;
+    }
+    return { root: cur, depth };
+  };
+  const newestAction = all.find((b) => b.revertOfBatchId == null)?.id ?? 0;
+  let undo: (BatchRow & { title: string }) | undefined;
+  let redo: (BatchRow & { title: string }) | undefined;
+  for (const tip of all) {
+    if (tip.revertedByBatchId != null) continue;
+    const { root, depth } = rootOf(tip);
+    if (depth % 2 === 0) undo ??= { ...tip, title: root.label };
+    else if (tip.id > newestAction) redo ??= { ...tip, title: root.label };
+    if (undo && redo) break;
+  }
+  return { undo, redo };
+}
+
+/** The batch the global "Undo" button reverts. */
 export async function latestUndoable(db: DB) {
-  const [b] = await db
-    .select()
-    .from(changeBatches)
-    .where(and(isNull(changeBatches.revertedByBatchId)))
-    .orderBy(desc(changeBatches.id))
-    .limit(1);
-  return b;
+  return (await undoRedoTargets(db)).undo;
 }

@@ -181,7 +181,10 @@ export async function loadRetirement(
     });
   for (const k of k401) {
     const r = ov.retirement.find((x) => x.account.id === k.account.id)!;
-    k.monthlyTotalCents = Math.round((k.plan.employeeAnnualCents + employerMatchAnnualCents(grossAnnualCents, k.plan.employeePct, r.matchRate ?? 0, r.matchUpToPct ?? 0)) / 12);
+    // Contributions stop at the IRS limit, and so does the match on them.
+    const employee = limit401k.amountCents != null ? Math.min(k.plan.employeeAnnualCents, limit401k.amountCents) : k.plan.employeeAnnualCents;
+    const effectivePct = grossAnnualCents > 0 ? Math.min(k.plan.employeePct, employee / grossAnnualCents) : 0;
+    k.monthlyTotalCents = Math.round((employee + employerMatchAnnualCents(grossAnnualCents, effectivePct, r.matchRate ?? 0, r.matchUpToPct ?? 0)) / 12);
   }
   const iraLimitFor = (taxYear: number) =>
     withCatchUp(

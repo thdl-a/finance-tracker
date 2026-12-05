@@ -58,7 +58,10 @@ export async function loadDashboard(db: DB, today = todayFn()) {
 
   const nw = netWorth(live, snaps);
   const util = utilization(cardViews);
-  const loanPayments = loanRows.reduce((s, l) => s + l.monthlyPaymentCents + l.extraPaymentCents, 0);
+  // Only loans still open and owing (archived or paid-off loans no longer take a payment).
+  const loanPayments = loanRows
+    .filter((l) => acctById.has(l.accountId) && bal(l.accountId) > 0)
+    .reduce((s, l) => s + l.monthlyPaymentCents + l.extraPaymentCents, 0);
   const cardMins = cardViews.reduce((s, c) => s + (c.balanceCents > 0 ? c.minPaymentCents : 0), 0);
 
   const cashFlow = monthlyCashFlow({
@@ -88,6 +91,7 @@ export async function loadDashboard(db: DB, today = todayFn()) {
       originalAmountCents: p.originalAmountCents,
       purchasedOn: p.purchasedOn,
       retroApr: p.retroApr,
+      startsOn: p.startsOn,
     })),
     recurring: recurring.filter((r) => r.active).map((r) => ({ id: r.id, name: r.name, amountCents: r.amountCents, nextChargeOn: r.nextChargeOn })),
   });

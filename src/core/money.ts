@@ -33,7 +33,8 @@ export function formatMoney(cents: Cents, currency = "USD", opts: { compact?: bo
 }
 
 export function formatPct(rate: number, digits = 2): string {
-  return `${(rate * 100).toFixed(digits).replace(/\.?0+$/, "")}%`;
+  // Trim trailing zeros after the decimal point only ("30.00" → "30", never "3").
+  return `${(rate * 100).toFixed(digits).replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "")}%`;
 }
 
 export function sum(values: Cents[]): Cents {

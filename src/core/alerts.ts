@@ -1,5 +1,5 @@
 /** Rule-based alerts derived from current data. Pure: give it the facts and today's date. */
-import { deferredInterestCharge } from "./payoff";
+import { deferredInterestCharge, deferredPromoMonths } from "./payoff";
 import { statementPayment } from "./statements";
 import { daysBetween, monthsBetween, nextDayOfMonth, type ISODate } from "./dates";
 
@@ -51,6 +51,7 @@ export interface AlertInputs {
     originalAmountCents?: number | null;
     purchasedOn?: ISODate | null;
     retroApr?: number | null;
+    startsOn?: string | null;
   }[];
   recurring: { id: number; name: string; amountCents: number; nextChargeOn?: ISODate | null }[];
 }
@@ -102,7 +103,7 @@ export function buildAlerts(i: AlertInputs): Alert[] {
       const monthsLeft = Math.max(1, Math.ceil(days / 30));
       const charge =
         p.retroApr != null
-          ? deferredInterestCharge(p.originalAmountCents ?? owed, p.retroApr, Math.max(1, monthsBetween(p.purchasedOn ?? today, p.endsOn)))
+          ? deferredInterestCharge(p.originalAmountCents ?? owed, p.retroApr, deferredPromoMonths({ purchasedOn: p.purchasedOn, startsOn: p.startsOn, endsOn: p.endsOn, today }, monthsBetween))
           : null;
       alerts.push({
         kind: "deferred_interest",

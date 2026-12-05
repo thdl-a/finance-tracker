@@ -1,7 +1,8 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { latestUndoable, revertBatch, type RevertConflict } from "@/db/history";
+import { redirect } from "next/navigation";
+import { revertBatch, undoRedoTargets, type RevertConflict } from "@/db/history";
 import { createRestorePoint, deleteRestorePoint, restoreFromPoint } from "@/profiles";
 import { requireProfile } from "@/server/profile-context";
 
@@ -18,11 +19,21 @@ export async function revertAction(_: RevertState, fd: FormData): Promise<Revert
   return { conflicts: res.conflicts, batchId };
 }
 
-export async function undoLatestAction() {
+async function undoOrRedo(which: "undo" | "redo") {
   const { db } = await requireProfile();
-  const latest = await latestUndoable(db);
-  if (latest) await revertBatch(db, latest.id);
+  const target = (await undoRedoTargets(db))[which];
+  const res = target ? await revertBatch(db, target.id) : null;
   revalidatePath("/", "layout");
+  // Blocked by later edits: show which change it was on History, where it can be forced or left alone.
+  if (res && !res.ok && !res.alreadyReverted) redirect(`/history?blocked=${target!.id}`);
+}
+
+export async function undoLatestAction() {
+  await undoOrRedo("undo");
+}
+
+export async function redoLatestAction() {
+  await undoOrRedo("redo");
 }
 
 export async function createRestorePointAction(fd: FormData) {

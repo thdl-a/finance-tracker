@@ -1,6 +1,6 @@
 /** Read model: turns a profile's cards + loans into engine `Debt[]` (pure and client-safe; the DB loader lives in debt-load.ts). */
 import { monthsBetween } from "@/core/dates";
-import { deferredInterestCharge, paymentToPayOffBy, type Debt } from "@/core/payoff";
+import { deferredInterestCharge, deferredPromoMonths, paymentToPayOffBy, type Debt } from "@/core/payoff";
 import type { ISODate } from "@/core/dates";
 import type { Overview } from "./overview";
 
@@ -113,7 +113,8 @@ export function buildDebts(o: Pick<Overview, "cards" | "loans">, now: ISODate): 
 
     for (const p of segments) {
       const amount = Math.round(p.balanceCents! * scale);
-      const months = p.endsOn ? Math.max(0, monthsBetween(now, p.endsOn)) : undefined;
+      // A promo ending later this month still covers this month's payment.
+      const months = p.endsOn ? Math.max(1, monthsBetween(now, p.endsOn)) : undefined;
       const notes = [...cardNotes];
       let minPaymentCents = share(amount);
       let deferredInterestCents: number | undefined;
@@ -121,7 +122,7 @@ export function buildDebts(o: Pick<Overview, "cards" | "loans">, now: ISODate): 
       if (p.kind === "deferred_interest") {
         const retro = p.retroApr ?? c.apr;
         afterPromoApr = retro;
-        const totalMonths = p.endsOn ? Math.max(1, monthsBetween(p.purchasedOn ?? now, p.endsOn)) : 12;
+        const totalMonths = p.endsOn ? deferredPromoMonths({ purchasedOn: p.purchasedOn, startsOn: p.startsOn, endsOn: p.endsOn, today: now }, monthsBetween) : 12;
         deferredInterestCents = deferredInterestCharge(p.originalAmountCents ?? amount, retro, totalMonths);
         const needed = months != null ? paymentToPayOffBy({ id: "x", name: "x", balanceCents: amount, apr: p.promoApr ?? 0, minPaymentCents: 0 }, Math.max(1, months)) : null;
         // Plan as if you pay at least the amount that clears it in time (avoids the back-charge).

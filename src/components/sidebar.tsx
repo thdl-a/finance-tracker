@@ -1,10 +1,10 @@
 import Link from "next/link";
 import { listProfiles } from "@/profiles";
-import { latestUndoable } from "@/db/history";
+import { undoRedoTargets } from "@/db/history";
 import { getActiveProfile } from "@/server/profile-context";
 import { openProfileDb } from "@/profiles";
 import { switchProfileAction } from "@/app/actions/profiles";
-import { undoLatestAction } from "@/app/actions/history";
+import { redoLatestAction, undoLatestAction } from "@/app/actions/history";
 import { Dot } from "./ui";
 
 const NAV = [
@@ -25,7 +25,7 @@ const NAV = [
 export async function Sidebar() {
   const active = await getActiveProfile();
   const profiles = listProfiles();
-  const undoable = active ? await latestUndoable((await openProfileDb(active.id)).db) : undefined;
+  const { undo, redo } = active ? await undoRedoTargets((await openProfileDb(active.id)).db) : {};
 
   return (
     <aside className="flex w-60 shrink-0 flex-col gap-6 border-r border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-950">
@@ -71,20 +71,30 @@ export async function Sidebar() {
         ))}
       </nav>
 
-      {undoable && (
-        <form action={undoLatestAction} className="mt-auto">
-          <button
-            title={undoable.label}
-            className="w-full truncate rounded-lg border border-slate-300 px-2 py-1.5 text-left text-sm hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-900"
-          >
-            {undoable.revertOfBatchId ? "↷ Redo" : "↶ Undo"}{" "}
-            <span className="text-slate-500">{undoable.label.replace(/^(Undo|Redo): /, "")}</span>
-          </button>
-        </form>
+      {(undo || redo) && (
+        <div className="mt-auto grid gap-2">
+          {undo && (
+            <form action={undoLatestAction}>
+              <button title={undo.title} className={HISTORY_BUTTON}>
+                ↶ Undo <span className="text-slate-500">{undo.title}</span>
+              </button>
+            </form>
+          )}
+          {redo && (
+            <form action={redoLatestAction}>
+              <button title={redo.title} className={HISTORY_BUTTON}>
+                ↷ Redo <span className="text-slate-500">{redo.title}</span>
+              </button>
+            </form>
+          )}
+        </div>
       )}
     </aside>
   );
 }
+
+const HISTORY_BUTTON =
+  "w-full truncate rounded-lg border border-slate-300 px-2 py-1.5 text-left text-sm hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-900";
 
 export function SidebarSkeleton() {
   return <aside className="w-60 shrink-0 border-r border-slate-200 dark:border-slate-800" />;

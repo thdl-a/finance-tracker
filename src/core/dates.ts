@@ -116,8 +116,17 @@ export function advance(d: ISODate, freq: Frequency): ISODate {
   }
 }
 
+const MONTH_STEPS: Partial<Record<Frequency, number>> = { monthly: 1, quarterly: 3, semiannual: 6, annual: 12 };
+
 /** Roll a recurring date forward until it is on/after `from`. */
 export function rollForward(d: ISODate, freq: Frequency, from: ISODate): ISODate {
+  // Month-based steps count from the original date so the 31st doesn't drift to the 28th after February.
+  const step = MONTH_STEPS[freq];
+  if (step) {
+    let cur = d;
+    for (let i = 1; cur < from && i < 10_000; i++) cur = addMonths(d, step * i);
+    return cur;
+  }
   let cur = d;
   for (let i = 0; cur < from && i < 10_000; i++) cur = advance(cur, freq);
   return cur;

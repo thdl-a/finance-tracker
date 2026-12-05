@@ -3,7 +3,7 @@ import { ActionForm } from "@/components/action-form";
 import { Button, Card, cx, Empty, Input, Select } from "@/components/ui";
 import { daysBetween, monthsBetween } from "@/core/dates";
 import { formatMoney, formatPct } from "@/core/money";
-import { deferredInterestCharge } from "@/core/payoff";
+import { deferredInterestCharge, deferredPromoMonths } from "@/core/payoff";
 import type { RewardsData } from "@/services/rewards";
 
 const KIND_LABEL: Record<string, string> = {
@@ -30,7 +30,7 @@ export function Promotions({ data }: { data: RewardsData }) {
             const perMonth = segment && monthsLeft ? Math.ceil((p.balanceCents ?? 0) / monthsLeft) : null;
             const backInterest =
               p.kind === "deferred_interest" && p.retroApr != null && p.endsOn
-                ? deferredInterestCharge(p.originalAmountCents ?? p.balanceCents ?? 0, p.retroApr, Math.max(1, monthsBetween(p.purchasedOn ?? data.today, p.endsOn)))
+                ? deferredInterestCharge(p.originalAmountCents ?? p.balanceCents ?? 0, p.retroApr, deferredPromoMonths({ purchasedOn: p.purchasedOn, startsOn: p.startsOn, endsOn: p.endsOn, today: data.today }, monthsBetween))
                 : null;
             return (
               <li key={p.id} className={cx("grid gap-2 py-3", p.completed && "opacity-60")}>

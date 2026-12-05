@@ -157,7 +157,7 @@ export async function saveHousing(db: DB, input: HousingInput) {
         monthlyRentCents: null,
         rentersInsuranceMonthlyCents: null,
         leaseEndsOn: null,
-        paidWithAccountId: null,
+        paidWithAccountId: v.paidWithAccountId ?? null,
         mortgageLoanId,
         escrowMonthlyCents: v.escrowMonthlyCents,
         propertyTaxAnnualCents: v.propertyTaxAnnualCents,

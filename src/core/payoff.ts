@@ -18,8 +18,8 @@ export interface Debt {
   promoMonths?: number;
   afterPromoApr?: number;
   /**
-   * Deferred interest (store-card financing): if any balance is left after `promoMonths`, this
-   * much back-interest is added at once.
+   * Deferred interest (store-card financing): if any balance is left after the last promo month's
+   * payment (month `promoMonths`), this much back-interest is added at once.
    */
   deferredInterestCents?: number;
   /** Pay only the minimum (e.g. student loans on income-driven repayment or PSLF). */
@@ -33,6 +33,18 @@ export interface Debt {
  */
 export function deferredInterestCharge(originalCents: number, retroApr: number, promoMonthsTotal: number): number {
   return Math.round((originalCents * retroApr * promoMonthsTotal) / 12);
+}
+
+/**
+ * Length of a deferred-interest deal, for the back-interest estimate. Uses the purchase (or promo
+ * start) date when known; otherwise rounds the months left up to the usual store-financing terms,
+ * since counting only the months left would understate the charge.
+ */
+export function deferredPromoMonths(o: { purchasedOn?: string | null; startsOn?: string | null; endsOn: string; today: string }, monthsBetween: (a: string, b: string) => number): number {
+  const from = o.purchasedOn ?? o.startsOn;
+  if (from) return Math.max(1, monthsBetween(from, o.endsOn));
+  const left = Math.max(1, monthsBetween(o.today, o.endsOn) + 1);
+  return [6, 12, 18, 24, 36, 48, 60].find((t) => t >= left) ?? left;
 }
 
 /** APR in force during month `m` (1-based) of the plan. */
@@ -85,13 +97,11 @@ export function planPayoff(debts: Debt[], monthlyBudgetCents: number, strategy: 
 
   while (active.some((d) => d.balanceCents > 0) && month < maxMonths) {
     month++;
-    // 1. Interest (and deferred back-interest when a financing deadline is missed)
+    // Avalanche follows the rate in force this month, so a 0% promo moves up the queue when it ends.
+    if (strategy === "avalanche") active.sort((a, b) => aprForMonth(b, month) - aprForMonth(a, month) || a.balanceCents - b.balanceCents);
+    // 1. Interest
     for (const d of active) {
       if (d.balanceCents <= 0) continue;
-      if (d.deferredInterestCents && d.promoMonths != null && month === d.promoMonths + 1) {
-        d.balanceCents += d.deferredInterestCents;
-        totalInterest += d.deferredInterestCents;
-      }
       const interest = Math.round((d.balanceCents * aprForMonth(d, month)) / 12);
       d.balanceCents += interest;
       totalInterest += interest;
@@ -111,6 +121,13 @@ export function planPayoff(debts: Debt[], monthlyBudgetCents: number, strategy: 
       const pay = Math.min(d.balanceCents, remaining);
       d.balanceCents -= pay;
       remaining -= pay;
+    }
+    // 4. Deferred back-interest when the last promo month's payment didn't clear the balance
+    for (const d of active) {
+      if (d.balanceCents > 0 && d.deferredInterestCents && d.promoMonths != null && month === Math.max(1, d.promoMonths)) {
+        d.balanceCents += d.deferredInterestCents;
+        totalInterest += d.deferredInterestCents;
+      }
     }
     for (const d of active) {
       if (d.balanceCents <= 0 && !order.some((o) => o.id === d.id)) {

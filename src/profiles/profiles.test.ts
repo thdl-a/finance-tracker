@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import { closeAllConnections } from "@/db/client";
 import { accounts, balanceSnapshots, creditCards, yearlyLimits } from "@/db/schema";
-import { recordChanges, revertBatch, listBatches, latestUndoable } from "@/db/history";
+import { recordChanges, revertBatch, listBatches, latestUndoable, undoRedoTargets } from "@/db/history";
 import {
   createProfile,
   createRestorePoint,
@@ -167,9 +167,47 @@ describe("change history (undo/redo)", () => {
     const noop = await recordChanges(db, "No change", (rec) => rec.update(accounts, a.id, { name: "X" }));
     expect(noop.batchId).toBe(0);
     const latest = await latestUndoable(db);
-    expect(latest.label).toBe("Add");
-    await revertBatch(db, latest.id);
-    expect(await revertBatch(db, latest.id)).toMatchObject({ ok: false, alreadyReverted: true });
+    expect(latest!.label).toBe("Add");
+    await revertBatch(db, latest!.id);
+    expect(await revertBatch(db, latest!.id)).toMatchObject({ ok: false, alreadyReverted: true });
+  });
+});
+
+describe("undo/redo buttons", () => {
+  it("repeated Undo walks back; Redo walks forward; a new action clears Redo", async () => {
+    const { db } = await openProfileDb((await createProfile({ name: "UndoRedo" })).id);
+    const add = (name: string) => recordChanges(db, `Add ${name}`, (rec) => rec.insert(accounts, { name, type: "checking" }));
+    await add("A");
+    await add("B");
+    const undo = async () => revertBatch(db, (await undoRedoTargets(db)).undo!.id);
+    const redo = async () => revertBatch(db, (await undoRedoTargets(db)).redo!.id);
+    const names = async () => (await db.select().from(accounts)).map((a) => a.name).sort();
+
+    await undo();
+    expect(await names()).toEqual(["A"]);
+    expect((await undoRedoTargets(db)).undo?.title).toBe("Add A"); // not "redo B"
+    await undo();
+    expect(await names()).toEqual([]);
+    expect((await undoRedoTargets(db)).undo).toBeUndefined();
+    expect((await undoRedoTargets(db)).redo?.title).toBe("Add A");
+    await redo();
+    expect(await names()).toEqual(["A"]);
+    expect((await undoRedoTargets(db)).redo?.title).toBe("Add B");
+    await undo();
+    expect(await names()).toEqual([]);
+    await redo();
+    await add("C");
+    expect((await undoRedoTargets(db)).redo).toBeUndefined();
+    expect((await undoRedoTargets(db)).undo?.title).toBe("Add C");
+  });
+
+  it("an undo with nothing left to change still moves the button on", async () => {
+    const { db } = await openProfileDb((await createProfile({ name: "Gone" })).id);
+    await recordChanges(db, "Add X", (rec) => rec.insert(accounts, { name: "X", type: "checking" }));
+    const { batchId } = await recordChanges(db, "Add Y", (rec) => rec.insert(accounts, { name: "Y", type: "checking" }));
+    await db.delete(accounts).where(eq(accounts.name, "Y")); // removed outside history
+    expect(await revertBatch(db, batchId)).toMatchObject({ ok: true });
+    expect((await undoRedoTargets(db)).undo?.title).toBe("Add X");
   });
 });
 
