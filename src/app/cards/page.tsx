@@ -12,12 +12,11 @@ import { updateCardSettingsAction } from "@/app/actions/setup";
 import { setRewardsBalanceAction } from "@/app/actions/credit";
 import { rewardsValueCents } from "@/core/credit";
 import { CATEGORIES, merchantLabel, type CategoryKey } from "@/core/categories";
-import { formatDate, formatMonth, today as todayFn } from "@/core/dates";
-import { nextAnnualFee, openedLabel } from "@/core/annual-fee";
-import { statementPayment } from "@/core/statements";
-import { StatementDue } from "@/components/statement-due";
+import { formatDate, today as todayFn } from "@/core/dates";
 import { formatMoney, formatPct } from "@/core/money";
 import { PageSkeleton } from "@/components/page-skeleton";
+import { CardPanel } from "@/components/card-panel";
+import { cardFactsFrom, dueSortKey } from "@/core/card-panel";
 
 export default function CardsPage() {
   return (
@@ -109,52 +108,62 @@ function YourCards({ data }: { data: RewardsData }) {
           Rewards waiting to be used: <strong className="tabular-nums">about {formatMoney(waiting)}</strong>
         </p>
       )}
-      <ul className="divide-y divide-slate-200 dark:divide-slate-800">
-        {data.views.map((v) => (
-          <li key={v.card.id} className="py-3 text-sm">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="font-medium">{v.engine.name}</span>
-              {v.product?.confidence && v.product.confidence !== "verified" && (
-                <span className="rounded bg-amber-100 px-1.5 text-xs text-amber-900 dark:bg-amber-900 dark:text-amber-100" title="These rewards haven't been confirmed with the card company. Check your cardmember agreement.">
-                  Rewards not confirmed
-                </span>
-              )}
-              <span className="ml-auto text-xs text-slate-500 dark:text-slate-400">est. rewards this year {formatMoney(data.earnedYtd.get(v.card.id) ?? 0)}</span>
-              <ButtonLink variant="secondary" size="sm" href={`/setup?step=cards&edit=${v.card.id}`} aria-label={`Edit card ${v.engine.name}`}>
-                Edit card
-              </ButtonLink>
-            </div>
-            {(() => {
-              const pay = statementPayment({ ...v.card, balanceCents: v.balanceCents, today: data.today });
-              return pay ? (
-                <p className="text-xs text-amber-700 dark:text-amber-400">
-                  <StatementDue p={pay} autopay={v.card.autopay} />
-                </p>
-              ) : null;
-            })()}
-            <CardFacts card={v.card} productFeeCents={v.product?.annualFeeCents ?? 0} today={data.today} />
-            <RewardsBalance card={v.card} product={v.product} />
-            <CardSettings card={v.card} />
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              {v.product
-                ? [
-                    `${formatPct(v.product.baseRate)} on everything`,
-                    ...v.rules.filter((r) => r.kind !== "rotating").map((r) => (r.kind === "top_category" ? `${formatPct(r.rate)} on your top category` : `${formatPct(r.rate)} ${label(r.category)}`)),
-                    v.product.rotating ? `${formatPct(v.product.rotating.rate)} rotating 5%` : null,
-                    (v.card.annualFeeCents ?? v.product.annualFeeCents) ? null : "no annual fee",
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")
-                : (
-                    <>
-                      We don&apos;t know this card&apos;s rewards yet.{" "}
-                      <Link href="/cards/lookup" className="underline">Find it →</Link>
-                    </>
-                  )}
-            </p>
-          </li>
-        ))}
-      </ul>
+      <div className="grid gap-4 md:grid-cols-2">
+        {[...data.views]
+          .map((v) => ({ v, facts: cardFactsFrom(v.card, v.product, v.balanceCents, v.promotions) }))
+          .sort((a, b) => dueSortKey(a.facts, data.today).localeCompare(dueSortKey(b.facts, data.today)))
+          .map(({ v, facts }) => {
+            const name = `${v.account.name} ••${v.card.last4}`;
+            return (
+              <CardPanel
+                key={v.card.id}
+                name={name}
+                issuer={v.product?.issuer ?? v.account.institution}
+                network={v.product?.network}
+                facts={facts}
+                today={data.today}
+                actions={
+                  <ButtonLink variant="secondary" size="sm" href={`/setup?step=cards&edit=${v.card.id}#item-${v.card.id}`} aria-label={`Edit card ${name}`}>
+                    Edit
+                  </ButtonLink>
+                }
+                fixHref={(f) => `/setup?step=cards&edit=${v.card.id}&field=${f}#item-${v.card.id}`}
+              >
+                <div className="grid gap-1 text-sm">
+                  <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <span className="font-medium">Rewards</span>
+                    <span className="text-slate-600 dark:text-slate-400">about {formatMoney(data.earnedYtd.get(v.card.id) ?? 0)} earned this year</span>
+                    {v.product?.confidence && v.product.confidence !== "verified" && (
+                      <span className="rounded bg-amber-100 px-1.5 text-xs text-amber-900 dark:bg-amber-900 dark:text-amber-100" title="These rewards haven't been confirmed with the card company. Check your cardmember agreement.">
+                        Not confirmed
+                      </span>
+                    )}
+                  </p>
+                  <p className="text-slate-600 dark:text-slate-400">
+                    {v.product ? (
+                      [
+                        `${formatPct(v.product.baseRate)} on everything`,
+                        ...v.rules.filter((r) => r.kind !== "rotating").map((r) => (r.kind === "top_category" ? `${formatPct(r.rate)} on your top category` : `${formatPct(r.rate)} ${label(r.category)}`)),
+                        v.product.rotating ? `${formatPct(v.product.rotating.rate)} rotating 5%` : null,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")
+                    ) : (
+                      <>
+                        We don&apos;t know this card&apos;s rewards yet.{" "}
+                        <Link href="/cards/lookup" className="underline">
+                          Find it →
+                        </Link>
+                      </>
+                    )}
+                  </p>
+                  <RewardsBalance card={v.card} product={v.product} />
+                  <CardSettings card={v.card} />
+                </div>
+              </CardPanel>
+            );
+          })}
+      </div>
     </Card>
   );
 }
@@ -207,20 +216,6 @@ function RewardsBalance({ card, product }: { card: RewardsData["views"][number][
   );
 }
 
-/** Card age and the next yearly fee. */
-function CardFacts({ card, productFeeCents, today }: { card: RewardsData["views"][number]["card"]; productFeeCents: number; today: string }) {
-  const fee = nextAnnualFee({ feeCents: card.annualFeeCents ?? productFeeCents, feeMonth: card.annualFeeMonth, openedOn: card.openedOn }, today);
-  const feeCents = card.annualFeeCents ?? productFeeCents;
-  const parts = [
-    card.openedOn ? openedLabel(card.openedOn, today) : null,
-    fee
-      ? `${formatMoney(fee.amountCents)} yearly fee ${fee.thisMonth ? "is charged this month" : `next charged in ${formatMonth(fee.month)}`}`
-      : feeCents
-        ? `${formatMoney(feeCents)} yearly fee (add the month it's charged or the open date to get a reminder)`
-        : null,
-  ].filter(Boolean);
-  return parts.length ? <p className="text-xs text-slate-600 dark:text-slate-400">{parts.join(" · ")}</p> : null;
-}
 
 function CardSettings({ card }: { card: RewardsData["views"][number]["card"] }) {
   const dollars = (c: number | null) => (c == null ? "" : (c / 100).toFixed(2));

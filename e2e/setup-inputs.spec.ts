@@ -4,18 +4,21 @@ import { expect, test } from "@playwright/test";
 
 test("card setup: statement balance, pay strategy and a deferred-interest promo with date dropdowns", async ({ page }) => {
   await page.goto("/setup?step=cards");
+  // Cards exist already, so "Add a card" starts closed.
+  await expect(page.getByLabel("Nickname")).toBeHidden();
+  await page.getByText("＋ Add a card").click();
   await page.getByLabel("Nickname").fill("Store card");
   await page.getByLabel("Last 4 digits").fill("9876");
   await page.getByLabel("Current balance").fill("1200");
   await page.getByLabel("Credit limit").fill("3000");
   await page.getByLabel("Interest rate (APR)").fill("29.99");
   await page.getByLabel("Payment due day").fill("15");
-  await page.getByText("More options").click();
+  await page.getByText("Your statement and how you pay").click();
   await page.getByLabel(/^Statement balance/).fill("1000");
   await page.getByLabel(/^Day your statement closes/).fill("20");
   await page.getByLabel("I usually pay").selectOption("minimum");
   await page.getByLabel("How the minimum payment is worked out").selectOption("floor_plus_1pct");
-  await page.getByText("Is part of this balance on a 0% or special offer?").click();
+  await page.getByText("Special rate: is part of this balance on a 0% or special offer?").click();
   await page.locator('select[name="promoKind"]').selectOption("deferred_interest");
   const year = String(new Date().getFullYear() + 1);
   await page.getByLabel("Ends on month").selectOption("6");
@@ -24,16 +27,43 @@ test("card setup: statement balance, pay strategy and a deferred-interest promo 
   await page.getByLabel(/^Amount at the special rate/).fill("800");
   await page.getByRole("button", { name: "Add card" }).click();
   await expect(page.getByText("Card saved.")).toBeVisible();
-  const row = page.locator("li", { hasText: "Store card ••9876" });
-  await expect(row).toContainText("statement balance $1,000.00");
-  await expect(row).toContainText("pays the minimum");
-  await expect(row).toContainText("minimum is $25 + 1%");
-  await expect(row).toContainText(`until Jun 30, ${year}`);
+  const panel = page.getByRole("article", { name: "Store card ••9876" });
+  await expect(panel).toContainText("$1,200.00 owed");
+  await expect(panel).toContainText("40% used");
+  await expect(panel).toContainText("Pays the minimum");
+  await expect(panel).toContainText("Minimum: $25 + 1%");
+  await expect(panel).toContainText(`until Jun 30, ${year} on $800.00`);
+
+  // Delete is inside Edit, not on the panel.
+  await expect(panel.getByRole("button", { name: "Delete" })).toHaveCount(0);
+  await panel.getByRole("link", { name: "Edit Store card ••9876" }).click();
+  await expect(page.getByRole("button", { name: "Delete" })).toBeVisible();
+});
+
+test("a card missing its due day says so, and the label opens the field to fix it", async ({ page }) => {
+  await page.goto("/setup?step=cards");
+  await page.getByText("＋ Add a card").click();
+  await page.getByLabel("Nickname").fill("No date card");
+  await page.getByLabel("Last 4 digits").fill("4444");
+  await page.getByLabel("Current balance").fill("100");
+  await page.getByLabel("Credit limit").fill("1000");
+  await page.getByLabel("Interest rate (APR)").fill("20");
+  await page.getByRole("button", { name: "Add card" }).click();
+  const panel = page.getByRole("article", { name: "No date card ••4444" });
+  await panel.getByRole("link", { name: "No due day — add it" }).click();
+  await expect(page.getByLabel("Payment due day")).toBeFocused();
+  await page.getByLabel("Payment due day").fill("12");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByText("Card saved.", { exact: false })).toBeVisible();
+  await page.goto("/setup?step=cards");
+  const fixed = page.getByRole("article", { name: "No date card ••4444" });
+  await expect(fixed).toContainText("Next payment");
+  await expect(fixed.getByText("No due day — add it")).toHaveCount(0);
 });
 
 test("a card's payment settings can be changed on the Cards page", async ({ page }) => {
   await page.goto("/cards");
-  const card = page.locator("li", { hasText: "Store card" });
+  const card = page.getByRole("article", { name: /Store card/ });
   await card.getByText(/Edit payment settings/).click();
   await card.getByLabel("I usually pay").selectOption("statement_full");
   await card.getByRole("button", { name: "Save" }).click();
@@ -55,6 +85,7 @@ test("spending on a card without a date uses the card's due date", async ({ page
 
 test("a form with a mistake keeps what you typed and says how to fix it", async ({ page }) => {
   await page.goto("/setup?step=cards");
+  await page.getByText("＋ Add a card").click();
   await page.getByLabel("Nickname").fill("Typo card");
   await page.getByLabel("Last 4 digits").fill("5555");
   await page.getByLabel("Current balance").fill("abc");

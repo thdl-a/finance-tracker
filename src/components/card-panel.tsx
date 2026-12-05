@@ -1,0 +1,151 @@
+import Link from "next/link";
+import type { ReactNode } from "react";
+import { cardFlags, nextPayment, specialRateLines, utilizationOf, type CardFacts, type Tone } from "@/core/card-panel";
+import { formatDate, formatMonth, type ISODate } from "@/core/dates";
+import { formatMoney, formatPct } from "@/core/money";
+import { cardAge } from "@/core/annual-fee";
+import { cx } from "./ui";
+
+const NETWORK: Record<string, string> = { visa: "Visa", mastercard: "Mastercard", amex: "American Express", discover: "Discover", store: "Store card" };
+
+const CHIP: Record<Tone, string> = {
+  neutral: "border-slate-300 bg-slate-50 text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300",
+  good: "border-green-300 bg-green-50 text-green-800 dark:border-green-800 dark:bg-green-950 dark:text-green-300",
+  warn: "border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200",
+  bad: "border-rose-300 bg-rose-50 text-rose-800 dark:border-rose-800 dark:bg-rose-950 dark:text-rose-200",
+};
+
+function Line({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-wrap justify-between gap-x-4 gap-y-0.5 py-1.5">
+      <dt className="text-slate-600 dark:text-slate-400">{label}</dt>
+      <dd className="text-right font-medium">{children}</dd>
+    </div>
+  );
+}
+
+/**
+ * One credit card at a glance, like the card company's own account page: balance against the limit,
+ * the next payment, rate, special rates and yearly fee, with status labels on top.
+ */
+export function CardPanel({
+  id,
+  name,
+  issuer,
+  network,
+  facts,
+  today,
+  actions,
+  fixHref,
+  children,
+}: {
+  /** The anchor id, so Edit links can scroll to it. */
+  id?: string;
+  name: string;
+  issuer?: string | null;
+  network?: string | null;
+  facts: CardFacts;
+  today: ISODate;
+  /** Buttons in the top-right corner (Edit). */
+  actions?: ReactNode;
+  /** Where a "missing information" label leads: the edit form, with that field. */
+  fixHref?: (field: string) => string;
+  /** Extra lines under the details (rewards, settings) on pages that need them. */
+  children?: ReactNode;
+}) {
+  const util = utilizationOf(facts);
+  const pct = util == null ? null : Math.round(util * 100);
+  const pay = nextPayment(facts, today);
+  const flags = cardFlags(facts, today);
+  const specials = specialRateLines(facts, today);
+  const bar = util == null ? "" : util >= 0.5 ? "bg-rose-500" : util >= 0.3 ? "bg-amber-500" : "bg-blue-600 dark:bg-blue-500";
+  const fee = facts.annualFeeCents;
+  const feeMonth = facts.annualFeeMonth ?? (facts.openedOn ? Number(facts.openedOn.slice(5, 7)) : null);
+
+  return (
+    <article id={id} aria-label={name} className="flex scroll-mt-4 flex-col rounded-xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+      <header className="flex items-start gap-3">
+        <div className="min-w-0 flex-1">
+          <h3 className="text-lg font-semibold leading-tight">{name}</h3>
+          {(issuer || network) && <p className="text-sm text-slate-600 dark:text-slate-400">{[issuer, network ? NETWORK[network] : null].filter(Boolean).join(" · ")}</p>}
+        </div>
+        {actions && <div className="flex shrink-0 items-center gap-1">{actions}</div>}
+      </header>
+
+      {flags.length > 0 && (
+        <ul className="mt-3 flex flex-wrap gap-1.5" aria-label="Status">
+          {flags.map((f) => (
+            <li key={f.text}>
+              {f.fixField && fixHref ? (
+                <Link href={fixHref(f.fixField)} className={cx("inline-block rounded-full border px-2.5 py-0.5 text-sm font-medium underline-offset-2 hover:underline", CHIP[f.tone])}>
+                  {f.text}
+                </Link>
+              ) : (
+                <span className={cx("inline-block rounded-full border px-2.5 py-0.5 text-sm", CHIP[f.tone])}>{f.text}</span>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <div className="mt-4">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4">
+          <p>
+            <span className="text-2xl font-semibold tabular-nums">{formatMoney(Math.max(0, facts.balanceCents))}</span>{" "}
+            <span className="text-sm text-slate-600 dark:text-slate-400">owed</span>
+          </p>
+          <p className="text-sm text-slate-600 dark:text-slate-400">
+            <span className="tabular-nums">{formatMoney(facts.creditLimitCents)}</span> limit
+          </p>
+        </div>
+        {pct != null && (
+          <>
+            <div
+              role="progressbar"
+              aria-label="Share of the limit used"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={Math.min(100, pct)}
+              className="mt-2 h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800"
+            >
+              <div className={cx("h-full rounded-full", bar)} style={{ width: `${Math.min(100, pct)}%` }} />
+            </div>
+            <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+              {pct}% used{pct >= 30 ? " · under 30% is better for your credit score" : ""}
+            </p>
+          </>
+        )}
+      </div>
+
+      <dl className="mt-3 divide-y divide-slate-100 text-sm dark:divide-slate-800">
+        <Line label="Next payment">
+          {pay == null ? (
+            <span className="text-slate-600 dark:text-slate-400">Add a due day to see it</span>
+          ) : "nothingDue" in pay ? (
+            <span className="font-normal">{pay.nothingDue}</span>
+          ) : (
+            <>
+              {pay.amountCents != null ? <span className="tabular-nums">{formatMoney(pay.amountCents)}</span> : "Statement balance"} by {formatDate(pay.dueDate)}
+              <span className="block text-xs font-normal text-slate-600 dark:text-slate-400">
+                {pay.amountCents != null ? pay.detail : "you pay in full"}
+                {facts.autopay ? " · autopay" : ""}
+              </span>
+            </>
+          )}
+        </Line>
+        <Line label="Interest rate">{formatPct(facts.apr)}</Line>
+        {specials.map((s) => (
+          <Line key={s} label="Special rate">
+            {s}
+          </Line>
+        ))}
+        <Line label="Yearly fee">
+          {fee ? `${formatMoney(fee)}${feeMonth ? ` in ${formatMonth(`2000-${String(feeMonth).padStart(2, "0")}`).split(" ")[0]}` : ""}` : "None"}
+        </Line>
+        {facts.openedOn && <Line label="Opened">{`${formatMonth(facts.openedOn)} (${cardAge(facts.openedOn, today)})`}</Line>}
+      </dl>
+
+      {children && <div className="mt-3 border-t border-slate-200 pt-3 dark:border-slate-800">{children}</div>}
+    </article>
+  );
+}

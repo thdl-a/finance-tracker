@@ -11,12 +11,13 @@ import {
 import { ActionForm } from "@/components/action-form";
 import { DateField } from "@/components/date-field";
 import { FREQUENCY_OPTIONS, MONTH_OPTIONS, PAY_FREQUENCY_OPTIONS, MoneyField, PctField, SelectField, TextField } from "@/components/field";
-import { Card, Disclosure, Input } from "@/components/ui";
+import { Card, Disclosure, Empty, Input } from "@/components/ui";
+import { CardPanel } from "@/components/card-panel";
+import { cardFactsFrom, dueSortKey, nextPayment } from "@/core/card-panel";
 import { Button } from "@/components/ui";
 import { missingCommonBills, nextChargeDate } from "@/core/bills";
 import { CATEGORIES } from "@/core/categories";
-import { formatDate, formatMonth, today } from "@/core/dates";
-import { feeMonthOf } from "@/core/annual-fee";
+import { formatDate, today } from "@/core/dates";
 import { formatMoney, formatPct } from "@/core/money";
 import type { Overview } from "@/services/overview";
 import { Choice } from "./choice";
@@ -24,6 +25,7 @@ import { UpcomingPaychecks } from "./paychecks";
 import { LoanFields } from "./loan-fields";
 import {
   ACCOUNT_TYPE_LABEL,
+  anchorId,
   DeleteButton,
   EditingTitle,
   EditLink,
@@ -42,12 +44,6 @@ import {
 } from "./shared";
 
 const LAG_LABEL: Record<number, string> = { 7: "1 week", 14: "2 weeks" };
-const PROMO_KIND_LABEL: Record<string, string> = {
-  intro_apr: "0% on purchases",
-  balance_transfer: "Balance transfer",
-  deferred_interest: "Store financing",
-  signup_bonus: "Sign-up bonus",
-};
 const FEDERAL_LABEL: Record<string, string> = {
   direct_subsidized: "Direct Subsidized",
   direct_unsubsidized: "Direct Unsubsidized",
@@ -57,13 +53,6 @@ const FEDERAL_LABEL: Record<string, string> = {
 };
 const year = () => new Date().getFullYear();
 
-/** "$95 yearly fee in March", when the card has a fee. */
-function feeLine(c: Overview["cards"][number]) {
-  const fee = c.annualFeeCents ?? c.product?.annualFeeCents ?? 0;
-  if (!fee) return null;
-  const m = feeMonthOf({ feeMonth: c.annualFeeMonth, openedOn: c.openedOn });
-  return `${formatMoney(fee)} yearly fee${m ? ` in ${MONTH_OPTIONS[m - 1][1]}` : ""}`;
-}
 
 /** " · next <date>", using the paying card's due date when the item has no date of its own. */
 export function nextLabel(r: Overview["recurring"][number], o: Overview) {
@@ -305,29 +294,46 @@ export function AccountsStep({ o, edit }: StepProps) {
 
 // ---------------------------------------------------------------- cards
 
-function CardForm({ card, o }: { card?: Overview["cards"][number]; o: Overview }) {
+function CardForm({ card, o, focusField }: { card?: Overview["cards"][number]; o: Overview; focusField?: string }) {
   const editing = !!card;
   const productOptions = [["", "Not in the list / other"] as const, ...o.products.map((p) => [String(p.id), `${p.issuer} — ${p.name}`] as const)];
   // The account name is the nickname, or the card's name when there isn't one.
   const nickname = card && card.account.name !== card.product?.name && card.account.name !== "Credit card" ? card.account.name : "";
-  const hasMore = Boolean(card && (card.statementBalanceCents != null || card.statementDay || card.statementFeesCents || card.autopay || card.payStrategy || card.minPaymentRule !== "standard" || card.openedOn || card.annualFeeMonth || card.annualFeeCents != null));
+  const hasStatement = Boolean(card && (card.statementBalanceCents != null || card.statementDay || card.statementFeesCents || card.autopay || card.payStrategy || card.minPaymentRule !== "standard"));
+  const hasDetails = Boolean(card && (card.openedOn || card.annualFeeMonth || card.annualFeeCents != null));
+  const focus = (name: string) => (focusField === name ? { autoFocus: true } : {});
   return (
-    <ActionForm action={addCardAction} resetOnSuccess={!editing} className="grid gap-4">
+    <ActionForm action={addCardAction} resetOnSuccess={!editing} className="grid gap-5">
       {card && <input type="hidden" name="id" value={card.id} />}
-      <div className={grid}>
-        <SelectField label="Card" name="cardProductId" defaultValue={card?.cardProductId != null ? String(card.cardProductId) : ""} options={productOptions} hint="Pick your card so we can show its rewards" />
-        <TextField label="Nickname" name="nickname" defaultValue={nickname} hint="Optional" />
-        <TextField label="Last 4 digits" name="last4" required pattern="\d{4}" maxLength={4} inputMode="numeric" defaultValue={card?.last4} />
-        <MoneyField label="Current balance" name="balance" required defaultValue={dollars(card?.account.balanceCents)} hint="What you owe right now" />
-        <MoneyField label="Credit limit" name="limit" required defaultValue={dollars(card?.creditLimitCents)} />
-        <PctField label="Interest rate (APR)" name="apr" required defaultValue={pctVal(card?.apr)} hint="On your statement under 'Interest charges'" />
-        <TextField label="Payment due day" name="dueDay" type="number" min={1} max={31} defaultValue={card?.dueDay ?? ""} hint="Day of the month, 1–31. Find it on your statement — your plan needs it." />
-      </div>
-      <Disclosure summary="More options" open={hasMore}>
+      <section className="grid gap-3" aria-labelledby={`basics-${card?.id ?? "new"}`}>
+        <h4 id={`basics-${card?.id ?? "new"}`} className="text-base font-semibold">
+          The basics
+        </h4>
+        <div className={grid}>
+          <SelectField label="Card" name="cardProductId" defaultValue={card?.cardProductId != null ? String(card.cardProductId) : ""} options={productOptions} hint="Pick your card so we can show its rewards" />
+          <TextField label="Nickname" name="nickname" defaultValue={nickname} hint="Optional" />
+          <TextField label="Last 4 digits" name="last4" required pattern="\d{4}" maxLength={4} inputMode="numeric" defaultValue={card?.last4} />
+          <MoneyField label="Current balance" name="balance" required defaultValue={dollars(card?.account.balanceCents)} hint="What you owe right now" />
+          <MoneyField label="Credit limit" name="limit" required defaultValue={dollars(card?.creditLimitCents)} />
+          <PctField label="Interest rate (APR)" name="apr" required defaultValue={pctVal(card?.apr)} hint="On your statement under 'Interest charges'" />
+          <TextField
+            label="Payment due day"
+            name="dueDay"
+            type="number"
+            min={1}
+            max={31}
+            defaultValue={card?.dueDay ?? ""}
+            hint="Day of the month, 1–31. Find it on your statement — your plan needs it."
+            {...focus("dueDay")}
+          />
+        </div>
+      </section>
+      <Disclosure summary="Your statement and how you pay" open={hasStatement}>
         <div className="grid gap-4">
           <div className={grid}>
             <MoneyField label="Statement balance" name="statementBalance" defaultValue={dollars(card?.statementBalanceCents)} hint="The total on your last statement — what to pay to avoid interest" />
             <TextField label="Day your statement closes" name="statementDay" type="number" min={1} max={31} defaultValue={card?.statementDay ?? ""} hint="1–31, printed on your statement" />
+            <MoneyField label="Fees on last statement" name="statementFees" defaultValue={dollars(card?.statementFeesCents)} hint="Late or yearly fee on your last statement, if any" />
             <SelectField
               label="I usually pay"
               name="payStrategy"
@@ -342,30 +348,33 @@ function CardForm({ card, o }: { card?: Overview["cards"][number]; o: Overview }
               options={[["standard", "Standard: 1% plus interest and fees, at least $25"], ["floor_plus_1pct", "$25 plus 1% of the balance (e.g. Best Buy)"]]}
               hint="Check the 'Minimum payment' section of your card's terms"
             />
-            <MoneyField label="Fees on last statement" name="statementFees" defaultValue={dollars(card?.statementFeesCents)} hint="Late or yearly fee on your last statement, if any" />
-            <DateField label="Card opened on" name="openedOn" defaultValue={card?.openedOn} fromYear={year() - 50} toYear={year()} hint="In your card account's details. Older cards help your credit score." />
-            <SelectField
-              label="Month the yearly fee is charged"
-              name="annualFeeMonth"
-              defaultValue={card?.annualFeeMonth != null ? String(card.annualFeeMonth) : ""}
-              options={[["", "The month I opened the card"], ...MONTH_OPTIONS]}
-              hint="We remind you before it's charged"
-            />
-            <MoneyField
-              label="Yearly fee"
-              name="annualFee"
-              defaultValue={dollars(card?.annualFeeCents)}
-              hint={
-                card?.product
-                  ? `Leave empty to use ${card.product.annualFeeCents ? `${formatMoney(card.product.annualFeeCents)}, the fee in the card's terms` : "the card's terms (no fee)"}`
-                  : "Leave empty if there's no yearly fee"
-              }
-            />
           </div>
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" name="autopay" defaultChecked={card?.autopay} className="h-4 w-4" />
             Autopay is turned on for this card
           </label>
+        </div>
+      </Disclosure>
+      <Disclosure summary="Card details: open date and yearly fee" open={hasDetails}>
+        <div className={grid}>
+          <DateField label="Card opened on" name="openedOn" defaultValue={card?.openedOn} fromYear={year() - 50} toYear={year()} hint="In your card account's details. Older cards help your credit score." />
+          <SelectField
+            label="Month the yearly fee is charged"
+            name="annualFeeMonth"
+            defaultValue={card?.annualFeeMonth != null ? String(card.annualFeeMonth) : ""}
+            options={[["", "The month I opened the card"], ...MONTH_OPTIONS]}
+            hint="We remind you before it's charged"
+          />
+          <MoneyField
+            label="Yearly fee"
+            name="annualFee"
+            defaultValue={dollars(card?.annualFeeCents)}
+            hint={
+              card?.product
+                ? `Leave empty to use ${card.product.annualFeeCents ? `${formatMoney(card.product.annualFeeCents)}, the fee in the card's terms` : "the card's terms (no fee)"}`
+                : "Leave empty if there's no yearly fee"
+            }
+          />
         </div>
       </Disclosure>
       {editing ? (
@@ -377,7 +386,7 @@ function CardForm({ card, o }: { card?: Overview["cards"][number]; o: Overview }
           .
         </p>
       ) : (
-        <Disclosure summary="Is part of this balance on a 0% or special offer?">
+        <Disclosure summary="Special rate: is part of this balance on a 0% or special offer?">
           <div className={grid}>
             <SelectField
               label="Special rate"
@@ -407,56 +416,74 @@ function CardForm({ card, o }: { card?: Overview["cards"][number]; o: Overview }
   );
 }
 
-export function CardsStep({ o, edit }: StepProps) {
+/** A card's facts for its panel. */
+const factsOf = (c: Overview["cards"][number]) => cardFactsFrom(c, c.product, c.account.balanceCents, c.promotions);
+
+export function CardsStep({ o, edit, field }: StepProps & { field?: string }) {
   const editId = numId(edit);
   const editing = o.cards.find((c) => c.id === editId);
+  const now = today();
+  const cards = [...o.cards].sort((a, b) => dueSortKey(factsOf(a), now).localeCompare(dueSortKey(factsOf(b), now)) || a.account.name.localeCompare(b.account.name));
+  const owed = cards.reduce((sum, c) => sum + Math.max(0, c.account.balanceCents), 0);
+  const limit = cards.reduce((sum, c) => sum + c.creditLimitCents, 0);
+  const soonest = cards.map((c) => ({ c, pay: nextPayment(factsOf(c), now) })).find((x) => x.pay && "dueDate" in x.pay);
   return (
     <div className="grid gap-6">
-      <Card title="Your credit cards">
-        <List
-          empty="Grab your latest statement — it lists the balance, limit, interest rate (APR), closing date and due date."
-          items={o.cards.map((c) => {
-            const name = `${c.account.name} ••${c.last4}`;
-            return {
-              key: c.id,
-              main: name,
-              sub: [
-                `${formatMoney(c.account.balanceCents)} owed of ${formatMoney(c.creditLimitCents)} limit`,
-                `${formatPct(c.apr)} interest rate`,
-                c.statementBalanceCents != null ? `statement balance ${formatMoney(c.statementBalanceCents)}` : null,
-                c.dueDay ? `due day ${c.dueDay}` : "no due day yet",
-                c.payStrategy === "statement_full" ? "pays statement in full" : c.payStrategy === "minimum" ? "pays the minimum" : null,
-                c.minPaymentRule === "floor_plus_1pct" ? "minimum is $25 + 1%" : null,
-                c.autopay ? "autopay" : null,
-                c.openedOn ? `opened ${formatMonth(c.openedOn)}` : null,
-                feeLine(c),
-                ...[...new Set(c.promotions.map((p) => `${PROMO_KIND_LABEL[p.kind] ?? "Special rate"} until ${formatDate(p.endsOn)}`))],
-              ]
-                .filter(Boolean)
-                .join(" · "),
-              actions:
-                editing?.id === c.id ? undefined : (
-                  <>
-                    <EditLink step="cards" editKey={c.id} name={name} />
-                    <DeleteButton kind="account" id={c.accountId} label={`card ${name}`} />
-                  </>
-                ),
-              editing:
-                editing?.id === c.id ? (
-                  <>
-                    <EditingTitle>{name}</EditingTitle>
-                    <CardForm card={c} o={o} />
-                  </>
-                ) : undefined,
-            };
-          })}
-        />
-      </Card>
       {!editing && (
-        <Card title="Add credit card">
-          <p className={`mb-4 ${hint}`}>Only the last 4 digits are stored — never the full card number.</p>
-          <CardForm o={o} />
+        <Card>
+          <Disclosure summary={<span className="text-base font-semibold">＋ Add a card</span>} open={cards.length === 0}>
+            <p className={`mb-4 ${hint}`}>Grab your latest statement: it lists the balance, limit, interest rate (APR), closing date and due date. Only the last 4 digits are stored, never the full card number.</p>
+            <CardForm o={o} />
+          </Disclosure>
         </Card>
+      )}
+      {cards.length > 0 && (
+        <p className="flex flex-wrap gap-x-5 gap-y-1 text-base">
+          <span>
+            Total owed <strong className="tabular-nums">{formatMoney(owed)}</strong> of <span className="tabular-nums">{formatMoney(limit)}</span>
+            {limit > 0 ? ` (${Math.round((owed / limit) * 100)}% used)` : ""}
+          </span>
+          {soonest?.pay && "dueDate" in soonest.pay && (
+            <span>
+              Next payment: {soonest.c.account.name} ••{soonest.c.last4}
+              {soonest.pay.amountCents != null ? `, ${formatMoney(soonest.pay.amountCents)}` : ""} by {formatDate(soonest.pay.dueDate)}
+            </span>
+          )}
+        </p>
+      )}
+      {cards.length === 0 ? (
+        <Empty>No cards yet. Add your first one above.</Empty>
+      ) : (
+        <div className="grid gap-4 md:grid-cols-2">
+          {cards.map((c) => {
+            const name = `${c.account.name} ••${c.last4}`;
+            if (editing?.id === c.id) {
+              return (
+                <div key={c.id} id={anchorId(c.id)} className="scroll-mt-4 rounded-xl border border-blue-200 bg-blue-50/60 p-5 md:col-span-2 dark:border-blue-900 dark:bg-blue-950/30">
+                  <EditingTitle>{name}</EditingTitle>
+                  <CardForm card={c} o={o} focusField={field} />
+                  <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-blue-200 pt-4 dark:border-blue-900">
+                    <p className={hint}>Closed this card? Deleting it removes its balance history and special rates too. You can undo it.</p>
+                    <DeleteButton kind="account" id={c.accountId} label={`card ${name}`} />
+                  </div>
+                </div>
+              );
+            }
+            return (
+              <CardPanel
+                key={c.id}
+                id={anchorId(c.id)}
+                name={name}
+                issuer={c.product?.issuer ?? c.account.institution}
+                network={c.product?.network}
+                facts={factsOf(c)}
+                today={now}
+                actions={<EditLink step="cards" editKey={c.id} name={name} />}
+                fixHref={(f) => `${stepHref("cards", c.id)}&field=${f}#${anchorId(c.id)}`}
+              />
+            );
+          })}
+        </div>
       )}
     </div>
   );

@@ -52,6 +52,8 @@ async function SetupContent({ searchParams }: { searchParams: PageProps<"/setup"
   const sp = await searchParams;
   const rawStep = typeof sp.step === "string" ? sp.step : undefined;
   const edit = typeof sp.edit === "string" ? sp.edit : undefined;
+  // A field to put the cursor in when the edit form opens (from a "missing information" label).
+  const field = typeof sp.field === "string" && /^[a-zA-Z]+$/.test(sp.field) ? sp.field : undefined;
   const { db } = await requireProfile();
   const o = await loadOverview(db);
   const progress = await loadSetupProgress(db, o);
@@ -137,7 +139,7 @@ async function SetupContent({ searchParams }: { searchParams: PageProps<"/setup"
       {step === "accounts" && <AccountsStep o={o} edit={edit} />}
       {step === "income" && <IncomeStep o={o} edit={edit} />}
       {step === "housing" && <HousingStep o={o} />}
-      {step === "cards" && <CardsStep o={o} edit={edit} />}
+      {step === "cards" && <CardsStep o={o} edit={edit} field={field} />}
       {step === "loans" && <LoansStep o={o} edit={edit} />}
       {step === "retirement" && <RetirementStep o={o} edit={edit} />}
       {step === "recurring" && <RecurringStep o={o} edit={edit} />}
