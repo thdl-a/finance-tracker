@@ -3,7 +3,8 @@ import { expect, test } from "@playwright/test";
 // Runs last (alphabetical): the profile already has income, a checking account, cards and bills.
 test("setup: edit an account's minimum balance, skip a step, review, then see the plan", async ({ page }) => {
   await page.goto("/setup?step=accounts");
-  await expect(page.getByText(/Step 1 of 8/)).toBeVisible();
+  await expect(page.getByText(/Step 1 of 9/)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Savings goals" })).toHaveCount(0);
   await page.getByRole("link", { name: "Edit TD Checking" }).click();
   await expect(page).toHaveURL(/edit=/);
   await page.getByLabel("Minimum balance to avoid fees").fill("250");
@@ -14,6 +15,21 @@ test("setup: edit an account's minimum balance, skip a step, review, then see th
   await page.getByRole("button", { name: "Skip, doesn't apply" }).click();
   await expect(page).toHaveURL(/step=retirement/);
 
+  // Savings goals: their own step, after Bills.
+  await page.goto("/setup?step=recurring");
+  await expect(page.getByText(/Step 7 of 9/)).toBeVisible();
+  await page.goto("/setup?step=goals");
+  await expect(page.getByText(/Step 8 of 9 · Savings goals/)).toBeVisible();
+  await page.getByRole("textbox", { name: /^Goal/ }).fill("Vacation");
+  await page.getByRole("textbox", { name: /^Target/ }).fill("3000");
+  await page.getByRole("button", { name: "Add goal" }).click();
+  await expect(page.getByText("Goal saved.", { exact: false })).toBeVisible();
+
+  await page.goto("/setup?step=review");
+  const goals = page.locator("section", { has: page.getByRole("heading", { name: "Savings goals" }) });
+  await expect(goals).toContainText("Vacation · $3,000.00");
+  await goals.getByRole("link", { name: "Edit Vacation" }).click();
+  await expect(page).toHaveURL(/step=goals&edit=\d+/);
   await page.goto("/setup?step=review");
   const loans = page.locator("section", { has: page.getByRole("heading", { name: "Loans" }) });
   await expect(loans).toContainText("Doesn't apply");

@@ -249,10 +249,15 @@ describe("setup progress", () => {
   it("counts a step done when something is added or it's skipped", async () => {
     const { loadSetupProgress } = await import("./setup-progress");
     const db = await freshDb();
-    expect(await loadSetupProgress(db)).toMatchObject({ doneCount: 0, totalCount: 7, complete: false, nextStep: "accounts" });
+    expect(await loadSetupProgress(db)).toMatchObject({ doneCount: 0, totalCount: 8, complete: false, nextStep: "accounts" });
     await addAccount(db, { name: "Checking", type: "checking", balanceCents: 0 });
     await setStepSkipped(db, "income", true);
     expect(await loadSetupProgress(db)).toMatchObject({ doneCount: 2, nextStep: "housing", skipped: ["income"] });
+    // Savings goals are their own step, last: a goal doesn't count toward the accounts step.
+    for (const step of ["housing", "cards", "loans", "retirement", "recurring"]) await setStepSkipped(db, step, true);
+    expect(await loadSetupProgress(db)).toMatchObject({ doneCount: 7, nextStep: "goals", complete: false });
+    await addSavingsGoal(db, { name: "Vacation", targetCents: 300_000 });
+    expect(await loadSetupProgress(db)).toMatchObject({ doneCount: 8, nextStep: null, complete: true, counts: { accounts: 1, goals: 1 } });
   });
 });
 

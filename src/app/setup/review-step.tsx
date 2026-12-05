@@ -45,11 +45,6 @@ export async function ReviewStep({ o, progress }: { o: Overview; progress: Setup
           .join(" · "),
         edit: { step: "accounts" as const, key: a.id, name: a.name },
       })),
-      ...o.goals.map((g) => ({
-        key: `g${g.id}`,
-        text: `Goal: ${g.name} · ${formatMoney(g.targetCents)}${g.targetDate ? ` by ${formatDate(g.targetDate)}` : ""}`,
-        edit: { step: "accounts" as const, key: `goal-${g.id}`, name: g.name },
-      })),
     ],
     income: o.income.map((i) => ({
       key: `i${i.id}`,
@@ -89,6 +84,11 @@ export async function ReviewStep({ o, progress }: { o: Overview; progress: Setup
         edit: { step: "recurring" as const, key: r.id, name: r.name },
       };
     }),
+    goals: o.goals.map((g) => ({
+      key: `g${g.id}`,
+      text: `${g.name} · ${formatMoney(g.targetCents)}${g.targetDate ? ` by ${formatDate(g.targetDate)}` : ""}${g.monthlyContributionCents ? ` · ${formatMoney(g.monthlyContributionCents)}/mo` : ""}`,
+      edit: { step: "goals" as const, key: g.id, name: g.name },
+    })),
   };
 
   // What's missing, in plain words. Each links to where it's fixed.
@@ -181,7 +181,7 @@ export async function ReviewStep({ o, progress }: { o: Overview; progress: Setup
       })}
 
       <div className="flex flex-col-reverse gap-3 border-t border-slate-200 pt-4 sm:flex-row sm:items-center sm:justify-between dark:border-slate-800">
-        <ButtonLink variant="secondary" href={stepHref("recurring")}>
+        <ButtonLink variant="secondary" href={stepHref("goals")}>
           ← Back
         </ButtonLink>
         <ButtonLink size="lg" href="/" className="w-full sm:w-auto">

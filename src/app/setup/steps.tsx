@@ -225,7 +225,7 @@ export function IncomeStep({ o, edit }: StepProps) {
   );
 }
 
-// ---------------------------------------------------------------- accounts & goals
+// ---------------------------------------------------------------- accounts
 
 function AccountForm({ account }: { account?: Overview["bankAccounts"][number] }) {
   const editing = !!account;
@@ -254,38 +254,9 @@ function AccountForm({ account }: { account?: Overview["bankAccounts"][number] }
   );
 }
 
-function GoalForm({ goal, o }: { goal?: Overview["goals"][number]; o: Overview }) {
-  const editing = !!goal;
-  return (
-    <ActionForm action={addGoalAction} resetOnSuccess={!editing} className="grid gap-4">
-      {goal && <input type="hidden" name="id" value={goal.id} />}
-      <div className={grid}>
-        <TextField label="Goal" name="name" required placeholder="Emergency fund" defaultValue={goal?.name} />
-        <MoneyField label="Target" name="target" required defaultValue={dollars(goal?.targetCents)} />
-        <DateField label="Target date" name="targetDate" defaultValue={goal?.targetDate} fromYear={year() - 1} toYear={year() + 40} />
-      </div>
-      <Disclosure summary="More options" open={Boolean(goal?.linkedAccountId || goal?.monthlyContributionCents)}>
-        <div className={grid}>
-          <SelectField
-            label="Saved in account"
-            name="linkedAccountId"
-            defaultValue={goal?.linkedAccountId != null ? String(goal.linkedAccountId) : ""}
-            options={accountOptions(o, ["checking", "savings", "hysa", "brokerage"])}
-          />
-          <MoneyField label="Monthly contribution" name="monthly" defaultValue={dollars(goal?.monthlyContributionCents)} />
-        </div>
-      </Disclosure>
-      <FormActions editing={editing} addLabel="Add goal" step="accounts" variant="secondary" />
-    </ActionForm>
-  );
-}
-
 export function AccountsStep({ o, edit }: StepProps) {
   const accountEdit = numId(edit);
   const editingAccount = o.bankAccounts.find((a) => a.id === accountEdit);
-  const goalMatch = edit?.match(/^goal-(\d+)$/);
-  const editingGoal = goalMatch ? o.goals.find((g) => g.id === Number(goalMatch[1])) : undefined;
-  const busy = !!editingAccount || !!editingGoal;
   return (
     <div className="grid gap-6">
       <Card title="Bank & other accounts">
@@ -323,40 +294,11 @@ export function AccountsStep({ o, edit }: StepProps) {
           }))}
         />
       </Card>
-      {!busy && (
+      {!editingAccount && (
         <Card title="Add account">
           <AccountForm />
         </Card>
       )}
-      <Card title="Savings goals">
-        <List
-          empty="A savings goal gives your money a purpose, like an emergency fund or a trip. Add one below."
-          items={o.goals.map((g) => ({
-            key: `goal-${g.id}`,
-            main: g.name,
-            sub: `${formatMoney(g.targetCents)}${g.targetDate ? ` by ${formatDate(g.targetDate)}` : ""}`,
-            actions:
-              editingGoal?.id === g.id ? undefined : (
-                <>
-                  <EditLink step="accounts" editKey={`goal-${g.id}`} name={g.name} />
-                  <DeleteButton kind="goal" id={g.id} label={`goal ${g.name}`} />
-                </>
-              ),
-            editing:
-              editingGoal?.id === g.id ? (
-                <>
-                  <EditingTitle>{g.name}</EditingTitle>
-                  <GoalForm goal={g} o={o} />
-                </>
-              ) : undefined,
-          }))}
-        />
-        {!busy && (
-          <div className="mt-4">
-            <GoalForm o={o} />
-          </div>
-        )}
-      </Card>
     </div>
   );
 }
@@ -834,5 +776,78 @@ function BillsChecklist({ o }: { o: Overview }) {
         ))}
       </ul>
     </Card>
+  );
+}
+
+// ---------------------------------------------------------------- goals
+
+function GoalForm({ goal, o }: { goal?: Overview["goals"][number]; o: Overview }) {
+  const editing = !!goal;
+  return (
+    <ActionForm action={addGoalAction} resetOnSuccess={!editing} className="grid gap-4">
+      {goal && <input type="hidden" name="id" value={goal.id} />}
+      <div className={grid}>
+        <TextField
+          label="Goal"
+          name="name"
+          required
+          placeholder="e.g. Vacation"
+          defaultValue={goal?.name}
+          hint="Your emergency fund is already part of your plan (see its settings), so it doesn't need a goal."
+        />
+        <MoneyField label="Target" name="target" required defaultValue={dollars(goal?.targetCents)} />
+        <DateField label="Target date" name="targetDate" defaultValue={goal?.targetDate} fromYear={year() - 1} toYear={year() + 40} />
+      </div>
+      <Disclosure summary="More options" open={Boolean(goal?.linkedAccountId || goal?.monthlyContributionCents)}>
+        <div className={grid}>
+          <SelectField
+            label="Saved in account"
+            name="linkedAccountId"
+            defaultValue={goal?.linkedAccountId != null ? String(goal.linkedAccountId) : ""}
+            options={accountOptions(o, ["checking", "savings", "hysa", "brokerage"])}
+          />
+          <MoneyField label="Monthly contribution" name="monthly" defaultValue={dollars(goal?.monthlyContributionCents)} />
+        </div>
+      </Disclosure>
+      <FormActions editing={editing} addLabel="Add goal" step="goals" />
+    </ActionForm>
+  );
+}
+
+export function GoalsStep({ o, edit }: StepProps) {
+  const editId = numId(edit);
+  const editingGoal = o.goals.find((g) => g.id === editId);
+  return (
+    <div className="grid gap-6">
+      <Card title="Savings goals">
+        <List
+          empty="A savings goal gives your money a purpose, like a trip or a new car. Add one below."
+          items={o.goals.map((g) => ({
+            key: g.id,
+            main: g.name,
+            sub: `${formatMoney(g.targetCents)}${g.targetDate ? ` by ${formatDate(g.targetDate)}` : ""}`,
+            actions:
+              editingGoal?.id === g.id ? undefined : (
+                <>
+                  <EditLink step="goals" editKey={g.id} name={g.name} />
+                  <DeleteButton kind="goal" id={g.id} label={`goal ${g.name}`} />
+                </>
+              ),
+            editing:
+              editingGoal?.id === g.id ? (
+                <>
+                  <EditingTitle>{g.name}</EditingTitle>
+                  <GoalForm goal={g} o={o} />
+                </>
+              ) : undefined,
+          }))}
+        />
+        {!editingGoal && (
+          <div className="mt-4">
+            <GoalForm o={o} />
+          </div>
+        )}
+      </Card>
+    </div>
   );
 }

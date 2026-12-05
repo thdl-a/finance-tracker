@@ -9,7 +9,7 @@ import { skipStepAction } from "./actions";
 import { HousingStep } from "./housing-step";
 import { ReviewStep } from "./review-step";
 import { stepHref } from "./shared";
-import { AccountsStep, CardsStep, IncomeStep, LoansStep, RecurringStep, RetirementStep } from "./steps";
+import { AccountsStep, CardsStep, GoalsStep, IncomeStep, LoansStep, RecurringStep, RetirementStep } from "./steps";
 
 /** Short names for the step list, and one sentence on what each step is for. */
 const STEP_INFO: Record<SetupStepId, { short: string; intro: string }> = {
@@ -20,6 +20,7 @@ const STEP_INFO: Record<SetupStepId, { short: string; intro: string }> = {
   loans: { short: "Loans", intro: "Student, car and other loans. Add each one separately." },
   retirement: { short: "Retirement", intro: "A 401(k) or IRA, if you have one." },
   recurring: { short: "Bills", intro: "Anything that charges you on a schedule: phone, insurance, streaming, utilities." },
+  goals: { short: "Goals", intro: "What you're saving for, like a trip or a car. Your plan puts money toward each one after your emergency fund." },
   review: { short: "Review", intro: "Check what you entered, fix anything that looks off, then see your dashboard." },
 };
 
@@ -140,6 +141,7 @@ async function SetupContent({ searchParams }: { searchParams: PageProps<"/setup"
       {step === "loans" && <LoansStep o={o} edit={edit} />}
       {step === "retirement" && <RetirementStep o={o} edit={edit} />}
       {step === "recurring" && <RecurringStep o={o} edit={edit} />}
+      {step === "goals" && <GoalsStep o={o} edit={edit} />}
       {isReview && <ReviewStep o={o} progress={progress} />}
 
       {!isReview && (

@@ -6,13 +6,15 @@ import { loadSkippedSteps } from "./plan";
 
 /** Order matters: accounts come first so later steps (paid with / deposited into) have something to pick. */
 export const SETUP_STEPS = [
-  { id: "accounts", title: "Bank accounts & goals" },
+  { id: "accounts", title: "Bank accounts" },
   { id: "income", title: "Income" },
   { id: "housing", title: "Housing" },
   { id: "cards", title: "Credit cards" },
   { id: "loans", title: "Loans" },
   { id: "retirement", title: "Retirement" },
   { id: "recurring", title: "Bills & subscriptions" },
+  // Last: goals get what's left once every cost is entered.
+  { id: "goals", title: "Savings goals" },
   { id: "review", title: "Review" },
 ] as const;
 export type SetupStepId = (typeof SETUP_STEPS)[number]["id"];
@@ -33,13 +35,14 @@ export interface SetupProgress {
 export async function loadSetupProgress(db: DB, o?: Awaited<ReturnType<typeof loadOverview>>): Promise<SetupProgress> {
   const [ov, skippedRaw, housingRows] = await Promise.all([o ?? loadOverview(db), loadSkippedSteps(db), db.select({ id: housing.id }).from(housing).limit(1)]);
   const counts: Record<DataStepId, number> = {
-    accounts: ov.bankAccounts.length + ov.goals.length,
+    accounts: ov.bankAccounts.length,
     income: ov.income.length,
     housing: housingRows.length,
     cards: ov.cards.length,
     loans: ov.loans.length,
     retirement: ov.retirement.length,
     recurring: ov.recurring.length,
+    goals: ov.goals.length,
   };
   const ids = SETUP_STEPS.map((s) => s.id).filter((id): id is DataStepId => id !== "review");
   const skipped = ids.filter((id) => skippedRaw.includes(id));
