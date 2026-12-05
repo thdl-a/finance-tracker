@@ -16,12 +16,13 @@ export const BudgetInput = z.object({
 /** Set (insert or update) a category's monthly limit. */
 export async function setBudget(db: DB, input: z.input<typeof BudgetInput>) {
   const v = BudgetInput.parse(input);
-  const [existing] = await db.select().from(categoryBudgets).where(eq(categoryBudgets.category, v.category));
-  return recordChanges(db, `Set ${categoryLabel(v.category)} budget to ${formatMoney(v.monthlyLimitCents)}/mo`, (rec) =>
-    existing
+  return recordChanges(db, `Set ${categoryLabel(v.category)} budget to ${formatMoney(v.monthlyLimitCents)}/mo`, async (rec) => {
+    // Look up inside the write transaction so two quick saves can't both insert the same category.
+    const [existing] = await rec.tx.select().from(categoryBudgets).where(eq(categoryBudgets.category, v.category));
+    return existing
       ? rec.update(categoryBudgets, existing.id, { monthlyLimitCents: v.monthlyLimitCents, active: true })
-      : rec.insert(categoryBudgets, { category: v.category, monthlyLimitCents: v.monthlyLimitCents, active: true }),
-  );
+      : rec.insert(categoryBudgets, { category: v.category, monthlyLimitCents: v.monthlyLimitCents, active: true });
+  });
 }
 
 export async function clearBudget(db: DB, category: string) {

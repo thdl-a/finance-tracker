@@ -62,7 +62,7 @@ export async function setBudgetAction(_: ActionState, fd: FormData): Promise<Act
   const { db } = await requireProfile();
   const limit = s(fd, "limit");
   const category = s(fd, "category") ?? "";
-  return run("Budget saved.", async () => {
+  return run(limit === null ? "Budget cleared." : "Budget saved.", async () => {
     if (limit === null) await clearBudget(db, category);
     else await setBudget(db, { category, monthlyLimitCents: toCents(limit) });
   });

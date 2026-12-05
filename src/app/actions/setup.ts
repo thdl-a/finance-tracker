@@ -212,7 +212,9 @@ export async function updateBalancesAction(_: ActionState, fd: FormData): Promis
       const id = Number(key.slice(5));
       const next = money(fd, key);
       const orig = money(fd, `origstmt_${id}`);
-      if (next !== orig) statements.push({ accountId: id, statementBalanceCents: next, asOf });
+      // Same amount as last month still means a new statement if a new cycle has closed since.
+      const newCycle = next !== null && fd.get(`stmtcycle_${id}`) === "new";
+      if (next !== orig || newCycle) statements.push({ accountId: id, statementBalanceCents: next, asOf });
     }
   } catch (err) {
     return { error: message(err) };

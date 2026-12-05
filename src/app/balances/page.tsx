@@ -6,6 +6,7 @@ import { updateBalancesAction } from "@/app/actions/setup";
 import { ActionForm } from "@/components/action-form";
 import { Button, Card, Empty, Input, PageHeader } from "@/components/ui";
 import { today } from "@/core/dates";
+import { statementCloseDate } from "@/core/statements";
 
 const GROUPS: { label: string; types: string[]; hint?: string }[] = [
   { label: "Bank & cash", types: ["checking", "savings", "hysa"] },
@@ -48,7 +49,7 @@ async function BalancesForm() {
         if (rows.length === 0) return null;
         return (
           <Card key={g.label} title={`${g.label}${g.hint ? ` (${g.hint})` : ""}`}>
-            {g.types.includes("credit_card") && <p className="mb-2 text-xs text-slate-500">Optional second box: your latest statement balance, to see what to pay to avoid interest.</p>}
+            {g.types.includes("credit_card") && <p className="mb-2 text-xs text-slate-500">Optional second box: your latest statement balance, to see what to pay to avoid interest. Needs the card&apos;s statement and due days (Setup → Credit cards).</p>}
             <div className="grid gap-2">
               {rows.map((a) => {
                 const card = o.cards.find((c) => c.accountId === a.id);
@@ -68,6 +69,7 @@ async function BalancesForm() {
                       <span className="relative" title="Optional: the balance on your latest statement">
                         <span className="pointer-events-none absolute left-2.5 top-1.5 text-slate-400">$</span>
                         <input type="hidden" name={`origstmt_${a.id}`} value={card.statementBalanceCents == null ? "" : dollars(card.statementBalanceCents)} />
+                        <input type="hidden" name={`stmtcycle_${a.id}`} value={newStatementCycle(card) ? "new" : ""} />
                         <Input
                           name={`stmt_${a.id}`}
                           aria-label={`${a.name} statement balance`}
@@ -90,4 +92,10 @@ async function BalancesForm() {
       </div>
     </ActionForm>
   );
+}
+
+/** A statement has closed since the one on file, so re-entering the same amount still records the new cycle. */
+function newStatementCycle(card: { statementDay?: number | null; statementDate?: string | null }) {
+  const closed = statementCloseDate(today(), card.statementDay);
+  return closed != null && (card.statementDate == null || closed > card.statementDate);
 }

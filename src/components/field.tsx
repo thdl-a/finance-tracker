@@ -60,6 +60,15 @@ export function SelectField({
   );
 }
 
+/** How often you're paid. */
+export const PAY_FREQUENCY_OPTIONS = [
+  ["weekly", "Weekly"],
+  ["biweekly", "Every 2 weeks"],
+  ["semimonthly", "Twice a month"],
+  ["monthly", "Monthly"],
+] as const;
+
+/** How often a bill or subscription recurs. */
 export const FREQUENCY_OPTIONS = [
   ["weekly", "Weekly"],
   ["biweekly", "Every 2 weeks"],

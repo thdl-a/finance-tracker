@@ -37,7 +37,7 @@ describe("rothEligibility", () => {
 describe("statements, bills, budgets", () => {
   it("finds the statement close and due dates", () => {
     expect(statementCloseDate("2026-12-04", 20)).toBe("2026-11-20");
-    expect(statementCloseDate("2026-12-04", null)).toBe("2026-12-04");
+    expect(statementCloseDate("2026-12-04", null)).toBeNull();
     expect(statementDueDate("2026-11-20", 15)).toBe("2026-12-15");
     expect(statementDueDate("2026-11-20", 25)).toBe("2026-11-25");
   });
@@ -134,7 +134,7 @@ describe("Roth eligibility in retirement view", () => {
   const fmt = (c: number) => `$${c / 100}`;
   it("seeds ranges, reduces the limit when partially eligible, and flags missing years", async () => {
     const ranges = await db.select().from(rothPhaseouts);
-    expect(ranges.filter((r) => r.year === 2026)).toHaveLength(4);
+    expect(ranges.filter((r) => r.year === 2026)).toHaveLength(5);
     await addRetirementAccount(db, { kind: "roth_ira", name: "Roth", balanceCents: 0 });
     let v = await loadRetirement(db, fmt, "2026-06-15");
     expect(v.eligibility.input).toBeNull();
@@ -152,5 +152,28 @@ describe("Roth eligibility in retirement view", () => {
 
     v = await loadRetirement(db, fmt, "2028-06-15");
     expect(v.eligibility.rangesEntered).toBe(false);
+  });
+});
+
+describe("code review fixes", () => {
+  it("statement reminder never asks for more than the current balance", () => {
+    const pay = statementPayment({ statementBalanceCents: 150_000, statementDate: "2026-11-20", dueDay: 15, balanceCents: 20_000, today: "2026-12-04" });
+    expect(pay?.amountCents).toBe(20_000);
+  });
+
+  it("bill checklist matches whole words", async () => {
+    const { missingCommonBills, containsWord } = await import("@/core/bills");
+    expect(containsWord("automobile insurance", "mobile")).toBe(false);
+    expect(containsWord("t-mobile", "t-mobile")).toBe(true);
+    const keys = missingCommonBills([{ name: "Automobile insurance" }, { name: "Domain registration" }]).map((b) => b.key);
+    expect(keys).toContain("phone");
+    expect(keys).toContain("car_registration");
+    expect(missingCommonBills([{ name: "Verizon Wireless" }]).map((b) => b.key)).not.toContain("phone");
+  });
+
+  it("budget bar stays at 0 when refunds exceed spending", async () => {
+    const { budgetStatuses } = await import("@/core/budgets");
+    const [s] = budgetStatuses([{ category: "dining", monthlyLimitCents: 10_000 }], new Map([["dining", -5_000]]));
+    expect(s).toMatchObject({ spentCents: 0, ratio: 0, remainingCents: 10_000 });
   });
 });

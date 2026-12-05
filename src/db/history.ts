@@ -95,7 +95,8 @@ async function selectRow(tx: Exec, t: TableInfo, pk: unknown): Promise<Row | und
 
 export class Recorder {
   constructor(
-    private readonly tx: Tx,
+    /** The open transaction, for reads that must see the same state as the writes. */
+    readonly tx: Tx,
     readonly batchId: number,
   ) {}
 

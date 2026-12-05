@@ -29,7 +29,7 @@ export const COMMON_BILLS: { key: string; name: string; kind: "bill"; category: 
   { key: "internet", name: "Internet", kind: "bill", category: "phone", frequency: "monthly", match: ["internet", "wifi", "wi-fi", "broadband", "comcast", "xfinity", "fiber"] },
   { key: "phone", name: "Phone", kind: "bill", category: "phone", frequency: "monthly", match: ["phone", "mobile", "cell", "verizon", "t-mobile", "at&t"] },
   { key: "car_insurance", name: "Car insurance", kind: "bill", category: "insurance", frequency: "monthly", match: ["car insurance", "auto insurance", "geico", "progressive"] },
-  { key: "car_registration", name: "Car registration (yearly)", kind: "bill", category: "other", frequency: "annual", match: ["registration", "dmv"] },
+  { key: "car_registration", name: "Car registration (yearly)", kind: "bill", category: "other", frequency: "annual", match: ["car registration", "vehicle registration", "auto registration", "tag renewal", "dmv"] },
   { key: "health_insurance", name: "Health insurance premium", kind: "bill", category: "insurance", frequency: "monthly", match: ["health insurance", "medical premium", "health premium"] },
   { key: "childcare", name: "Childcare", kind: "bill", category: "other", frequency: "monthly", match: ["childcare", "daycare", "child care", "nanny", "preschool"] },
   { key: "gym", name: "Gym", kind: "bill", category: "health", frequency: "monthly", match: ["gym", "fitness", "ymca", "peloton"] },
@@ -38,5 +38,14 @@ export const COMMON_BILLS: { key: string; name: string; kind: "bill"; category: 
 /** Common bills not already covered by an existing item (matched on name words). */
 export function missingCommonBills(existing: { name: string }[]) {
   const names = existing.map((e) => e.name.toLowerCase());
-  return COMMON_BILLS.filter((b) => !names.some((n) => b.match.some((m) => n.includes(m))));
+  return COMMON_BILLS.filter((b) => !names.some((n) => b.match.some((m) => containsWord(n, m))));
+}
+
+/** `term` appears in `text` as whole word(s): "automobile insurance" does not contain "mobile". */
+export function containsWord(text: string, term: string): boolean {
+  const esc = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  // Only require a boundary where the term itself starts/ends with a letter or digit ("gas/" may run on).
+  const start = /^[a-z0-9]/.test(term) ? "(?<![a-z0-9])" : "";
+  const end = /[a-z0-9]$/.test(term) ? "(?![a-z0-9])" : "";
+  return new RegExp(`${start}${esc}${end}`).test(text);
 }

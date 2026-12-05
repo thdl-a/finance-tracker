@@ -10,7 +10,7 @@ import {
   deleteRecordAction,
 } from "@/app/actions/setup";
 import { ActionForm } from "@/components/action-form";
-import { FREQUENCY_OPTIONS, MoneyField, PctField, SelectField, TextField, Field } from "@/components/field";
+import { FREQUENCY_OPTIONS, PAY_FREQUENCY_OPTIONS, MoneyField, PctField, SelectField, TextField, Field } from "@/components/field";
 import { Button, Card, Empty } from "@/components/ui";
 import { CATEGORIES } from "@/core/categories";
 import { missingCommonBills } from "@/core/bills";
@@ -77,7 +77,7 @@ export function IncomeStep({ o }: { o: Overview }) {
             <TextField label="Employer / source" name="name" required placeholder="Employer" />
             <SelectField label="Type" name="kind" options={[["salary", "Salary"], ["hourly", "Hourly"], ["bonus", "Bonus"], ["side", "Side income"], ["other", "Other"]]} />
             <MoneyField label="Gross salary (per year)" name="gross" hint="Used for 401(k) match and Roth eligibility" />
-            <SelectField label="Pay frequency" name="frequency" defaultValue="biweekly" options={[...FREQUENCY_OPTIONS]} />
+            <SelectField label="Pay frequency" name="frequency" defaultValue="biweekly" options={[...PAY_FREQUENCY_OPTIONS]} />
             <TextField label="Next payday" name="nextPayday" type="date" />
             <MoneyField label="Net paycheck (take-home)" name="net" required />
           </div>

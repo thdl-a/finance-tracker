@@ -1,9 +1,12 @@
 /** Credit card statements: when the latest statement balance is due. */
 import { addDays, daysBetween, nextDayOfMonth, type ISODate } from "./dates";
 
-/** Close date of the statement that was most recent on/before `asOf` (falls back to `asOf` without a statement day). */
-export function statementCloseDate(asOf: ISODate, statementDay: number | null | undefined): ISODate {
-  if (!statementDay) return asOf;
+/**
+ * Close date of the statement that was most recent on/before `asOf`. Without a statement day the
+ * close date is unknown (guessing from the entry date would put the due date a month off), so null.
+ */
+export function statementCloseDate(asOf: ISODate, statementDay: number | null | undefined): ISODate | null {
+  if (!statementDay) return null;
   // Latest day-of-month `statementDay` (clamped) on or before asOf.
   for (let back = 0; back < 62; back++) {
     const d = addDays(asOf, -back);
@@ -30,5 +33,7 @@ export function statementPayment(c: {
   const dueDate = statementDueDate(c.statementDate, c.dueDay);
   const daysLeft = daysBetween(c.today, dueDate);
   if (daysLeft < 0) return null;
-  return { amountCents: c.statementBalanceCents, dueDate, daysLeft };
+  // Paying the statement (fully or partly) lowers the current balance; never ask for more than is owed now.
+  // New charges after a payment can't be told apart from an unpaid statement, so "mark paid" clears it.
+  return { amountCents: Math.min(c.statementBalanceCents, c.balanceCents), dueDate, daysLeft };
 }

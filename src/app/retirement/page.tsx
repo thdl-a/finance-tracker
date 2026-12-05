@@ -106,7 +106,7 @@ async function Retirement() {
                 label="Filing status"
                 name="filingStatus"
                 defaultValue={v.eligibility.input?.filingStatus ?? "single"}
-                options={[["single", "Single"], ["married_joint", "Married filing jointly"], ["married_separate", "Married filing separately"], ["head_of_household", "Head of household"]]}
+                options={[["single", "Single"], ["married_joint", "Married filing jointly"], ["married_separate", "Married filing separately (lived together)"], ["married_separate_apart", "Married filing separately (lived apart all year)"], ["head_of_household", "Head of household"]]}
               />
               <MoneyField label="Estimated MAGI" name="magi" required defaultValue={v.eligibility.input ? (v.eligibility.input.magiCents / 100).toFixed(2) : v.grossAnnualCents > 0 ? (v.grossAnnualCents / 100).toFixed(2) : ""} hint="Modified adjusted gross income for the year" />
               <Button variant="secondary">Save</Button>

@@ -460,7 +460,8 @@ export const categoryBudgets = sqliteTable(
 
 // ---------------------------------------------------------------- Roth IRA eligibility
 
-export const FILING_STATUSES = ["single", "married_joint", "married_separate", "head_of_household"] as const;
+/** married_separate_apart: married filing separately and lived apart all year — the IRS uses the single range. */
+export const FILING_STATUSES = ["single", "married_joint", "married_separate", "married_separate_apart", "head_of_household"] as const;
 export type FilingStatus = (typeof FILING_STATUSES)[number];
 
 /** The user's filing status and estimated modified AGI for a year (one row per year). */

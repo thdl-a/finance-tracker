@@ -11,7 +11,8 @@ export interface BudgetStatus {
 
 export function budgetStatuses(budgets: { category: string; monthlyLimitCents: number }[], spentByCategory: Map<string, number>): BudgetStatus[] {
   return budgets.map((b) => {
-    const spentCents = spentByCategory.get(b.category) ?? 0;
+    // Refunds larger than spending leave a negative net; count that as nothing spent.
+    const spentCents = Math.max(0, spentByCategory.get(b.category) ?? 0);
     return {
       category: b.category,
       limitCents: b.monthlyLimitCents,
