@@ -3,8 +3,8 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 import type { DB } from "@/db/client";
 import { recordChanges } from "@/db/history";
-import { accounts, FILING_STATUSES, iraContributions, rothEligibility as rothEligibilityTable, rothPhaseouts, yearlyLimits } from "@/db/schema";
-import { catchUpEligibility, openIraTaxYears, contributionRoom, employerMatchAnnualCents, matchGap, rothEligibility, rothGoalCheck } from "@/core/retirement";
+import { accounts, FILING_STATUSES, incomeChanges, iraContributions, retirementSettings, rothEligibility as rothEligibilityTable, rothPhaseouts, yearlyLimits } from "@/db/schema";
+import { catchUpEligibility, openIraTaxYears, contributionRoom, employerMatchAnnualCents, matchGap, rothEligibility, rothGoalCheck, vestingStatus, type VestingStatus } from "@/core/retirement";
 import { monthsBetween, PERIODS_PER_YEAR, today, type Frequency } from "@/core/dates";
 import { loadOverview } from "./overview";
 
@@ -121,6 +121,23 @@ export function planRoth(input: {
   return { limitCents: input.limitCents, contributedCents: contributed, roomLeftCents, goal };
 }
 
+type SettingsRow = typeof retirementSettings.$inferSelect;
+
+/**
+ * How much of a 401(k)'s employer money is yours: from the vesting schedule, else from the vested %
+ * entered by hand. null when neither is set.
+ */
+export function vestingFor(r: SettingsRow, now: string): (VestingStatus & { manual: boolean }) | null {
+  if (r.vestingSchedule) {
+    const st = vestingStatus({ schedule: r.vestingSchedule, years: r.vestingYears, startDate: r.vestingStartDate, employerBalanceCents: r.employerBalanceCents, today: now });
+    return st ? { ...st, manual: false } : null;
+  }
+  if (r.vestedPct == null) return null;
+  const bal = r.employerBalanceCents;
+  const vested = bal == null ? null : Math.round(bal * r.vestedPct);
+  return { vestedPct: r.vestedPct, years: 0, next: null, fullOn: null, vestedCents: vested, unvestedCents: bal == null ? null : bal - vested!, manual: true };
+}
+
 /** Base limit plus the catch-up the person qualifies for this year (if that limit is known). */
 function withCatchUp(base: ResolvedLimit, catchUp: ResolvedLimit | null): ResolvedLimit & { baseCents: number | null; catchUpCents: number } {
   const extra = catchUp?.amountCents ?? 0;
@@ -138,12 +155,13 @@ export async function loadRetirement(
   now = today(),
   opts: { birthYear?: number | null } = {},
 ) {
-  const [ov, limitRows, contribRows, eligRows, phaseoutRows] = await Promise.all([
+  const [ov, limitRows, contribRows, eligRows, phaseoutRows, payChanges] = await Promise.all([
     loadOverview(db),
     db.select().from(yearlyLimits),
     db.select().from(iraContributions),
     db.select().from(rothEligibilityTable),
     db.select().from(rothPhaseouts),
+    db.select().from(incomeChanges),
   ]);
   const year = Number(now.slice(0, 4));
   const catchUp = catchUpEligibility(opts.birthYear, year);
@@ -151,7 +169,12 @@ export async function loadRetirement(
   const limit401k = withCatchUp(resolveLimit(limitRows, "401k_employee", year), k401CatchUpKind ? resolveLimit(limitRows, k401CatchUpKind, year) : null);
   const limitIra = withCatchUp(resolveLimit(limitRows, "ira", year), catchUp.ira ? resolveLimit(limitRows, "ira_catchup", year) : null);
   const activeIncome = ov.income.filter((i) => i.active);
-  const grossAnnualCents = activeIncome.reduce((s, i) => s + (i.grossAnnualCents ?? 0), 0);
+  // Pay before taxes after the latest raise that has started (when the raise included it).
+  const grossNow = (i: (typeof activeIncome)[number]) =>
+    payChanges
+      .filter((c) => c.incomeSourceId === i.id && c.effectiveOn <= now && c.grossAnnualCents != null)
+      .sort((a, b) => b.effectiveOn.localeCompare(a.effectiveOn))[0]?.grossAnnualCents ?? i.grossAnnualCents ?? 0;
+  const grossAnnualCents = activeIncome.reduce((s, i) => s + grossNow(i), 0);
   // If pct isn't set, derive from per-paycheck payroll deductions.
   const paycheckPct = (kind: "pretax401kCents" | "roth401kCents") =>
     grossAnnualCents > 0
@@ -167,6 +190,7 @@ export async function loadRetirement(
         account: r.account,
         traditionalPct,
         rothPct,
+        vesting: vestingFor(r, now),
         plan: plan401k({
           grossAnnualCents,
           traditionalPct,

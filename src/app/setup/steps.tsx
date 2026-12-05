@@ -10,12 +10,13 @@ import {
 } from "@/app/actions/setup";
 import { ActionForm } from "@/components/action-form";
 import { DateField } from "@/components/date-field";
-import { FREQUENCY_OPTIONS, PAY_FREQUENCY_OPTIONS, MoneyField, PctField, SelectField, TextField } from "@/components/field";
+import { FREQUENCY_OPTIONS, MONTH_OPTIONS, PAY_FREQUENCY_OPTIONS, MoneyField, PctField, SelectField, TextField } from "@/components/field";
 import { Card, Disclosure, Input } from "@/components/ui";
 import { Button } from "@/components/ui";
 import { missingCommonBills, nextChargeDate } from "@/core/bills";
 import { CATEGORIES } from "@/core/categories";
-import { formatDate, today } from "@/core/dates";
+import { formatDate, formatMonth, today } from "@/core/dates";
+import { feeMonthOf } from "@/core/annual-fee";
 import { formatMoney, formatPct } from "@/core/money";
 import type { Overview } from "@/services/overview";
 import { Choice } from "./choice";
@@ -56,6 +57,14 @@ const FEDERAL_LABEL: Record<string, string> = {
 };
 const year = () => new Date().getFullYear();
 
+/** "$95 yearly fee in March", when the card has a fee. */
+function feeLine(c: Overview["cards"][number]) {
+  const fee = c.annualFeeCents ?? c.product?.annualFeeCents ?? 0;
+  if (!fee) return null;
+  const m = feeMonthOf({ feeMonth: c.annualFeeMonth, openedOn: c.openedOn });
+  return `${formatMoney(fee)} yearly fee${m ? ` in ${MONTH_OPTIONS[m - 1][1]}` : ""}`;
+}
+
 /** " · next <date>", using the paying card's due date when the item has no date of its own. */
 export function nextLabel(r: Overview["recurring"][number], o: Overview) {
   const dueDay = o.cards.find((c) => c.accountId === r.paidWithAccountId)?.dueDay;
@@ -81,8 +90,18 @@ function IncomeForm({ income, o }: { income?: Overview["income"][number]; o: Ove
       <div className={grid}>
         <TextField label="Employer / source" name="name" required placeholder="Employer" defaultValue={income?.name} />
         <SelectField label="Type" name="kind" defaultValue={income?.kind ?? "salary"} options={[["salary", "Salary"], ["hourly", "Hourly"], ["bonus", "Bonus"], ["side", "Side income"], ["other", "Other"]]} />
-        <MoneyField label="Take-home pay per paycheck" name="net" required defaultValue={dollars(income?.netPerPaycheckCents)} hint="'Net pay' on your pay stub" />
+        <MoneyField
+          label="Take-home pay per paycheck"
+          name="net"
+          required
+          defaultValue={dollars(income?.netPerPaycheckCents)}
+          hint="'Net pay' on your pay stub. If it changes from paycheck to paycheck, use a low, typical one."
+        />
       </div>
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" name="irregular" defaultChecked={income?.irregular} className="h-4 w-4" />
+        My pay changes from paycheck to paycheck (tips, commission, changing hours)
+      </label>
       <div className="rounded-lg border border-blue-200 bg-blue-50 p-3 dark:border-blue-900 dark:bg-blue-950/30">
         <p className="mb-3 text-sm font-medium text-slate-900 dark:text-slate-100">Your plan lines up with your paydays, so these two matter most.</p>
         <div className="grid gap-3 sm:grid-cols-2">
@@ -170,7 +189,7 @@ export function IncomeStep({ o, edit }: StepProps) {
             key: i.id,
             main: i.name,
             sub: [
-              `${i.netPerPaycheckCents != null ? formatMoney(i.netPerPaycheckCents) : "—"} take-home, ${FREQ_LABEL[i.payFrequency]?.toLowerCase()}`,
+              `${i.netPerPaycheckCents != null ? formatMoney(i.netPerPaycheckCents) : "—"} take-home${i.irregular ? " (amount varies)" : ""}, ${FREQ_LABEL[i.payFrequency]?.toLowerCase()}`,
               i.grossAnnualCents ? `${formatMoney(i.grossAnnualCents)} a year before taxes` : null,
               i.nextPayday ? `next payday ${formatDate(i.nextPayday)}` : null,
               i.depositAccountId ? `deposited into ${o.accounts.find((a) => a.id === i.depositAccountId)?.name ?? "an account"}` : null,
@@ -349,7 +368,7 @@ function CardForm({ card, o }: { card?: Overview["cards"][number]; o: Overview }
   const productOptions = [["", "Not in the list / other"] as const, ...o.products.map((p) => [String(p.id), `${p.issuer} — ${p.name}`] as const)];
   // The account name is the nickname, or the card's name when there isn't one.
   const nickname = card && card.account.name !== card.product?.name && card.account.name !== "Credit card" ? card.account.name : "";
-  const hasMore = Boolean(card && (card.statementBalanceCents != null || card.statementDay || card.statementFeesCents || card.autopay || card.payStrategy || card.minPaymentRule !== "standard"));
+  const hasMore = Boolean(card && (card.statementBalanceCents != null || card.statementDay || card.statementFeesCents || card.autopay || card.payStrategy || card.minPaymentRule !== "standard" || card.openedOn || card.annualFeeMonth || card.annualFeeCents != null));
   return (
     <ActionForm action={addCardAction} resetOnSuccess={!editing} className="grid gap-4">
       {card && <input type="hidden" name="id" value={card.id} />}
@@ -382,6 +401,24 @@ function CardForm({ card, o }: { card?: Overview["cards"][number]; o: Overview }
               hint="Check the 'Minimum payment' section of your card's terms"
             />
             <MoneyField label="Fees on last statement" name="statementFees" defaultValue={dollars(card?.statementFeesCents)} hint="Late or yearly fee on your last statement, if any" />
+            <DateField label="Card opened on" name="openedOn" defaultValue={card?.openedOn} fromYear={year() - 50} toYear={year()} hint="In your card account's details. Older cards help your credit score." />
+            <SelectField
+              label="Month the yearly fee is charged"
+              name="annualFeeMonth"
+              defaultValue={card?.annualFeeMonth != null ? String(card.annualFeeMonth) : ""}
+              options={[["", "The month I opened the card"], ...MONTH_OPTIONS]}
+              hint="We remind you before it's charged"
+            />
+            <MoneyField
+              label="Yearly fee"
+              name="annualFee"
+              defaultValue={dollars(card?.annualFeeCents)}
+              hint={
+                card?.product
+                  ? `Leave empty to use ${card.product.annualFeeCents ? `${formatMoney(card.product.annualFeeCents)}, the fee in the card's terms` : "the card's terms (no fee)"}`
+                  : "Leave empty if there's no yearly fee"
+              }
+            />
           </div>
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" name="autopay" defaultChecked={card?.autopay} className="h-4 w-4" />
@@ -449,6 +486,8 @@ export function CardsStep({ o, edit }: StepProps) {
                 c.payStrategy === "statement_full" ? "pays statement in full" : c.payStrategy === "minimum" ? "pays the minimum" : null,
                 c.minPaymentRule === "floor_plus_1pct" ? "minimum is $25 + 1%" : null,
                 c.autopay ? "autopay" : null,
+                c.openedOn ? `opened ${formatMonth(c.openedOn)}` : null,
+                feeLine(c),
                 ...[...new Set(c.promotions.map((p) => `${PROMO_KIND_LABEL[p.kind] ?? "Special rate"} until ${formatDate(p.endsOn)}`))],
               ]
                 .filter(Boolean)
@@ -560,7 +599,7 @@ function RetirementForm({ kind, r }: { kind: RetirementKind; r?: Overview["retir
   const editing = !!r;
   const is401k = kind === "401k";
   const hasMore = Boolean(
-    r && (r.account.institution || (is401k ? r.rothPct : r.goalCents || r.goalDate) || r.expectedReturn !== 0.07),
+    r && (r.account.institution || (is401k ? r.rothPct || r.vestingSchedule || r.vestedPct != null || r.employerBalanceCents != null : r.goalCents || r.goalDate) || r.expectedReturn !== 0.07),
   );
   return (
     <ActionForm action={addRetirementAction} resetOnSuccess={!editing} className="grid gap-4">
@@ -595,6 +634,27 @@ function RetirementForm({ kind, r }: { kind: RetirementKind; r?: Overview["retir
           )}
           <PctField label="Expected growth per year" name="expectedReturn" defaultValue={r ? pctVal(r.expectedReturn) : "7"} hint="7% is a common long-run assumption" />
         </div>
+        {is401k && (
+          <fieldset className="mt-4 grid gap-3 rounded-lg border border-slate-200 p-3 sm:grid-cols-2 lg:grid-cols-3 dark:border-slate-800">
+            <legend className="px-1 text-sm text-slate-600 dark:text-slate-400">When your employer&apos;s money becomes yours (vesting)</legend>
+            <SelectField
+              label="Vesting schedule"
+              name="vestingSchedule"
+              defaultValue={r?.vestingSchedule ?? ""}
+              options={[
+                ["", "Not sure"],
+                ["immediate", "It's mine right away"],
+                ["cliff", "All of it after a number of years"],
+                ["graded", "A bit more each year"],
+              ]}
+              hint="In your plan's summary, under 'Vesting'"
+            />
+            <TextField label="Years until it's all yours" name="vestingYears" type="number" min={1} max={10} defaultValue={r?.vestingYears ?? ""} hint="e.g. 3 for a 3-year cliff, 5 for 20% a year" />
+            <DateField label="Counting from" name="vestingStartDate" defaultValue={r?.vestingStartDate} fromYear={year() - 45} toYear={year()} hint="Usually your hire date" />
+            <MoneyField label="Employer money in the account" name="employerBalance" defaultValue={dollars(r?.employerBalanceCents)} hint="On your 401(k) website, often under 'Sources'" />
+            <PctField label="Share that's yours now" name="vestedPct" defaultValue={pctVal(r?.vestedPct)} hint="Only if your plan works differently: the vested % from your 401(k) website" />
+          </fieldset>
+        )}
       </Disclosure>
       <FormActions editing={editing} addLabel={is401k ? "Add 401(k)" : "Add Roth IRA"} step="retirement" />
     </ActionForm>
@@ -619,6 +679,13 @@ export function RetirementStep({ o, edit }: StepProps) {
               r.traditionalPct != null ? `${formatPct(r.traditionalPct)} before tax` : null,
               r.rothPct != null ? `${formatPct(r.rothPct)} Roth` : null,
               r.goalCents ? `goal ${formatMoney(r.goalCents)}${r.goalDate ? ` by ${formatDate(r.goalDate)}` : ""}` : null,
+              r.vestingSchedule === "immediate"
+                ? "employer money is yours right away"
+                : r.vestingSchedule && r.vestingYears
+                  ? `${r.vestingSchedule === "cliff" ? `${r.vestingYears}-year cliff` : `vests over ${r.vestingYears} years`}`
+                  : r.vestedPct != null
+                    ? `${formatPct(r.vestedPct)} of employer money is yours`
+                    : null,
             ]
               .filter(Boolean)
               .join(" · "),

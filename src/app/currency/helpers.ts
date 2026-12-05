@@ -1,4 +1,5 @@
 import { convert, crossRate, type Currency, type UsdRates } from "@/core/fx";
+import { formatDate } from "@/core/dates";
 import { toCents } from "@/core/money";
 
 export const CURRENCIES: Currency[] = ["USD", "CAD", "GBP", "EUR"];
@@ -57,6 +58,29 @@ export function formatAsOf(iso: string): string {
 const PROVIDER_NAMES: Record<string, string> = { frankfurter: "Frankfurter", openexchangerates: "Open Exchange Rates" };
 export function providerLabel(id: string): string {
   return PROVIDER_NAMES[id.toLowerCase()] ?? id;
+}
+
+/**
+ * A plain sentence describing a rate trend, for screen readers and as a caption under the chart:
+ * "Over the last 30 days, 1 US dollar went from 1.3500 to 1.3700 CAD (up 1.5%). Low 1.3400 on Nov 9, high 1.3800 on Dec 1."
+ */
+export function trendSummary(points: { date: string; rate: number }[], cur: string, days: number): string {
+  if (points.length < 2) return `No rate history available for ${cur} right now.`;
+  const first = points[0];
+  const last = points[points.length - 1];
+  let low = first;
+  let high = first;
+  for (const p of points) {
+    if (p.rate < low.rate) low = p;
+    if (p.rate > high.rate) high = p;
+  }
+  const change = (last.rate - first.rate) / first.rate;
+  const pctText = Math.abs(change) < 0.0005 ? "about the same" : `${change > 0 ? "up" : "down"} ${(Math.abs(change) * 100).toFixed(1)}%`;
+  const day = (d: string) => formatDate(d.slice(0, 10), { year: false });
+  return (
+    `Over the last ${days} days, 1 US dollar went from ${formatRate(first.rate)} to ${formatRate(last.rate)} ${cur} (${pctText}). ` +
+    `Low ${formatRate(low.rate)} on ${day(low.date)}, high ${formatRate(high.rate)} on ${day(high.date)}.`
+  );
 }
 
 /** Keep points within the last `days` days of the newest point. */

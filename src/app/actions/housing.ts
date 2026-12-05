@@ -1,11 +1,11 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { friendlyError, int, money, pct, required, s } from "@/server/form-data";
+import { failure, int, money, pct, required, s } from "@/server/form-data";
 import { requireProfile } from "@/server/profile-context";
 import { saveHousing, type HousingInput } from "@/services/housing";
 
-export type ActionState = { error?: string; ok?: string } | undefined;
+export type ActionState = { error?: string; ok?: string; fields?: string[] } | undefined;
 
 export async function saveHousingAction(_: ActionState, fd: FormData): Promise<ActionState> {
   const { db } = await requireProfile();
@@ -43,7 +43,7 @@ export async function saveHousingAction(_: ActionState, fd: FormData): Promise<A
     }
     await saveHousing(db, input);
   } catch (err) {
-    return { error: friendlyError(err) };
+    return failure(err);
   }
   revalidatePath("/", "layout");
   return { ok: "Housing saved. Changed your mind? Use Undo in the sidebar." };

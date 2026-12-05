@@ -1,9 +1,9 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { friendlyError, int, money, pct, required, s } from "@/server/form-data";
+import { deleted, failure, FieldError, int, money, pct, required, s } from "@/server/form-data";
 import { requireProfile } from "@/server/profile-context";
-import { removePaycheckAdjustment, savePlanSettings, setPaycheckAdjustment, setPromoSetAside } from "@/services/plan";
+import { removeIncomeChange, removePaycheckAdjustment, savePlanSettings, setIncomeChange, setPaycheckAdjustment, setPromoSetAside } from "@/services/plan";
 import type { ActionState } from "./setup";
 
 /** Plan settings: expected return (%), cushion and emergency-fund months, optional own spending figure. */
@@ -13,7 +13,7 @@ export async function savePlanSettingsAction(_: ActionState, fd: FormData): Prom
     const months = (k: string) => {
       const v = s(fd, k);
       const n = v === null ? NaN : Number(v);
-      if (!Number.isFinite(n)) throw new Error(k === "cushionMonths" ? "Months to keep in checking: enter a number, like 1.5." : "Emergency fund months: enter a number, like 3.");
+      if (!Number.isFinite(n)) throw new FieldError(k === "cushionMonths" ? "Months to keep in checking: enter a number, like 1.5." : "Emergency fund months: enter a number, like 3.", k);
       return n;
     };
     await savePlanSettings(db, {
@@ -23,7 +23,7 @@ export async function savePlanSettingsAction(_: ActionState, fd: FormData): Prom
       spendingMonthlyCents: money(fd, "spendingMonthly"),
     });
   } catch (err) {
-    return { error: friendlyError(err) };
+    return failure(err);
   }
   revalidatePath("/", "layout");
   return { ok: "Plan settings saved. Changed your mind? Use Undo in the sidebar." };
@@ -35,7 +35,7 @@ export async function setPromoSetAsideAction(_: ActionState, fd: FormData): Prom
   try {
     await setPromoSetAside(db, required(int(fd, "promoId"), "promoId"), money(fd, "setAside") ?? 0);
   } catch (err) {
-    return { error: friendlyError(err) };
+    return failure(err);
   }
   revalidatePath("/", "layout");
   return { ok: "Set-aside saved. Changed your mind? Use Undo in the sidebar." };
@@ -46,7 +46,7 @@ export async function setPaycheckAdjustmentAction(_: ActionState, fd: FormData):
   const { db } = await requireProfile();
   try {
     const payDate = s(fd, "payDate");
-    if (!payDate) throw new Error("Pick which payday this is for.");
+    if (!payDate) throw new FieldError("Pick which payday this is for.", "payDate");
     await setPaycheckAdjustment(db, {
       incomeSourceId: required(int(fd, "incomeSourceId"), "incomeSourceId"),
       payDate,
@@ -54,7 +54,7 @@ export async function setPaycheckAdjustmentAction(_: ActionState, fd: FormData):
       note: s(fd, "note"),
     });
   } catch (err) {
-    return { error: friendlyError(err) };
+    return failure(err);
   }
   revalidatePath("/", "layout");
   return { ok: "Paycheck amount saved. Changed your mind? Use Undo in the sidebar." };
@@ -62,6 +62,34 @@ export async function setPaycheckAdjustmentAction(_: ActionState, fd: FormData):
 
 export async function removePaycheckAdjustmentAction(fd: FormData) {
   const { db } = await requireProfile();
-  await removePaycheckAdjustment(db, Number(fd.get("id")));
+  const res = await deleted("Back to the usual amount for that payday.", () => removePaycheckAdjustment(db, Number(fd.get("id"))));
   revalidatePath("/", "layout");
+  return res;
+}
+
+/** A raise or other lasting pay change. Fields: `incomeSourceId`, `effectiveOn`, `net`, `gross`, `note`. */
+export async function setIncomeChangeAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const { db } = await requireProfile();
+  try {
+    const effectiveOn = s(fd, "effectiveOn");
+    if (!effectiveOn) throw new FieldError("Pick the date of the first paycheck with the new amount.", "effectiveOn");
+    await setIncomeChange(db, {
+      incomeSourceId: required(int(fd, "incomeSourceId"), "incomeSourceId"),
+      effectiveOn,
+      netPerPaycheckCents: required(money(fd, "net"), "net"),
+      grossAnnualCents: money(fd, "gross"),
+      note: s(fd, "note"),
+    });
+  } catch (err) {
+    return failure(err);
+  }
+  revalidatePath("/", "layout");
+  return { ok: "Pay change saved. Your plan uses the new amount from that paycheck on." };
+}
+
+export async function removeIncomeChangeAction(fd: FormData) {
+  const { db } = await requireProfile();
+  const res = await deleted("Pay change removed.", () => removeIncomeChange(db, Number(fd.get("id"))));
+  revalidatePath("/", "layout");
+  return res;
 }

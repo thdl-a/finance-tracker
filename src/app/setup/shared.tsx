@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { deleteRecordAction } from "@/app/actions/setup";
 import { Button, ButtonLink, Empty } from "@/components/ui";
-import { ConfirmButton } from "@/components/confirm-button";
+import { DeleteForm } from "@/components/undo-toast";
 import { FREQUENCY_OPTIONS } from "@/components/field";
 import type { Overview } from "@/services/overview";
 
@@ -36,19 +36,14 @@ export const anchorId = (key: string | number) => `item-${key}`;
 
 export function DeleteButton({ kind, id, label }: { kind: string; id: number; label: string }) {
   return (
-    <form action={deleteRecordAction}>
-      <input type="hidden" name="kind" value={kind} />
-      <input type="hidden" name="id" value={id} />
-      <input type="hidden" name="label" value={label} />
-      <ConfirmButton
-        variant="danger-ghost"
-        size="sm"
-        title="You can undo this"
-        confirm={`Delete ${label}?${kind === "account" ? " Its balance history and anything attached to it go too." : ""}\n\nChanged your mind later? Use Undo in the sidebar.`}
-      >
-        Delete
-      </ConfirmButton>
-    </form>
+    <DeleteForm
+      action={deleteRecordAction}
+      fields={{ kind, id, label }}
+      title="You can undo this"
+      confirm={`Delete ${label}?${kind === "account" ? " Its balance history and anything attached to it go too." : ""}\n\nYou can undo it right after, or later from the sidebar.`}
+    >
+      Delete
+    </DeleteForm>
   );
 }
 

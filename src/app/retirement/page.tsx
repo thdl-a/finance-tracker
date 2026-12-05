@@ -15,6 +15,7 @@ import {
   Select,
 } from "@/components/ui";
 import { ActionForm } from "@/components/action-form";
+import { DeleteForm } from "@/components/undo-toast";
 import {
   addIraContributionAction,
   deleteIraContributionAction,
@@ -29,6 +30,36 @@ export default function RetirementPage() {
     <Suspense fallback={<PageSkeleton />}>
       <Retirement />
     </Suspense>
+  );
+}
+
+/** How much of the employer's money is yours, and when more becomes yours. */
+function Vesting({ vesting: vs }: { vesting: NonNullable<RetirementView["k401"][number]["vesting"]> }) {
+  const pct = `${Math.round(vs.vestedPct * 100)}%`;
+  return (
+    <div className="mt-4 border-t border-slate-200 pt-3 dark:border-slate-800">
+      <h3 className="mb-1.5 text-base font-semibold">Employer money that&apos;s yours</h3>
+      <dl className="grid gap-1.5">
+        <Row label="Yours now (vested)" value={vs.vestedCents != null ? `${formatMoney(vs.vestedCents)} (${pct})` : pct} />
+        {vs.unvestedCents != null && vs.unvestedCents > 0 && (
+          <Row label="Not yours yet" value={formatMoney(vs.unvestedCents)} />
+        )}
+      </dl>
+      {vs.vestedPct < 1 && (
+        <div className="mt-2">
+          <Bar value={Math.round(vs.vestedPct * 100)} max={100} label="Share of employer money that's yours" />
+        </div>
+      )}
+      <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
+        {vs.vestedPct >= 1
+          ? "All of your employer's contributions are yours, even if you leave."
+          : vs.next
+            ? `On ${formatDate(vs.next.on)}, ${Math.round(vs.next.pct * 100)}% becomes yours${
+                vs.fullOn && vs.fullOn !== vs.next.on ? `; all of it on ${formatDate(vs.fullOn)}` : ""
+              }. If you leave before then, you keep only what's yours at that point. Your own contributions are always yours.`
+            : "Your own contributions are always yours. If you leave, the part that isn't vested goes back to your employer."}
+      </p>
+    </div>
   );
 }
 
@@ -285,7 +316,7 @@ async function Retirement() {
         )}
 
         <div className="grid gap-4 lg:grid-cols-2">
-          {v.k401.map(({ account, plan }) => (
+          {v.k401.map(({ account, plan, vesting }) => (
             <Card
               key={account.id}
               title={
@@ -352,6 +383,7 @@ async function Retirement() {
                   You&apos;re getting the full employer match.
                 </p>
               ) : null}
+              {vesting && <Vesting vesting={vesting} />}
             </Card>
           ))}
 
@@ -467,19 +499,14 @@ async function Retirement() {
                             for {c.taxYear}
                             {c.note ? ` · ${c.note}` : ""}
                           </span>
-                          <form
+                          <DeleteForm
                             action={deleteIraContributionAction}
+                            fields={{ id: c.id }}
                             className="ml-auto"
+                            aria-label={`Remove ${formatDate(c.date)} contribution`}
                           >
-                            <input type="hidden" name="id" value={c.id} />
-                            <Button
-                              variant="danger-ghost"
-                              size="sm"
-                              aria-label={`Remove ${c.date} contribution`}
-                            >
-                              Remove
-                            </Button>
-                          </form>
+                            Remove
+                          </DeleteForm>
                         </li>
                       ))}
                     </ul>

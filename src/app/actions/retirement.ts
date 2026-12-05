@@ -1,11 +1,11 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { friendlyError, money, required } from "@/server/form-data";
+import { deleted, failure, money, required } from "@/server/form-data";
 import { requireProfile } from "@/server/profile-context";
 import { addIraContribution, deleteIraContribution, saveRothEligibility } from "@/services/retirement";
 
-export type ActionState = { error?: string; ok?: string } | undefined;
+export type ActionState = { error?: string; ok?: string; fields?: string[] } | undefined;
 
 export async function addIraContributionAction(_: ActionState, fd: FormData): Promise<ActionState> {
   const { db } = await requireProfile();
@@ -17,7 +17,7 @@ export async function addIraContributionAction(_: ActionState, fd: FormData): Pr
       amountCents: required(money(fd, "amount"), "amount"),
     });
   } catch (err) {
-    return { error: friendlyError(err) };
+    return failure(err);
   }
   revalidatePath("/", "layout");
   return { ok: "Contribution recorded." };
@@ -25,8 +25,9 @@ export async function addIraContributionAction(_: ActionState, fd: FormData): Pr
 
 export async function deleteIraContributionAction(fd: FormData) {
   const { db } = await requireProfile();
-  await deleteIraContribution(db, Number(fd.get("id")));
+  const res = await deleted("Contribution removed.", () => deleteIraContribution(db, Number(fd.get("id"))));
   revalidatePath("/", "layout");
+  return res;
 }
 
 export async function saveRothEligibilityAction(_: ActionState, fd: FormData): Promise<ActionState> {
@@ -38,7 +39,7 @@ export async function saveRothEligibilityAction(_: ActionState, fd: FormData): P
       magiCents: required(money(fd, "magi"), "magi"),
     });
   } catch (err) {
-    return { error: friendlyError(err) };
+    return failure(err);
   }
   revalidatePath("/", "layout");
   return { ok: "Saved." };

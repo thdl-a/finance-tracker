@@ -78,3 +78,8 @@ export const FREQUENCY_OPTIONS = [
   ["semiannual", "Every 6 months"],
   ["annual", "Yearly"],
 ] as const;
+
+/** Months of the year as dropdown options: ["1", "January"] … ["12", "December"]. */
+export const MONTH_OPTIONS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"].map(
+  (m, i) => [String(i + 1), m] as const,
+);

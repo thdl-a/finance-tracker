@@ -24,6 +24,7 @@ import {
   retirementSettings,
   iraContributions,
   savingsGoals,
+  VESTING_SCHEDULES,
 } from "@/db/schema";
 import { today } from "@/core/dates";
 import type { Recorder } from "@/db/history";
@@ -56,6 +57,7 @@ export const IncomeInput = z.object({
   depositAccountId: opt(z.number().int()),
   startDate: opt(isoDate),
   paydayShift: z.enum(["before", "after", "none"]).default("before"),
+  irregular: z.boolean().default(false),
 });
 export type IncomeInput = z.input<typeof IncomeInput>;
 
@@ -128,6 +130,8 @@ export const CardInput = z.object({
   minPaymentCents: opt(nonNeg),
   autopay: z.boolean().default(false),
   openedOn: opt(isoDate),
+  annualFeeMonth: opt(z.number().int().min(1).max(12)),
+  annualFeeCents: opt(nonNeg),
   promotions: z.array(PromotionInput).default([]),
 });
 export type CardInput = z.input<typeof CardInput>;
@@ -158,6 +162,8 @@ export async function addCreditCard(db: DB, input: CardInput) {
       minPaymentCents: v.minPaymentCents,
       autopay: v.autopay,
       openedOn: v.openedOn,
+      annualFeeMonth: v.annualFeeMonth,
+      annualFeeCents: v.annualFeeCents,
       statementBalanceCents: v.statementBalanceCents,
       minPaymentRule: v.minPaymentRule,
       statementDate: v.statementBalanceCents == null ? null : statementCloseDate(v.asOf, v.statementDay),
@@ -268,7 +274,19 @@ export const RetirementInput = z.object({
   goalDate: opt(isoDate),
   expectedReturn: rate.default(0.07),
   vestedPct: opt(rate),
-});
+  vestingSchedule: opt(z.enum(VESTING_SCHEDULES)),
+  vestingYears: opt(z.number().int().min(1).max(10)),
+  vestingStartDate: opt(isoDate),
+  employerBalanceCents: opt(nonNeg),
+})
+  .refine((v) => !(v.vestingSchedule === "cliff" || v.vestingSchedule === "graded") || v.vestingYears != null, {
+    message: "Vesting: enter the years until it's all yours.",
+    path: ["vestingYears"],
+  })
+  .refine((v) => !(v.vestingSchedule === "cliff" || v.vestingSchedule === "graded") || v.vestingStartDate != null, {
+    message: "Vesting: pick the date the years count from (usually your hire date).",
+    path: ["vestingStartDate"],
+  });
 export type RetirementInput = z.input<typeof RetirementInput>;
 
 export async function addRetirementAccount(db: DB, input: RetirementInput) {
@@ -412,7 +430,7 @@ export async function updateAccount(db: DB, id: number, input: AccountInput) {
   });
 }
 
-export const CardEditInput = CardInput.omit({ promotions: true, openedOn: true, minPaymentCents: true });
+export const CardEditInput = CardInput.omit({ promotions: true, minPaymentCents: true });
 export type CardEditInput = z.input<typeof CardEditInput>;
 
 /** Edit everything about a card except its special rates (those have their own form on the Cards page). */
@@ -441,6 +459,9 @@ export async function updateCreditCard(db: DB, cardId: number, input: CardEditIn
       statementFeesCents: v.statementFeesCents,
       payStrategy: v.payStrategy,
       minPaymentRule: v.minPaymentRule,
+      openedOn: v.openedOn,
+      annualFeeMonth: v.annualFeeMonth,
+      annualFeeCents: v.annualFeeCents,
     });
     await snapshotIfChanged(rec, card.accountId, v.balanceCents, v.asOf);
   });

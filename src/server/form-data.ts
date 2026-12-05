@@ -5,8 +5,18 @@
 import { ZodError } from "zod";
 import { toCents } from "@/core/money";
 
-/** An input problem whose message is ready to show as-is. */
-export class FieldError extends Error {}
+/**
+ * An input problem whose message is ready to show as-is. `field` is the form field's name, so the
+ * form can outline that field and move the cursor to it.
+ */
+export class FieldError extends Error {
+  constructor(
+    message: string,
+    readonly field?: string,
+  ) {
+    super(message);
+  }
+}
 
 /** On-screen labels, keyed by both form field names and schema keys. */
 const LABELS: Record<string, string> = {
@@ -106,6 +116,20 @@ const LABELS: Record<string, string> = {
   originalAmountCents: "Original purchase amount",
   payLagDays: "When you're paid",
   monthlyLimitCents: "Monthly limit",
+  openedOn: "Card opened on",
+  annualFee: "Yearly fee",
+  annualFeeCents: "Yearly fee",
+  annualFeeMonth: "Month the yearly fee is charged",
+  vestingYears: "Years until it's all yours",
+  vestingStartDate: "Vesting start date",
+  employerBalance: "Employer money in the account",
+  employerBalanceCents: "Employer money in the account",
+  vestedPct: "Share of employer money that's yours",
+  effectiveOn: "First paycheck with the new amount",
+  rewardsBalance: "Rewards balance",
+  rewardsCash: "Cash back balance",
+  score: "Score",
+  checkedOn: "Date checked",
 };
 
 const RATE_KEYS = new Set(["expectedReturn", "apr", "rate", "promoApr", "retroApr", "annualRate", "apy", "traditionalPct", "rothPct", "matchUpToPct", "expectedReturn", "vestedPct"]);
@@ -125,7 +149,7 @@ export const money = (fd: FormData, k: string) => {
   try {
     return toCents(v);
   } catch {
-    throw new FieldError(`${label(k)}: enter a dollar amount, like 1250.00.`);
+    throw new FieldError(`${label(k)}: enter a dollar amount, like 1250.00.`, k);
   }
 };
 
@@ -134,7 +158,7 @@ export const pct = (fd: FormData, k: string) => {
   const v = s(fd, k);
   if (v === null) return null;
   const n = Number(v.replace(/%$/, ""));
-  if (!Number.isFinite(n)) throw new FieldError(`${label(k)}: enter a percentage, like 24.99.`);
+  if (!Number.isFinite(n)) throw new FieldError(`${label(k)}: enter a percentage, like 24.99.`, k);
   return n / 100;
 };
 
@@ -142,7 +166,7 @@ export const int = (fd: FormData, k: string) => {
   const v = s(fd, k);
   if (v === null) return null;
   const n = Number(v);
-  if (!Number.isInteger(n)) throw new FieldError(`${label(k)}: enter a whole number.`);
+  if (!Number.isInteger(n)) throw new FieldError(`${label(k)}: enter a whole number.`, k);
   return n;
 };
 
@@ -150,7 +174,7 @@ export const bool = (fd: FormData, k: string) => fd.get(k) === "on";
 
 /** A value the user must fill in. `k` is the form field name, used for the message. */
 export function required<T>(value: T | null, k: string): T {
-  if (value === null || value === undefined) throw new FieldError(`Please fill in ${label(k)}.`);
+  if (value === null || value === undefined) throw new FieldError(`Please fill in ${label(k)}.`, k);
   return value;
 }
 
@@ -197,4 +221,45 @@ export function friendlyError(err: unknown): string {
   if (err instanceof ZodError) return [...new Set(err.issues.map(issueMessage))].join(" ");
   if (err instanceof Error) return err.message;
   return "Something went wrong. Please try again.";
+}
+
+/**
+ * Form field names that may hold the problem, most likely first. A schema key (e.g.
+ * `netPerPaycheckCents`) is also matched to the form fields shown with the same label (`net`), and a
+ * special-rate key to its `promo…` field. The form uses the first name it actually has.
+ */
+export function errorFields(err: unknown): string[] {
+  if (err instanceof FieldError) return err.field ? [err.field] : [];
+  if (!(err instanceof ZodError)) return [];
+  const out: string[] = [];
+  for (const i of err.issues) {
+    const keys = i.path.filter((p): p is string => typeof p === "string");
+    const key = keys[keys.length - 1];
+    if (!key) continue;
+    const candidates = [key];
+    if (i.path.includes("promotions")) candidates.unshift(`promo${key.replace(/Cents$/, "").replace(/^./, (c) => c.toUpperCase())}`);
+    const name = LABELS[key];
+    if (name) for (const [k, l] of Object.entries(LABELS)) if (l === name && k !== key) candidates.push(k);
+    for (const c of candidates) if (!out.includes(c)) out.push(c);
+  }
+  return out;
+}
+
+export type ActionResult = { error?: string; ok?: string; fields?: string[] };
+
+/** What a delete action returns: the history entry to undo and the toast's sentence, or an error. */
+export async function deleted(message: string, fn: () => Promise<{ batchId: number }>): Promise<{ batchId: number; message: string } | { error: string }> {
+  try {
+    const { batchId } = await fn();
+    if (!batchId) return { error: "That isn't there anymore. Refresh the page to see the latest." };
+    return { batchId, message };
+  } catch (err) {
+    return { error: friendlyError(err) };
+  }
+}
+
+/** What a form action returns when it fails: the message, and which fields to outline. */
+export function failure(err: unknown): ActionResult {
+  const fields = errorFields(err);
+  return fields.length ? { error: friendlyError(err), fields } : { error: friendlyError(err) };
 }

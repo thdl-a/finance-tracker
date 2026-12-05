@@ -9,8 +9,11 @@ import { Button, ButtonLink, Card, Disclosure, Empty, PageHeader } from "@/compo
 import { ActionForm } from "@/components/action-form";
 import { Field, MoneyField, SelectField, TextField } from "@/components/field";
 import { updateCardSettingsAction } from "@/app/actions/setup";
+import { setRewardsBalanceAction } from "@/app/actions/credit";
+import { rewardsValueCents } from "@/core/credit";
 import { CATEGORIES, merchantLabel, type CategoryKey } from "@/core/categories";
-import { formatDate, today as todayFn } from "@/core/dates";
+import { formatDate, formatMonth, today as todayFn } from "@/core/dates";
+import { nextAnnualFee, openedLabel } from "@/core/annual-fee";
 import { statementPayment } from "@/core/statements";
 import { StatementDue } from "@/components/statement-due";
 import { formatMoney, formatPct } from "@/core/money";
@@ -98,8 +101,14 @@ function BestCards({ data }: { data: RewardsData }) {
 }
 
 function YourCards({ data }: { data: RewardsData }) {
+  const waiting = data.views.reduce((sum, v) => sum + (v.card.rewardsBalance != null ? rewardsValueCents(v.card.rewardsBalance, v.product?.centsPerPoint ?? 1) : 0), 0);
   return (
     <Card title="Your cards">
+      {waiting > 0 && (
+        <p className="mb-2 text-sm">
+          Rewards waiting to be used: <strong className="tabular-nums">about {formatMoney(waiting)}</strong>
+        </p>
+      )}
       <ul className="divide-y divide-slate-200 dark:divide-slate-800">
         {data.views.map((v) => (
           <li key={v.card.id} className="py-3 text-sm">
@@ -123,6 +132,8 @@ function YourCards({ data }: { data: RewardsData }) {
                 </p>
               ) : null;
             })()}
+            <CardFacts card={v.card} productFeeCents={v.product?.annualFeeCents ?? 0} today={data.today} />
+            <RewardsBalance card={v.card} product={v.product} />
             <CardSettings card={v.card} />
             <p className="text-xs text-slate-500 dark:text-slate-400">
               {v.product
@@ -130,7 +141,7 @@ function YourCards({ data }: { data: RewardsData }) {
                     `${formatPct(v.product.baseRate)} on everything`,
                     ...v.rules.filter((r) => r.kind !== "rotating").map((r) => (r.kind === "top_category" ? `${formatPct(r.rate)} on your top category` : `${formatPct(r.rate)} ${label(r.category)}`)),
                     v.product.rotating ? `${formatPct(v.product.rotating.rate)} rotating 5%` : null,
-                    v.product.annualFeeCents ? `${formatMoney(v.product.annualFeeCents)}/yr fee` : "no annual fee",
+                    (v.card.annualFeeCents ?? v.product.annualFeeCents) ? null : "no annual fee",
                   ]
                     .filter(Boolean)
                     .join(" · ")
@@ -146,6 +157,69 @@ function YourCards({ data }: { data: RewardsData }) {
       </ul>
     </Card>
   );
+}
+
+/** Rewards earned and not yet redeemed, with a form to update the balance. */
+function RewardsBalance({ card, product }: { card: RewardsData["views"][number]["card"]; product: RewardsData["views"][number]["product"] }) {
+  const cash = !product || product.rewardCurrency === "cash";
+  const unit = product?.rewardCurrency === "miles" ? "miles" : "points";
+  const bal = card.rewardsBalance;
+  const value = bal != null ? rewardsValueCents(bal, product?.centsPerPoint ?? 1) : null;
+  const shown =
+    bal == null
+      ? "not entered"
+      : cash
+        ? formatMoney(bal)
+        : `${bal.toLocaleString("en-US")} ${unit} (about ${formatMoney(value!)})`;
+  return (
+    <Disclosure
+      className="my-1"
+      summary={
+        <>
+          Rewards balance
+          <span className="font-normal text-slate-500 dark:text-slate-400">
+            {" "}
+            ({shown}
+            {card.rewardsAsOf ? `, as of ${formatDate(card.rewardsAsOf)}` : ""})
+          </span>
+        </>
+      }
+    >
+      <ActionForm action={setRewardsBalanceAction} className="flex flex-wrap items-end gap-3">
+        <input type="hidden" name="cardId" value={card.id} />
+        {cash ? (
+          <MoneyField label="Cash back balance" name="rewardsCash" defaultValue={bal != null ? (bal / 100).toFixed(2) : ""} hint="In the card's app, under Rewards. Leave empty to clear." />
+        ) : (
+          <TextField
+            label={`${unit === "miles" ? "Miles" : "Points"} balance`}
+            name="rewardsBalance"
+            type="number"
+            min={0}
+            step={1}
+            inputMode="numeric"
+            defaultValue={bal ?? ""}
+            hint="In the card's app, under Rewards. Leave empty to clear."
+          />
+        )}
+        <Button variant="secondary">Save</Button>
+      </ActionForm>
+    </Disclosure>
+  );
+}
+
+/** Card age and the next yearly fee. */
+function CardFacts({ card, productFeeCents, today }: { card: RewardsData["views"][number]["card"]; productFeeCents: number; today: string }) {
+  const fee = nextAnnualFee({ feeCents: card.annualFeeCents ?? productFeeCents, feeMonth: card.annualFeeMonth, openedOn: card.openedOn }, today);
+  const feeCents = card.annualFeeCents ?? productFeeCents;
+  const parts = [
+    card.openedOn ? openedLabel(card.openedOn, today) : null,
+    fee
+      ? `${formatMoney(fee.amountCents)} yearly fee ${fee.thisMonth ? "is charged this month" : `next charged in ${formatMonth(fee.month)}`}`
+      : feeCents
+        ? `${formatMoney(feeCents)} yearly fee (add the month it's charged or the open date to get a reminder)`
+        : null,
+  ].filter(Boolean);
+  return parts.length ? <p className="text-xs text-slate-600 dark:text-slate-400">{parts.join(" · ")}</p> : null;
 }
 
 function CardSettings({ card }: { card: RewardsData["views"][number]["card"] }) {

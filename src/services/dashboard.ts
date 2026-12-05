@@ -11,6 +11,8 @@ import {
   recurringExpenses,
   cardPromotions,
   rewardRules,
+  retirementSettings,
+  incomeChanges,
 } from "@/db/schema";
 import { latestBalances, monthlyNetWorth, netWorth, utilization } from "@/core/networth";
 import { monthlyCashFlow } from "@/core/cashflow";
@@ -20,9 +22,11 @@ import { nextChargeDate, setAside } from "@/core/bills";
 import { budgetsNeedingAttention } from "@/core/budgets";
 import { cardMinimumDue, statementPayment } from "@/core/statements";
 import { loadBudgetStatuses } from "./budgets";
+import { vestingFor } from "./retirement";
+import { currentNetCents } from "./plan";
 
 export async function loadDashboard(db: DB, today = todayFn()) {
-  const [accts, snaps, cards, products, loanRows, income, recurring, promos, rules] = await Promise.all([
+  const [accts, snaps, cards, products, loanRows, income, recurring, promos, rules, retire, payChanges] = await Promise.all([
     db.select().from(accounts),
     db.select().from(balanceSnapshots),
     db.select().from(creditCards),
@@ -32,6 +36,8 @@ export async function loadDashboard(db: DB, today = todayFn()) {
     db.select().from(recurringExpenses),
     db.select().from(cardPromotions),
     db.select().from(rewardRules),
+    db.select().from(retirementSettings),
+    db.select().from(incomeChanges),
   ]);
   const live = accts.filter((a) => !a.archived);
   const latest = latestBalances(snaps);
@@ -55,6 +61,11 @@ export async function loadDashboard(db: DB, today = todayFn()) {
       statementDate: c.statementDate,
       statementFeesCents: c.statementFeesCents,
       payStrategy: c.payStrategy,
+      annualFee: {
+        feeCents: c.annualFeeCents ?? productById.get(c.cardProductId ?? -1)?.annualFeeCents ?? 0,
+        feeMonth: c.annualFeeMonth,
+        openedOn: c.openedOn,
+      },
     }))
     .map((c) => ({ ...c, statementPayment: statementPayment({ ...c, today }) }));
 
@@ -70,7 +81,7 @@ export async function loadDashboard(db: DB, today = todayFn()) {
   const cashFlow = monthlyCashFlow({
     income: income
       .filter((i) => i.active && i.netPerPaycheckCents)
-      .map((i) => ({ netPerPaycheckCents: i.netPerPaycheckCents!, payFrequency: i.payFrequency })),
+      .map((i) => ({ netPerPaycheckCents: currentNetCents(i, payChanges, today), payFrequency: i.payFrequency })),
     // Non-USD recurring amounts are converted on entry in a later phase; treat as USD for now.
     recurring: recurring.filter((r) => r.active).map((r) => ({ amountUsdCents: r.amountCents, frequency: r.frequency, kind: r.kind })),
     debtPaymentsCents: loanPayments + cardMins,
@@ -98,6 +109,11 @@ export async function loadDashboard(db: DB, today = todayFn()) {
       startsOn: p.startsOn,
     })),
     recurring: recurring.filter((r) => r.active).map((r) => ({ id: r.id, name: r.name, amountCents: r.amountCents, nextChargeOn: nextChargeDate(r, dueDayByAccount.get(r.paidWithAccountId ?? -1), today) })),
+    vesting: retire.flatMap((r) => {
+      const a = acctById.get(r.accountId);
+      const v = a?.type === "401k" ? vestingFor(r, today) : null;
+      return a && v?.next ? [{ accountName: a.name, nextOn: v.next.on, nextPct: v.next.pct, unvestedCents: v.unvestedCents }] : [];
+    }),
   });
 
   const activeBills = recurring.filter((r) => r.active).map((r) => ({ name: r.name, amountCents: r.amountCents, frequency: r.frequency, nextChargeOn: r.nextChargeOn }));

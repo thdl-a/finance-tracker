@@ -7,7 +7,8 @@ import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import type { DB } from "@/db/client";
 import { recordChanges, type Recorder } from "@/db/history";
-import { accounts, balanceSnapshots, housing, incomeSources, loans, recurringExpenses } from "@/db/schema";
+import { accounts, balanceSnapshots, housing, incomeChanges, incomeSources, loans, recurringExpenses } from "@/db/schema";
+import { regularNetOn } from "@/core/plan";
 import { monthlyCashFlow } from "@/core/cashflow";
 import { daysBetween, monthlyEquivalent, today as todayFn, type ISODate } from "@/core/dates";
 import { latestBalances } from "@/core/networth";
@@ -174,9 +175,10 @@ export async function saveHousing(db: DB, input: HousingInput) {
 export async function loadHousing(db: DB, today: ISODate = todayFn()) {
   const [row] = await db.select().from(housing).limit(1);
   if (!row) return null;
-  const [income, loan] = await Promise.all([
+  const [income, loan, changes] = await Promise.all([
     db.select().from(incomeSources).where(eq(incomeSources.active, true)),
     row.mortgageLoanId ? db.select().from(loans).where(eq(loans.id, row.mortgageLoanId)) : Promise.resolve([]),
+    db.select().from(incomeChanges),
   ]);
 
   let monthlyCostCents: number;
@@ -192,7 +194,13 @@ export async function loadHousing(db: DB, today: ISODate = todayFn()) {
   }
 
   const takeHomeMonthlyCents = monthlyCashFlow({
-    income: income.filter((i) => i.netPerPaycheckCents != null).map((i) => ({ netPerPaycheckCents: i.netPerPaycheckCents!, payFrequency: i.payFrequency })),
+    income: income
+      .filter((i) => i.netPerPaycheckCents != null)
+      .map((i) => ({
+        // After any raise that has already started.
+        netPerPaycheckCents: regularNetOn({ netPerPaycheckCents: i.netPerPaycheckCents!, changes: changes.filter((c) => c.incomeSourceId === i.id) }, today),
+        payFrequency: i.payFrequency,
+      })),
     recurring: [],
     debtPaymentsCents: 0,
   }).incomeCents;

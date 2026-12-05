@@ -2,12 +2,12 @@
 
 import { revalidatePath } from "next/cache";
 import { ZodError } from "zod";
-import { friendlyError, money as moneyField, pct as pctField, s as str0 } from "@/server/form-data";
+import { failure, money as moneyField, pct as pctField, s as str0 } from "@/server/form-data";
 import { requireProfile } from "@/server/profile-context";
 import { addCardPromotion, addRotatingQuarter, setQuarterActivated, updatePromotion } from "@/services/rewards";
 import { approveQuarterDraft, dismissQuarterDraft, fetchQuarterDraft } from "@/services/rotating-drafts";
 
-export type ActionState = { error?: string; ok?: string } | undefined;
+export type ActionState = { error?: string; ok?: string; fields?: string[] } | undefined;
 
 export async function addQuarterAction(_: ActionState, fd: FormData): Promise<ActionState> {
   const { db } = await requireProfile();
@@ -21,7 +21,7 @@ export async function addQuarterAction(_: ActionState, fd: FormData): Promise<Ac
     });
   } catch (err) {
     if (err instanceof ZodError) return { error: "Pick between 1 and 8 categories." };
-    return { error: friendlyError(err) };
+    return failure(err);
   }
   revalidatePath("/", "layout");
   return { ok: "Quarter saved. Remember to activate it with your issuer." };
@@ -78,7 +78,7 @@ export async function addPromotionAction(_: ActionState, fd: FormData): Promise<
       bonusValueCents: money("bonusValue"),
     });
   } catch (err) {
-    return { error: friendlyError(err) };
+    return failure(err);
   }
   revalidatePath("/", "layout");
   return { ok: "Special rate added." };

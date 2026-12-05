@@ -183,6 +183,13 @@ export const creditCards = sqliteTable("credit_cards", {
   /** How the user usually pays: the statement balance in full, or the minimum due. null = not set (treated as minimum). */
   payStrategy: text("pay_strategy", { enum: PAY_STRATEGIES }),
   minPaymentRule: text("min_payment_rule", { enum: MIN_PAYMENT_RULES }).notNull().default("standard"),
+  /** Month (1–12) the yearly fee is charged. null = the month the card was opened. */
+  annualFeeMonth: integer("annual_fee_month"),
+  /** This card's yearly fee when it differs from the card's terms (or the card isn't in the list). null = use the terms. */
+  annualFeeCents: integer("annual_fee_cents"),
+  /** Rewards earned and not yet redeemed: points or miles, or cents for cash back. */
+  rewardsBalance: integer("rewards_balance"),
+  rewardsAsOf: text("rewards_as_of"),
 });
 
 export const PROMOTION_KINDS = ["intro_apr", "balance_transfer", "deferred_interest", "signup_bonus", "activation", "other"] as const;
@@ -277,7 +284,26 @@ export const incomeSources = sqliteTable("income_sources", {
   startDate: text("start_date"),
   /** When a payday lands on a weekend or federal holiday: paid the business day before, after, or that day anyway. */
   paydayShift: text("payday_shift", { enum: ["before", "after", "none"] }).notNull().default("before"),
+  /** The amount changes from paycheck to paycheck (tips, commission, hours); `netPerPaycheckCents` is a low, typical one. */
+  irregular: integer("irregular", { mode: "boolean" }).notNull().default(false),
 });
+
+/** A raise or other lasting pay change: from the payday `effectiveOn` on, take-home is `netPerPaycheckCents`. */
+export const incomeChanges = sqliteTable(
+  "income_changes",
+  {
+    id: id(),
+    incomeSourceId: integer("income_source_id")
+      .notNull()
+      .references(() => incomeSources.id, { onDelete: "cascade" }),
+    /** The first scheduled payday with the new amount. */
+    effectiveOn: text("effective_on").notNull(),
+    netPerPaycheckCents: integer("net_per_paycheck_cents").notNull(),
+    grossAnnualCents: integer("gross_annual_cents"),
+    note: text("note"),
+  },
+  (t) => [uniqueIndex("income_changes_income_date").on(t.incomeSourceId, t.effectiveOn)],
+);
 
 /**
  * A one-time take-home amount for one payday (unpaid time off, overtime, a bonus, a final or first
@@ -314,6 +340,8 @@ export const paychecks = sqliteTable("paychecks", {
 
 // ---------------------------------------------------------------- retirement
 
+export const VESTING_SCHEDULES = ["immediate", "cliff", "graded"] as const;
+
 export const retirementSettings = sqliteTable("retirement_settings", {
   id: id(),
   accountId: integer("account_id")
@@ -335,7 +363,18 @@ export const retirementSettings = sqliteTable("retirement_settings", {
   goalCents: integer("goal_cents"),
   goalDate: text("goal_date"),
   expectedReturn: real("expected_return").notNull().default(0.07),
+  /** % of the employer's money that's yours now, entered by hand. Used when there's no vesting schedule. */
   vestedPct: real("vested_pct"),
+  /**
+   * 401(k) employer money: immediate (yours right away), cliff (all of it after `vestingYears`), or
+   * graded (an equal share each full year until `vestingYears`). Years count from `vestingStartDate`
+   * (usually the hire date).
+   */
+  vestingSchedule: text("vesting_schedule", { enum: VESTING_SCHEDULES }),
+  vestingYears: integer("vesting_years"),
+  vestingStartDate: text("vesting_start_date"),
+  /** The employer's money in the account (match and profit sharing), from the 401(k) website. */
+  employerBalanceCents: integer("employer_balance_cents"),
 });
 
 /**
@@ -528,3 +567,19 @@ export const rothPhaseouts = sqliteTable(
   },
   (t) => [uniqueIndex("roth_phaseouts_year_status").on(t.year, t.filingStatus)],
 );
+
+// ---------------------------------------------------------------- credit score
+
+export const CREDIT_BUREAUS = ["equifax", "experian", "transunion", "other"] as const;
+export const SCORE_MODELS = ["fico", "vantage", "other"] as const;
+
+/** Credit scores as the user checks them (a bank app, a card's free FICO, a bureau). */
+export const creditScores = sqliteTable("credit_scores", {
+  id: id(),
+  checkedOn: text("checked_on").notNull(),
+  score: integer("score").notNull(),
+  bureau: text("bureau", { enum: CREDIT_BUREAUS }),
+  model: text("model", { enum: SCORE_MODELS }),
+  /** Where it was checked, e.g. "Discover Scorecard". */
+  source: text("source"),
+});

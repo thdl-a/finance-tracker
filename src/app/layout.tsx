@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { Sidebar, SidebarSkeleton } from "@/components/sidebar";
+import { UndoToastProvider } from "@/components/undo-toast";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -15,10 +16,12 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50 focus:rounded-lg focus:bg-white focus:px-3 focus:py-2 focus:shadow">
           Skip to content
         </a>
-        <Suspense fallback={<SidebarSkeleton />}>
-          <Sidebar />
-        </Suspense>
-        <main id="main" className="mx-auto min-w-0 w-full max-w-6xl flex-1 p-4 md:p-8">{children}</main>
+        <UndoToastProvider>
+          <Suspense fallback={<SidebarSkeleton />}>
+            <Sidebar />
+          </Suspense>
+          <main id="main" className="mx-auto min-w-0 w-full max-w-6xl flex-1 p-4 md:p-8">{children}</main>
+        </UndoToastProvider>
       </body>
     </html>
   );

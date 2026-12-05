@@ -1,9 +1,29 @@
 "use client";
 
-import { useActionState, useState, useTransition, type FormEvent, type ReactNode } from "react";
+import { useActionState, useEffect, useRef, useState, useTransition, type FormEvent, type ReactNode } from "react";
 import { FormPendingContext } from "./button";
 
-type State = { error?: string; ok?: string } | undefined;
+type State = { error?: string; ok?: string; fields?: string[] } | undefined;
+
+/**
+ * The visible controls for the named fields (the first name the form has, per problem). A date is
+ * submitted through a hidden input next to its month/day/year dropdowns, so those get the outline.
+ */
+function invalidTargets(form: HTMLFormElement, names: string[]): HTMLElement[] {
+  const out: HTMLElement[] = [];
+  for (const name of names) {
+    const el = form.querySelector<HTMLElement>(`[name="${CSS.escape(name)}"]`);
+    if (!el) continue;
+    if (el instanceof HTMLInputElement && el.type === "hidden") {
+      const selects = el.parentElement?.querySelectorAll<HTMLElement>("select");
+      if (!selects?.length) continue;
+      // The first dropdown still unset, else the first one.
+      const empty = [...selects].find((s) => !(s as HTMLSelectElement).value);
+      out.push(empty ?? selects[0]);
+    } else out.push(el);
+  }
+  return [...new Set(out)];
+}
 
 /**
  * A form bound to a server action that returns { error } or { ok }, with inline feedback.
@@ -33,6 +53,27 @@ export function ActionForm({
     if (resetOnSuccess && state?.ok) setResetKey((k) => k + 1);
   }
 
+  // After a failed save, outline the field(s) with the problem and move the cursor to the first one.
+  const formRef = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    const form = formRef.current;
+    if (!form || !state?.error || !state.fields?.length) return;
+    const targets = invalidTargets(form, state.fields);
+    for (const el of targets) {
+      el.setAttribute("aria-invalid", "true");
+      // Typing or picking a new value clears the outline.
+      const clear = () => {
+        el.removeAttribute("aria-invalid");
+        el.removeEventListener("input", clear);
+        el.removeEventListener("change", clear);
+      };
+      el.addEventListener("input", clear);
+      el.addEventListener("change", clear);
+    }
+    targets[0]?.focus();
+    targets[0]?.scrollIntoView?.({ block: "center", behavior: "smooth" });
+  }, [state]);
+
   function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (pending) return;
@@ -41,7 +82,7 @@ export function ActionForm({
   }
 
   return (
-    <form onSubmit={onSubmit} className={className} key={resetKey} aria-busy={pending || undefined}>
+    <form ref={formRef} onSubmit={onSubmit} className={className} key={resetKey} aria-busy={pending || undefined}>
       <FormPendingContext.Provider value={pending}>
         <fieldset disabled={pending} className="contents">
           {children}

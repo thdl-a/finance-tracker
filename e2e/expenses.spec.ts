@@ -18,4 +18,26 @@ test("add a manual expense, see it in the month total, delete and undo", async (
 
   await page.getByRole("complementary").getByRole("button", { name: /Undo/ }).click();
   await expect(page.getByRole("main").getByText("E2E Market")).toBeVisible();
+
+  // Delete again and undo straight from the "Deleted" message.
+  await row.getByRole("button", { name: "Delete" }).click();
+  const toast = page.getByRole("status").filter({ hasText: "Expense deleted." });
+  await expect(toast).toBeVisible();
+  await expect(page.getByRole("main").getByText("E2E Market")).toHaveCount(0);
+  await toast.getByRole("button", { name: "Undo" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Undone. It's back." })).toBeVisible();
+  await expect(page.getByRole("main").getByText("E2E Market")).toBeVisible();
+});
+
+test("a field with a problem is outlined and gets the cursor", async ({ page }) => {
+  await page.goto("/expenses");
+  const amount = page.getByLabel("Amount").first();
+  await amount.fill("abc");
+  await page.getByLabel("Category").first().selectOption("groceries");
+  await page.getByRole("button", { name: "Add expense" }).click();
+  await expect(page.getByRole("alert")).toContainText("Amount");
+  await expect(amount).toHaveAttribute("aria-invalid", "true");
+  await expect(amount).toBeFocused();
+  await amount.fill("5");
+  await expect(amount).not.toHaveAttribute("aria-invalid", "true");
 });

@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { bool, friendlyError, int, money, pct, required, s } from "@/server/form-data";
+import { bool, deleted, failure, FieldError, int, money, pct, required, s } from "@/server/form-data";
 import { requireProfile } from "@/server/profile-context";
 import {
   addAccount,
@@ -24,14 +24,14 @@ import {
   type DeletableKind,
 } from "@/services/setup";
 
-export type ActionState = { error?: string; ok?: string } | undefined;
+export type ActionState = { error?: string; ok?: string; fields?: string[] } | undefined;
 
 // FormData parsing and plain-English errors live in @/server/form-data.
 async function run(label: string, fn: () => Promise<unknown>): Promise<ActionState> {
   try {
     await fn();
   } catch (err) {
-    return { error: friendlyError(err) };
+    return failure(err);
   }
   revalidatePath("/", "layout");
   return { ok: `${label} saved. Changed your mind? Use Undo in the sidebar.` };
@@ -64,6 +64,7 @@ export async function addIncomeAction(_: ActionState, fd: FormData): Promise<Act
       depositAccountId: int(fd, "depositAccountId"),
       startDate: s(fd, "startDate"),
       paydayShift: (s(fd, "paydayShift") ?? "before") as "before",
+      irregular: bool(fd, "irregular"),
     };
     return id ? updateIncome(db, id, v) : addIncome(db, v);
   });
@@ -84,6 +85,13 @@ export async function addAccountAction(_: ActionState, fd: FormData): Promise<Ac
     return id ? updateAccount(db, id, v) : addAccount(db, v);
   });
 }
+
+/** Card open date and yearly fee (month charged, and the amount when it differs from the card's terms). */
+const cardFeeFields = (fd: FormData) => ({
+  openedOn: s(fd, "openedOn"),
+  annualFeeMonth: int(fd, "annualFeeMonth"),
+  annualFeeCents: money(fd, "annualFee"),
+});
 
 export async function addCardAction(_: ActionState, fd: FormData): Promise<ActionState> {
   const { db } = await requireProfile();
@@ -106,10 +114,11 @@ export async function addCardAction(_: ActionState, fd: FormData): Promise<Actio
         statementDay: int(fd, "statementDay"),
         dueDay: int(fd, "dueDay"),
         autopay: bool(fd, "autopay"),
+        ...cardFeeFields(fd),
       });
     }
     const deferred = promoKind === "deferred_interest";
-    if (promoKind && !s(fd, "promoEndsOn")) throw new Error("Pick the month, day and year the promotion ends.");
+    if (promoKind && !s(fd, "promoEndsOn")) throw new FieldError("Pick the month, day and year the promotion ends.", "promoEndsOn");
     await addCreditCard(db, {
       cardProductId: int(fd, "cardProductId"),
       nickname: s(fd, "nickname"),
@@ -124,6 +133,7 @@ export async function addCardAction(_: ActionState, fd: FormData): Promise<Actio
       statementDay: int(fd, "statementDay"),
       dueDay: int(fd, "dueDay"),
       autopay: bool(fd, "autopay"),
+      ...cardFeeFields(fd),
       promotions: promoKind
         ? [
             {
@@ -199,6 +209,11 @@ export async function addRetirementAction(_: ActionState, fd: FormData): Promise
       goalCents: money(fd, "goal"),
       goalDate: s(fd, "goalDate"),
       expectedReturn: pct(fd, "expectedReturn") ?? 0.07,
+      vestingSchedule: (s(fd, "vestingSchedule") ?? null) as "cliff" | null,
+      vestingYears: int(fd, "vestingYears"),
+      vestingStartDate: s(fd, "vestingStartDate"),
+      employerBalanceCents: money(fd, "employerBalance"),
+      vestedPct: pct(fd, "vestedPct"),
     };
     return id ? updateRetirementAccount(db, id, v) : addRetirementAccount(db, v);
   });
@@ -239,8 +254,10 @@ export async function addGoalAction(_: ActionState, fd: FormData): Promise<Actio
 
 export async function deleteRecordAction(fd: FormData) {
   const { db } = await requireProfile();
-  await deleteRecord(db, String(fd.get("kind")) as DeletableKind, Number(fd.get("id")), String(fd.get("label")));
+  const label = String(fd.get("label"));
+  const res = await deleted(`Deleted ${label}.`, () => deleteRecord(db, String(fd.get("kind")) as DeletableKind, Number(fd.get("id")), label));
   revalidatePath("/", "layout");
+  return res;
 }
 
 /** Balance form: fields named `bal_<accountId>`; only changed values (vs `orig_<id>`) are saved. */
@@ -257,7 +274,7 @@ export async function updateBalancesAction(_: ActionState, fd: FormData): Promis
       if (next !== null && next !== orig) updates.push({ accountId: id, balanceCents: next, asOf });
     }
   } catch (err) {
-    return { error: friendlyError(err) };
+    return failure(err);
   }
   const statements: { accountId: number; statementBalanceCents: number | null; asOf?: string }[] = [];
   try {
@@ -271,7 +288,7 @@ export async function updateBalancesAction(_: ActionState, fd: FormData): Promis
       if (next !== orig || newCycle) statements.push({ accountId: id, statementBalanceCents: next, asOf });
     }
   } catch (err) {
-    return { error: friendlyError(err) };
+    return failure(err);
   }
   if (updates.length === 0 && statements.length === 0) return { ok: "Nothing changed." };
   const what = statements.length === 0 ? "balance" : "change";

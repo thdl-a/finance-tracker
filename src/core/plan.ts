@@ -58,6 +58,26 @@ export interface PlanIncome {
   paydayShift?: PaydayShift;
   /** One-time take-home amounts, keyed by the regular scheduled payday. */
   adjustments?: { payDate: ISODate; netCents: number; note?: string | null }[];
+  /** Raises and other lasting changes: from the payday `effectiveOn` on, take-home is the new amount. */
+  changes?: PayChange[];
+}
+
+export interface PayChange {
+  effectiveOn: ISODate;
+  netPerPaycheckCents: number;
+  note?: string | null;
+}
+
+/** The latest pay change on or before `scheduled`, if any. */
+function changeOn(changes: PayChange[] | undefined, scheduled: ISODate): PayChange | undefined {
+  let hit: PayChange | undefined;
+  for (const c of changes ?? []) if (c.effectiveOn <= scheduled && (!hit || c.effectiveOn > hit.effectiveOn)) hit = c;
+  return hit;
+}
+
+/** A regular paycheck's take-home on a scheduled payday: after the latest raise/change by then, else the usual amount. */
+export function regularNetOn(i: Pick<PlanIncome, "netPerPaycheckCents" | "changes">, scheduled: ISODate): number {
+  return changeOn(i.changes, scheduled)?.netPerPaycheckCents ?? i.netPerPaycheckCents;
 }
 
 export interface PayPart {
@@ -222,16 +242,19 @@ const AVG_DAYS_PER_MONTH = 365.25 / 12;
 export function paycheckOn(i: PlanIncome, scheduled: ISODate): PayPart {
   const date = shiftPayday(scheduled, i.paydayShift ?? "before");
   const moved = date !== scheduled ? `moved from ${formatDate(scheduled, { year: false })} (${isBusinessDayLabel(scheduled)})` : null;
-  const base = { name: i.name, regularCents: i.netPerPaycheckCents, date, scheduled };
+  const change = changeOn(i.changes, scheduled);
+  const regular = change?.netPerPaycheckCents ?? i.netPerPaycheckCents;
+  const base = { name: i.name, regularCents: regular, date, scheduled };
   const adj = i.adjustments?.find((a) => a.payDate === scheduled);
   if (adj) return { ...base, amountCents: adj.netCents, note: [adj.note || "one-time amount", moved].filter(Boolean).join("; ") };
   const s = startShare(payPeriodFor(scheduled, i.payFrequency, i.payLagDays ?? 0), i.startDate);
-  const amountCents = Math.round(i.netPerPaycheckCents * s.share);
+  const amountCents = Math.round(regular * s.share);
+  const raised = change?.effectiveOn === scheduled ? `new amount from this paycheck${change.note ? ` (${change.note})` : ""}` : null;
   const partial =
     s.share < 1 && s.share > 0
       ? `first paycheck: ${s.worked} of ${s.total} workdays, about ${formatMoney(amountCents)}${(i.payLagDays ?? 0) > 0 ? "; the pay you're behind comes in your last paycheck after you leave" : ""}`
       : null;
-  return { ...base, amountCents, note: [partial, moved].filter(Boolean).join("; ") || undefined };
+  return { ...base, amountCents, note: [raised, partial, moved].filter(Boolean).join("; ") || undefined };
 }
 
 function isBusinessDayLabel(d: ISODate) {
@@ -450,7 +473,7 @@ function setAsideMonthly(balance: number, saved: number, minimum: number, from: 
 export function buildPlan(input: PlanInput, view: PlanView, count = 6): Plan {
   const { settings, today } = input;
   const notes = [...(input.notes ?? [])];
-  const monthlyIncomeCents = input.income.reduce((s, i) => s + monthlyEquivalent(i.netPerPaycheckCents, i.payFrequency), 0);
+  const monthlyIncomeCents = input.income.reduce((s, i) => s + monthlyEquivalent(regularNetOn(i, today), i.payFrequency), 0);
   // Bills paid from the bank, plus those on cards paid in full (they come back as the card payment).
   // Bills on a card you pay the minimum on only add to its balance; the minimum is what you pay.
   const billsCents = input.bills.filter((b) => !b.onCard || b.onCardPaidInFull).reduce((s, b) => s + monthlyEquivalent(b.amountCents, b.frequency), 0);

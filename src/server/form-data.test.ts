@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { friendlyError, money, pct, required } from "./form-data";
+import { errorFields, failure, friendlyError, money, pct, required } from "./form-data";
 import { formatDate, formatMonth } from "@/core/dates";
 import { CardInput, IncomeInput } from "@/services/setup";
 
@@ -35,6 +35,22 @@ describe("plain-English form errors", () => {
     const income = IncomeInput.safeParse({ name: "", payFrequency: "biweekly", netPerPaycheckCents: 100, nextPayday: "2026-12" });
     expect(friendlyError(income.error)).toBe("Please fill in Name. Next payday: pick the month, day and year.");
     expect(friendlyError(z.object({ endsOn: z.string() }).safeParse({}).error)).toBe("Please fill in End date.");
+  });
+  it("says which form fields hold the problem", () => {
+    let err: unknown;
+    try {
+      money(fd({ balance: "abc" }), "balance");
+    } catch (e) {
+      err = e;
+    }
+    expect(failure(err)).toEqual({ error: "Current balance: enter a dollar amount, like 1250.00.", fields: ["balance"] });
+    // Schema keys are matched to the form field with the same label.
+    const income = IncomeInput.safeParse({ name: "Job", payFrequency: "biweekly", netPerPaycheckCents: -1 });
+    expect(errorFields(income.error)).toEqual(["netPerPaycheckCents", "net"]);
+    // Special-rate keys point at the card form's promo fields first.
+    const promo = z.object({ promotions: z.array(z.object({ endsOn: z.string() })) }).safeParse({ promotions: [{}] });
+    expect(errorFields(promo.error)[0]).toBe("promoEndsOn");
+    expect(failure(new Error("Card not found."))).toEqual({ error: "Card not found." });
   });
   it("falls back to a friendly sentence for unknown errors", () => {
     expect(friendlyError("boom")).toBe("Something went wrong. Please try again.");

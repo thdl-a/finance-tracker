@@ -1,4 +1,5 @@
-/** Retirement math: 401k match, projections, Roth IRA goal feasibility. Monthly compounding. */
+/** Retirement math: 401k match, projections, Roth IRA goal feasibility, vesting. Monthly compounding. */
+import { monthsBetween } from "./dates";
 
 export function employerMatchAnnualCents(
   grossAnnualCents: number,
@@ -143,3 +144,54 @@ export function rothEligibility({
   const reduced = Math.ceil((limitCents * (upperCents - magiCents)) / ((upperCents - lowerCents) * 1000)) * 1000;
   return { status: "partial", limitCents: Math.min(limitCents, Math.max(20_000, reduced)), fullLimitCents: limitCents };
 }
+
+export type VestingSchedule = "immediate" | "cliff" | "graded";
+
+export interface VestingStatus {
+  /** Share of the employer's money that's yours today (0–1). */
+  vestedPct: number;
+  /** Full years of service counted so far. */
+  years: number;
+  /** The next date more becomes yours, and how much will be yours then. null once fully vested. */
+  next: { on: string; pct: number } | null;
+  /** Date it's all yours (null when already fully vested or unknown). */
+  fullOn: string | null;
+  vestedCents: number | null;
+  unvestedCents: number | null;
+}
+
+/** `start` plus `n` whole years (Feb 29 → Feb 28 in non-leap years). */
+function addYears(start: string, n: number): string {
+  const [y, m, d] = start.split("-").map(Number);
+  const year = y + n;
+  const last = new Date(Date.UTC(year, m, 0)).getUTCDate();
+  return `${year}-${String(m).padStart(2, "0")}-${String(Math.min(d, last)).padStart(2, "0")}`;
+}
+
+/**
+ * How much of the employer's 401(k) money is yours. Cliff: nothing until `years` of service, then
+ * all of it. Graded: an equal share for each full year of service (e.g. 5 years → 20% a year). Plans
+ * with a different schedule can enter the vested % by hand instead.
+ */
+export function vestingStatus(input: {
+  schedule: VestingSchedule;
+  years?: number | null;
+  startDate?: string | null;
+  employerBalanceCents?: number | null;
+  today: string;
+}): VestingStatus | null {
+  const { schedule, today } = input;
+  const total = input.years ?? 0;
+  const bal = input.employerBalanceCents ?? null;
+  const split = (pct: number) => ({ vestedCents: bal == null ? null : Math.round(bal * pct), unvestedCents: bal == null ? null : bal - Math.round(bal * pct) });
+  if (schedule === "immediate" || total <= 0) return { vestedPct: 1, years: 0, next: null, fullOn: null, ...split(1) };
+  if (!input.startDate) return null;
+  const served = Math.max(0, Math.floor(monthsBetween(input.startDate, today) / 12));
+  const pctAt = (y: number) => (schedule === "cliff" ? (y >= total ? 1 : 0) : Math.min(1, y / total));
+  const vestedPct = pctAt(served);
+  const fullOn = vestedPct >= 1 ? null : addYears(input.startDate, total);
+  const nextYears = schedule === "cliff" ? total : served + 1;
+  const next = vestedPct >= 1 ? null : { on: addYears(input.startDate, nextYears), pct: pctAt(nextYears) };
+  return { vestedPct, years: served, next, fullOn, ...split(vestedPct) };
+}
+

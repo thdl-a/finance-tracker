@@ -4,7 +4,7 @@ import { useState } from "react";
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Button, Card, Empty } from "@/components/ui";
 import type { RatePoint } from "@/fx/types";
-import { formatRate, lastDays, TREND_CURRENCIES } from "./helpers";
+import { formatRate, lastDays, TREND_CURRENCIES, trendSummary } from "./helpers";
 
 export type Histories = Record<string, RatePoint[]>;
 
@@ -12,6 +12,7 @@ export function TrendChart({ histories }: { histories: Histories }) {
   const [days, setDays] = useState<30 | 90>(30);
   const [cur, setCur] = useState<string>(TREND_CURRENCIES[0]);
   const data = lastDays(histories[cur] ?? [], days);
+  const summary = trendSummary(data, cur, days);
 
   return (
     <Card
@@ -31,17 +32,23 @@ export function TrendChart({ histories }: { histories: Histories }) {
       {data.length < 2 ? (
         <Empty>No rate history available for {cur} right now.</Empty>
       ) : (
-        <div className="h-64 w-full">
-          <ResponsiveContainer width="100%" height="100%">
-            <LineChart data={data} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#94a3b833" />
-              <XAxis dataKey="date" tick={{ fontSize: 11 }} minTickGap={32} />
-              <YAxis domain={["auto", "auto"]} tick={{ fontSize: 11 }} width={48} tickFormatter={(v: number) => v.toFixed(3)} />
-              <Tooltip formatter={(v) => [formatRate(Number(v)), `${cur} per USD`]} />
-              <Line type="monotone" dataKey="rate" stroke="#2563eb" strokeWidth={2} dot={false} isAnimationActive={false} />
-            </LineChart>
-          </ResponsiveContainer>
-        </div>
+        <figure>
+          {/* The caption below says the same in words; the chart itself is hidden from screen readers. */}
+          <div className="h-64 w-full" aria-hidden>
+            <ResponsiveContainer width="100%" height="100%">
+              <LineChart data={data} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#94a3b833" />
+                <XAxis dataKey="date" tick={{ fontSize: 11 }} minTickGap={32} />
+                <YAxis domain={["auto", "auto"]} tick={{ fontSize: 11 }} width={48} tickFormatter={(v: number) => v.toFixed(3)} />
+                <Tooltip formatter={(v) => [formatRate(Number(v)), `${cur} per USD`]} />
+                <Line type="monotone" dataKey="rate" stroke="#2563eb" strokeWidth={2} dot={false} isAnimationActive={false} />
+              </LineChart>
+            </ResponsiveContainer>
+          </div>
+          <figcaption className="mt-2 text-sm text-slate-600 dark:text-slate-400" aria-live="polite">
+            {summary}
+          </figcaption>
+        </figure>
       )}
     </Card>
   );

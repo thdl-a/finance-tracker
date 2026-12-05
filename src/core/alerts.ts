@@ -2,12 +2,13 @@
 import { deferredInterestCharge, deferredPromoMonths } from "./payoff";
 import { statementPayment } from "./statements";
 import { categoryLabel } from "./categories";
-import { daysBetween, formatDate, monthsBetween, nextDayOfMonth, type ISODate } from "./dates";
+import { daysBetween, formatDate, formatMonth, monthsBetween, nextDayOfMonth, type ISODate } from "./dates";
+import { nextAnnualFee, type AnnualFeeFacts } from "./annual-fee";
 
 export type Severity = "info" | "warning" | "critical";
 
 export interface Alert {
-  kind: "activation" | "intro_apr_ending" | "deferred_interest" | "payment_due" | "statement_due" | "signup_bonus" | "subscription_charge" | "goal_behind" | "utilization";
+  kind: "activation" | "intro_apr_ending" | "deferred_interest" | "payment_due" | "statement_due" | "signup_bonus" | "subscription_charge" | "goal_behind" | "utilization" | "annual_fee" | "vesting";
   severity: Severity;
   message: string;
   date?: ISODate;
@@ -28,7 +29,11 @@ export interface AlertInputs {
     statementDate?: ISODate | null;
     statementFeesCents?: number | null;
     payStrategy?: "statement_full" | "minimum" | null;
+    /** Yearly fee: amount, month charged (null = month opened) and open date. */
+    annualFee?: AnnualFeeFacts;
   }[];
+  /** 401(k)s with a vesting schedule: the next step up. */
+  vesting?: { accountName: string; nextOn: ISODate; nextPct: number; unvestedCents: number | null }[];
   activations: {
     ruleId: number;
     cardName: string;
@@ -163,6 +168,16 @@ export function buildAlerts(i: AlertInputs): Alert[] {
         });
       }
     }
+    const fee = c.annualFee ? nextAnnualFee(c.annualFee, today) : null;
+    if (fee && (fee.thisMonth || daysBetween(today, fee.startsOn) <= 45)) {
+      alerts.push({
+        kind: "annual_fee",
+        severity: fee.thisMonth ? "warning" : "info",
+        message: `${c.name}: ${money(fee.amountCents)} yearly fee ${fee.thisMonth ? "is charged this month" : `is charged in ${formatMonth(fee.month)}`}. Still worth it? Before then you can ask for a better offer to stay, or switch to a no-fee card from the same bank.`,
+        date: fee.startsOn,
+        refId: c.id,
+      });
+    }
     if (c.creditLimitCents > 0 && c.balanceCents / c.creditLimitCents >= 0.3) {
       alerts.push({
         kind: "utilization",
@@ -185,6 +200,20 @@ export function buildAlerts(i: AlertInputs): Alert[] {
         refId: r.id,
       });
     }
+  }
+
+  // Leaving a job just before more of the employer's money becomes yours forfeits it.
+  for (const v of i.vesting ?? []) {
+    const days = daysBetween(today, v.nextOn);
+    if (days < 0 || days > 90) continue;
+    alerts.push({
+      kind: "vesting",
+      severity: "info",
+      message: `${v.accountName}: on ${formatDate(v.nextOn)} you'll own ${Math.round(v.nextPct * 100)}% of your employer's money${
+        v.unvestedCents ? ` (${money(v.unvestedCents)} isn't yours yet)` : ""
+      }. If you're thinking of changing jobs, leaving after that date keeps more.`,
+      date: v.nextOn,
+    });
   }
 
   const rank: Record<Severity, number> = { critical: 0, warning: 1, info: 2 };

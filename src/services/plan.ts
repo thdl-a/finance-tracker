@@ -3,11 +3,11 @@ import { and, eq, gte, lt } from "drizzle-orm";
 import { z } from "zod";
 import type { DB } from "@/db/client";
 import { recordChanges } from "@/db/history";
-import { appSettings, cardPromotions, categoryBudgets, incomeSources, paycheckAdjustments, transactions } from "@/db/schema";
+import { appSettings, cardPromotions, categoryBudgets, incomeChanges, incomeSources, paycheckAdjustments, transactions } from "@/db/schema";
 import { containsWord, setAside } from "@/core/bills";
 import { addDays, addMonths, advance, formatDate, formatMonth, nextDayOfMonth, rollForward, today as todayFn, type Frequency, type ISODate } from "@/core/dates";
 import { formatMoney } from "@/core/money";
-import { buildPlan, DEFAULT_PLAN_SETTINGS, paycheckOn, type PlanIncome, type PlanInput, type PlanScheduled, type PlanSettings, type PlanView } from "@/core/plan";
+import { buildPlan, DEFAULT_PLAN_SETTINGS, paycheckOn, regularNetOn, type PlanIncome, type PlanInput, type PlanScheduled, type PlanSettings, type PlanView } from "@/core/plan";
 import { cardMinimumDue, nextStatementAfter, statementPayment } from "@/core/statements";
 import { buildDebts } from "./debt";
 import { loadOverview } from "./overview";
@@ -116,8 +116,14 @@ export async function estimateSpending(
 
 type IncomeRow = typeof incomeSources.$inferSelect;
 type AdjustmentRow = typeof paycheckAdjustments.$inferSelect;
+type ChangeRow = typeof incomeChanges.$inferSelect;
 
-function toPlanIncome(i: IncomeRow, adjustments: AdjustmentRow[]): PlanIncome {
+/** Take-home per paycheck as of `on`, after any raise or pay change by then. */
+export function currentNetCents(i: IncomeRow, changes: ChangeRow[], on: ISODate): number {
+  return regularNetOn({ netPerPaycheckCents: i.netPerPaycheckCents ?? 0, changes: changes.filter((c) => c.incomeSourceId === i.id) }, on);
+}
+
+function toPlanIncome(i: IncomeRow, adjustments: AdjustmentRow[], changes: ChangeRow[] = []): PlanIncome {
   return {
     name: i.name,
     netPerPaycheckCents: i.netPerPaycheckCents ?? 0,
@@ -127,6 +133,7 @@ function toPlanIncome(i: IncomeRow, adjustments: AdjustmentRow[]): PlanIncome {
     payLagDays: i.payLagDays,
     paydayShift: i.paydayShift,
     adjustments: adjustments.filter((a) => a.incomeSourceId === i.id),
+    changes: changes.filter((c) => c.incomeSourceId === i.id),
   };
 }
 
@@ -134,8 +141,11 @@ function toPlanIncome(i: IncomeRow, adjustments: AdjustmentRow[]): PlanIncome {
 export async function upcomingPaychecks(db: DB, incomeId: number, today: ISODate = todayFn(), count = 8) {
   const [row] = await db.select().from(incomeSources).where(eq(incomeSources.id, incomeId));
   if (!row || !row.netPerPaycheckCents) return [];
-  const adjustments = await db.select().from(paycheckAdjustments).where(eq(paycheckAdjustments.incomeSourceId, incomeId));
-  const inc = toPlanIncome(row, adjustments);
+  const [adjustments, changes] = await Promise.all([
+    db.select().from(paycheckAdjustments).where(eq(paycheckAdjustments.incomeSourceId, incomeId)),
+    db.select().from(incomeChanges).where(eq(incomeChanges.incomeSourceId, incomeId)),
+  ]);
+  const inc = toPlanIncome(row, adjustments, changes);
   const out = [];
   let d = rollForward(row.nextPayday ?? today, inc.payFrequency, addDays(today, -5));
   for (let n = 0; out.length < count && n < 100; n++) {
@@ -172,6 +182,33 @@ export async function removePaycheckAdjustment(db: DB, id: number) {
   return recordChanges(db, "Removed one-time paycheck amount", (rec) => rec.delete(paycheckAdjustments, id));
 }
 
+export const IncomeChangeInput = z.object({
+  incomeSourceId: z.number().int(),
+  effectiveOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  netPerPaycheckCents: z.number().int().min(0),
+  grossAnnualCents: z.number().int().min(0).nullish(),
+  note: z.string().trim().max(120).nullish(),
+});
+
+/** A raise or other lasting pay change from a payday on (one per income per date; saving again replaces it). */
+export async function setIncomeChange(db: DB, input: z.input<typeof IncomeChangeInput>) {
+  const v = IncomeChangeInput.parse(input);
+  const [inc] = await db.select().from(incomeSources).where(eq(incomeSources.id, v.incomeSourceId));
+  if (!inc) throw new Error("That income isn't there anymore. Refresh the page and try again.");
+  return recordChanges(db, `Pay change: ${inc.name} from ${formatDate(v.effectiveOn)}`, async (rec) => {
+    const [existing] = await rec.tx
+      .select()
+      .from(incomeChanges)
+      .where(and(eq(incomeChanges.incomeSourceId, v.incomeSourceId), eq(incomeChanges.effectiveOn, v.effectiveOn)));
+    const values = { netPerPaycheckCents: v.netPerPaycheckCents, grossAnnualCents: v.grossAnnualCents ?? null, note: v.note ?? null };
+    return existing ? rec.update(incomeChanges, existing.id, values) : rec.insert(incomeChanges, { ...values, incomeSourceId: v.incomeSourceId, effectiveOn: v.effectiveOn });
+  });
+}
+
+export async function removeIncomeChange(db: DB, id: number) {
+  return recordChanges(db, "Removed a pay change", (rec) => rec.delete(incomeChanges, id));
+}
+
 /** Money set aside in savings toward paying off a 0% offer before it ends. */
 export async function setPromoSetAside(db: DB, promoId: number, cents: number) {
   if (!Number.isInteger(cents) || cents < 0) throw new Error("Set aside so far: enter an amount of $0 or more.");
@@ -187,17 +224,23 @@ const fmt = (c: number) => formatMoney(c);
 
 export async function loadPlanInput(db: DB, opts: { today?: ISODate; birthYear?: number | null } = {}): Promise<PlanInput> {
   const today = opts.today ?? todayFn();
-  const [ov, settings, ret, adjustments] = await Promise.all([
+  const [ov, settings, ret, adjustments, changes] = await Promise.all([
     loadOverview(db),
     loadPlanSettings(db),
     loadRetirement(db, fmt, today, { birthYear: opts.birthYear }),
     db.select().from(paycheckAdjustments),
+    db.select().from(incomeChanges),
   ]);
   const notes: string[] = [];
 
   const income = ov.income
     .filter((i) => i.active && (i.netPerPaycheckCents ?? 0) > 0)
-    .map((i) => toPlanIncome(i, adjustments));
+    .map((i) => toPlanIncome(i, adjustments, changes));
+  for (const i of ov.income.filter((x) => x.active && x.irregular && (x.netPerPaycheckCents ?? 0) > 0)) {
+    notes.push(
+      `Your pay from ${i.name} changes from paycheck to paycheck, so the plan counts ${formatMoney(currentNetCents(i, changes, today))} per paycheck, a low, typical amount. When one comes in bigger, enter what you actually got under Setup › Income › Upcoming paychecks, and the extra goes to your next step.`,
+    );
+  }
   if (ov.income.some((i) => i.active && (i.netPerPaycheckCents ?? 0) > 0 && !i.nextPayday)) {
     notes.push("Add your next payday under Setup › Income so the plan lines up with your real paydays (until then it assumes today).");
   }

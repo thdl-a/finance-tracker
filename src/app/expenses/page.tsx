@@ -8,6 +8,7 @@ import { ActionForm } from "@/components/action-form";
 import { MoneyField, SelectField } from "@/components/field";
 import { ExpenseForm } from "./expense-form";
 import { DeleteExpenseButton } from "./delete-button";
+import { DeleteForm } from "@/components/undo-toast";
 import {
   Button,
   ButtonLink,
@@ -140,20 +141,13 @@ async function ExpensesContent({
                           ? ` (${formatMoney(-b.remainingCents)} over)`
                           : ` (${formatMoney(b.remainingCents)} left)`}
                       </span>
-                      <form action={clearBudgetAction}>
-                        <input
-                          type="hidden"
-                          name="category"
-                          value={b.category}
-                        />
-                        <Button
-                          variant="danger-ghost"
-                          size="sm"
-                          aria-label={`Remove ${categoryLabel(b.category)} spending limit`}
-                        >
-                          Remove
-                        </Button>
-                      </form>
+                      <DeleteForm
+                        action={clearBudgetAction}
+                        fields={{ category: b.category }}
+                        aria-label={`Remove ${categoryLabel(b.category)} spending limit`}
+                      >
+                        Remove
+                      </DeleteForm>
                     </span>
                   </div>
                   <div

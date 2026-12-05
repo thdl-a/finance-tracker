@@ -17,7 +17,7 @@ import {
 } from "@/profiles";
 import { PROFILE_COOKIE } from "@/server/profile-context";
 
-export type ActionState = { error?: string; ok?: string } | undefined;
+export type ActionState = { error?: string; ok?: string; fields?: string[] } | undefined;
 
 const str = (fd: FormData, key: string) => String(fd.get(key) ?? "").trim();
 const color = (fd: FormData) => {

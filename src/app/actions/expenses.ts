@@ -1,12 +1,12 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { friendlyError, money, s } from "@/server/form-data";
+import { deleted, failure, money, s } from "@/server/form-data";
 import { requireProfile } from "@/server/profile-context";
 import { clearBudget, setBudget } from "@/services/budgets";
 import { addExpense, deleteExpense, updateExpense, type ExpenseInput } from "@/services/expenses";
 
-export type ActionState = { error?: string; ok?: string } | undefined;
+export type ActionState = { error?: string; ok?: string; fields?: string[] } | undefined;
 
 function parse(fd: FormData): ExpenseInput {
   return {
@@ -23,7 +23,7 @@ async function run(ok: string, fn: () => Promise<unknown>): Promise<ActionState>
   try {
     await fn();
   } catch (err) {
-    return { error: friendlyError(err) };
+    return failure(err);
   }
   revalidatePath("/", "layout");
   return { ok };
@@ -41,8 +41,9 @@ export async function updateExpenseAction(_: ActionState, fd: FormData): Promise
 
 export async function deleteExpenseAction(fd: FormData) {
   const { db } = await requireProfile();
-  await deleteExpense(db, Number(fd.get("id")));
+  const res = await deleted("Expense deleted.", () => deleteExpense(db, Number(fd.get("id"))));
   revalidatePath("/", "layout");
+  return res;
 }
 
 export async function setBudgetAction(_: ActionState, fd: FormData): Promise<ActionState> {
@@ -57,6 +58,7 @@ export async function setBudgetAction(_: ActionState, fd: FormData): Promise<Act
 
 export async function clearBudgetAction(fd: FormData) {
   const { db } = await requireProfile();
-  await clearBudget(db, String(fd.get("category")));
+  const res = await deleted("Spending limit removed.", () => clearBudget(db, String(fd.get("category"))));
   revalidatePath("/", "layout");
+  return res;
 }

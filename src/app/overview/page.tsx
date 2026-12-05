@@ -11,6 +11,7 @@ import { categoryLabel } from "@/core/categories";
 import { ButtonLink, Card, Empty, PageHeader } from "@/components/ui";
 import { NetWorthChart } from "@/components/net-worth-chart";
 import { PageSkeleton } from "@/components/page-skeleton";
+import { CreditScore } from "./credit-score";
 
 export default function DashboardPage() {
   return (
@@ -139,6 +140,7 @@ async function Dashboard() {
               ))}
             </p>
           )}
+          <CreditScore db={db} />
           {d.netWorthSeries.length >= 2 && (
             <Card title="Net worth over time">
               <NetWorthChart data={d.netWorthSeries} />
