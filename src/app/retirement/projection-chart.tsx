@@ -52,7 +52,7 @@ function Inner({ seed, seeds, now, onSelect }: { seed: ProjectionSeed; seeds: Pr
             ))}
           </Select>
         </Field>
-        <Field label="Expected return (%/yr)">
+        <Field label="Expected growth per year (%)">
           <Input type="number" step="0.1" min="0" value={retStr} onChange={(e) => set({ ret: e.target.value })} />
         </Field>
         <Field label="Monthly contribution ($)" hint="For a 401(k) this includes employer match.">
@@ -61,7 +61,7 @@ function Inner({ seed, seeds, now, onSelect }: { seed: ProjectionSeed; seeds: Pr
       </div>
       <p className="mb-2 text-sm text-slate-600 dark:text-slate-300">
         In {years} years ({startYear + years}): <strong className="tabular-nums">{formatMoney(Math.round(final.balance * 100))}</strong>, of which{" "}
-        {formatMoney(Math.round(final.contributed * 100))} is money in and the rest growth. What-if only; nothing is saved.
+        {formatMoney(Math.round(final.contributed * 100))} is money you put in and the rest is growth. What-if only; nothing is saved.
       </p>
       <div className="h-72 w-full">
         <ResponsiveContainer width="100%" height="100%">
@@ -69,7 +69,7 @@ function Inner({ seed, seeds, now, onSelect }: { seed: ProjectionSeed; seeds: Pr
             <CartesianGrid strokeDasharray="3 3" stroke="#94a3b833" />
             <XAxis dataKey="year" tick={{ fontSize: 11 }} />
             <YAxis tick={{ fontSize: 11 }} width={64} tickFormatter={(v: number) => formatMoney(v * 100, "USD", { compact: true })} />
-            <Tooltip formatter={(v, name) => [formatMoney(Math.round(Number(v) * 100)), name === "balance" ? "Projected balance" : "Principal in"]} />
+            <Tooltip formatter={(v, name) => [formatMoney(Math.round(Number(v) * 100)), name === "balance" ? "Projected balance" : "Money you put in"]} />
             {seed.goalCents ? <ReferenceLine y={seed.goalCents / 100} stroke="#16a34a" strokeDasharray="4 4" label={{ value: "Goal", fontSize: 11, fill: "#16a34a" }} /> : null}
             <Line type="monotone" dataKey="contributed" stroke="#94a3b8" strokeWidth={2} dot={false} isAnimationActive={false} />
             <Line type="monotone" dataKey="balance" stroke="#2563eb" strokeWidth={2} dot={false} isAnimationActive={false} />

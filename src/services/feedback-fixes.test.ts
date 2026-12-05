@@ -46,7 +46,7 @@ describe("minimum payment due", () => {
     expect(statementPayment({ ...base, payStrategy: "minimum" })).toMatchObject({ amountCents: 200_000, minimumCents: 6_000, payInFull: false });
     const card = { id: 1, name: "Card", creditLimitCents: 1_000_000, ...base, payStrategy: "minimum" as const };
     const [alert] = buildAlerts({ today: base.today, cards: [card], activations: [], promotions: [], recurring: [] }).filter((a) => a.kind === "statement_due");
-    expect(alert.message).toContain("pay at least $60.00 by 2026-12-15 ($2,000.00 avoids interest)");
+    expect(alert.message).toContain("pay at least $60.00 by Dec 15, 2026 ($2,000.00 avoids interest)");
   });
   it("leaves cards paid in full out of the payoff plan", () => {
     const card = (payStrategy: "statement_full" | "minimum") =>

@@ -1,4 +1,5 @@
 import { CATEGORIES } from "@/core/categories";
+import { formatDate } from "@/core/dates";
 import { formatMoney } from "@/core/money";
 import { cx } from "@/components/ui";
 import type { ImportPreview } from "@/services/import";
@@ -32,26 +33,26 @@ export function PreviewTable({ preview }: { preview: ImportPreview }) {
     <div className="grid gap-3">
       <div className="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-800">
         <table className="w-full text-sm">
-          <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500 dark:bg-slate-900">
+          <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500 dark:text-slate-400 dark:bg-slate-900">
             <tr>
               <th className="px-3 py-2">Date</th>
-              <th className="px-3 py-2">Merchant</th>
+              <th className="px-3 py-2">Description</th>
               <th className="px-3 py-2 text-right">Amount</th>
               <th className="px-3 py-2">Category</th>
-              <th className="px-3 py-2">Flags</th>
+              <th className="px-3 py-2">Notes</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
             {preview.rows.map((r) => (
-              <tr key={r.rowNumber} className={cx(r.duplicate && "text-slate-400 dark:text-slate-500")}>
-                <td className="whitespace-nowrap px-3 py-1.5 tabular-nums">{r.date}</td>
+              <tr key={r.rowNumber} className={cx(r.duplicate && "text-slate-500 dark:text-slate-500")}>
+                <td className="whitespace-nowrap px-3 py-1.5 tabular-nums">{formatDate(r.date)}</td>
                 <td className="max-w-xs truncate px-3 py-1.5" title={r.description}>
                   {r.merchant || r.description}
                 </td>
                 <td className="whitespace-nowrap px-3 py-1.5 text-right tabular-nums">
                   <Amount cents={r.amountCents} />
                 </td>
-                <td className="px-3 py-1.5" title={r.rawCategory ? `Issuer category: ${r.rawCategory}` : undefined}>
+                <td className="px-3 py-1.5" title={r.rawCategory ? `Bank category: ${r.rawCategory}` : undefined}>
                   {r.isTransfer ? "Transfer" : CATEGORIES[r.category]}
                 </td>
                 <td className="space-x-1 whitespace-nowrap px-3 py-1.5">
@@ -64,7 +65,7 @@ export function PreviewTable({ preview }: { preview: ImportPreview }) {
         </table>
       </div>
       {shown < preview.counts.total - preview.counts.errors && (
-        <p className="text-xs text-slate-500">
+        <p className="text-xs text-slate-500 dark:text-slate-400">
           Showing the first {shown} of {preview.counts.total - preview.counts.errors} readable rows.
         </p>
       )}

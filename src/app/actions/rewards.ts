@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { ZodError } from "zod";
-import { toCents } from "@/core/money";
+import { friendlyError, money as moneyField, pct as pctField, s as str0 } from "@/server/form-data";
 import { requireProfile } from "@/server/profile-context";
 import { addCardPromotion, addRotatingQuarter, setQuarterActivated, updatePromotion } from "@/services/rewards";
 import { approveQuarterDraft, dismissQuarterDraft, fetchQuarterDraft } from "@/services/rotating-drafts";
@@ -21,7 +21,7 @@ export async function addQuarterAction(_: ActionState, fd: FormData): Promise<Ac
     });
   } catch (err) {
     if (err instanceof ZodError) return { error: "Pick between 1 and 8 categories." };
-    return { error: err instanceof Error ? err.message : "Could not save." };
+    return { error: friendlyError(err) };
   }
   revalidatePath("/", "layout");
   return { ok: "Quarter saved. Remember to activate it with your issuer." };
@@ -36,14 +36,24 @@ export async function toggleActivationAction(fd: FormData) {
 export async function promotionProgressAction(fd: FormData) {
   const { db } = await requireProfile();
   const patch: Parameters<typeof updatePromotion>[2] = { completed: fd.get("completed") === "on" };
+  // This small inline form has nowhere to show an error, so an unreadable amount leaves that value unchanged.
+  const safe = (k: string) => {
+    try {
+      return moneyField(fd, k);
+    } catch {
+      return undefined;
+    }
+  };
   if (fd.has("spent")) {
-    const raw = String(fd.get("spent") ?? "").trim();
-    patch.spendProgressCents = raw ? toCents(raw) : null;
+    const v = safe("spent");
+    if (v !== undefined) patch.spendProgressCents = v;
   }
   if (fd.has("owed")) {
-    const raw = String(fd.get("owed") ?? "").trim();
-    patch.balanceCents = raw ? toCents(raw) : 0;
-    if (patch.balanceCents === 0) patch.completed = true;
+    const v = safe("owed");
+    if (v !== undefined) {
+      patch.balanceCents = v ?? 0;
+      if (patch.balanceCents === 0) patch.completed = true;
+    }
   }
   await updatePromotion(db, Number(fd.get("id")), patch);
   revalidatePath("/", "layout");
@@ -51,9 +61,9 @@ export async function promotionProgressAction(fd: FormData) {
 
 export async function addPromotionAction(_: ActionState, fd: FormData): Promise<ActionState> {
   const { db } = await requireProfile();
-  const str = (k: string) => String(fd.get(k) ?? "").trim() || undefined;
-  const money = (k: string) => (str(k) ? toCents(str(k)!) : undefined);
-  const pct = (k: string) => (str(k) ? Number(str(k)) / 100 : undefined);
+  const str = (k: string) => str0(fd, k) ?? undefined;
+  const money = (k: string) => moneyField(fd, k) ?? undefined;
+  const pct = (k: string) => pctField(fd, k) ?? undefined;
   try {
     await addCardPromotion(db, Number(fd.get("creditCardId")), {
       kind: String(fd.get("kind")) as "balance_transfer",
@@ -68,11 +78,10 @@ export async function addPromotionAction(_: ActionState, fd: FormData): Promise<
       bonusValueCents: money("bonusValue"),
     });
   } catch (err) {
-    if (err instanceof ZodError) return { error: err.issues[0]?.message ?? "Check the fields." };
-    return { error: err instanceof Error ? err.message : "Could not save." };
+    return { error: friendlyError(err) };
   }
   revalidatePath("/", "layout");
-  return { ok: "Promotion added." };
+  return { ok: "Special rate added." };
 }
 
 // ---------------------------------------------------------------- rotating-quarter AI drafts

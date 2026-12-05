@@ -21,7 +21,7 @@ describe("promo handling", () => {
   it("uses promo apr with a note, else regular", () => {
     const e = effectiveApr(0.25, [promo], "2026-12-04");
     expect(e.apr).toBe(0);
-    expect(e.note).toContain("2027-03-01");
+    expect(e.note).toContain("Mar 1, 2027");
     expect(effectiveApr(0.25, [], "2026-12-04")).toEqual({ apr: 0.25 });
   });
 });

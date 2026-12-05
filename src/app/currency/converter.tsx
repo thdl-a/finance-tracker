@@ -17,11 +17,11 @@ export function Converter({ rates }: { rates: UsdRates }) {
     <div className="grid gap-6">
       <Card title="Convert">
         <div className="flex flex-wrap items-end gap-3">
-          <label className="grid gap-1 text-xs text-slate-500">
+          <label className="grid gap-1 text-xs text-slate-500 dark:text-slate-400">
             Amount
             <Input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} className="w-40 tabular-nums" />
           </label>
-          <label className="grid gap-1 text-xs text-slate-500">
+          <label className="grid gap-1 text-xs text-slate-500 dark:text-slate-400">
             From
             <Select value={from} onChange={(e) => setFrom(e.target.value as Currency)}>
               {CURRENCIES.map((c) => <option key={c}>{c}</option>)}
@@ -38,7 +38,7 @@ export function Converter({ rates }: { rates: UsdRates }) {
           >
             ⇄
           </Button>
-          <label className="grid gap-1 text-xs text-slate-500">
+          <label className="grid gap-1 text-xs text-slate-500 dark:text-slate-400">
             To
             <Select value={to} onChange={(e) => setTo(e.target.value as Currency)}>
               {CURRENCIES.map((c) => <option key={c}>{c}</option>)}
@@ -49,22 +49,22 @@ export function Converter({ rates }: { rates: UsdRates }) {
           {result ? (
             <>
               <p className="text-3xl font-semibold tabular-nums">{formatMoney(result.cents, to)}</p>
-              <p className="mt-1 text-sm text-slate-500">
+              <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
                 1 {from} = {formatRate(result.rate)} {to}
               </p>
             </>
           ) : (
-            <p className="text-sm text-slate-500">Enter a valid amount to convert.</p>
+            <p className="text-sm text-slate-500 dark:text-slate-400">Enter a valid amount to convert.</p>
           )}
         </div>
       </Card>
 
-      <Card title="Cross rates">
+      <Card title="All rates">
         <div className="overflow-x-auto">
           <table className="w-full text-sm tabular-nums">
             <thead>
-              <tr className="text-left text-xs uppercase text-slate-500">
-                <th className="py-1 pr-4 font-medium">1 unit of</th>
+              <tr className="text-left text-xs uppercase text-slate-500 dark:text-slate-400">
+                <th className="py-1 pr-4 font-medium">1</th>
                 {table.header.map((c) => <th key={c} className="px-3 py-1 text-right font-medium">{c}</th>)}
               </tr>
             </thead>
@@ -73,7 +73,7 @@ export function Converter({ rates }: { rates: UsdRates }) {
                 <tr key={r.from}>
                   <th className="py-1.5 pr-4 text-left font-medium">{r.from}</th>
                   {r.cells.map((v, i) => (
-                    <td key={i} className="px-3 py-1.5 text-right">{v === null ? <span className="text-slate-400">–</span> : formatRate(v)}</td>
+                    <td key={i} className="px-3 py-1.5 text-right">{v === null ? <span className="text-slate-500 dark:text-slate-400">–</span> : formatRate(v)}</td>
                   ))}
                 </tr>
               ))}

@@ -1,8 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { ZodError } from "zod";
-import { toCents } from "@/core/money";
+import { bool, friendlyError, int, money, pct, required, s } from "@/server/form-data";
 import { requireProfile } from "@/server/profile-context";
 import {
   addAccount,
@@ -20,32 +19,15 @@ import {
 
 export type ActionState = { error?: string; ok?: string } | undefined;
 
-// ---- FormData parsing: dollars → cents, percent → decimal, blanks → null
-const s = (fd: FormData, k: string) => {
-  const v = String(fd.get(k) ?? "").trim();
-  return v === "" ? null : v;
-};
-const money = (fd: FormData, k: string) => (s(fd, k) === null ? null : toCents(s(fd, k)!));
-const pct = (fd: FormData, k: string) => (s(fd, k) === null ? null : Number(s(fd, k)) / 100);
-const int = (fd: FormData, k: string) => (s(fd, k) === null ? null : Number(s(fd, k)));
-const bool = (fd: FormData, k: string) => fd.get(k) === "on";
-
-function message(err: unknown): string {
-  if (err instanceof ZodError) {
-    return err.issues.map((i) => `${i.path.join(".") || "input"}: ${i.message}`).join("; ");
-  }
-  if (err instanceof Error) return err.message;
-  return "Something went wrong.";
-}
-
+// FormData parsing and plain-English errors live in @/server/form-data.
 async function run(label: string, fn: () => Promise<unknown>): Promise<ActionState> {
   try {
     await fn();
   } catch (err) {
-    return { error: message(err) };
+    return { error: friendlyError(err) };
   }
   revalidatePath("/", "layout");
-  return { ok: `${label} saved. You can undo it from the sidebar or History.` };
+  return { ok: `${label} saved. Changed your mind? Use Undo in the sidebar.` };
 }
 
 export async function addIncomeAction(_: ActionState, fd: FormData): Promise<ActionState> {
@@ -58,7 +40,7 @@ export async function addIncomeAction(_: ActionState, fd: FormData): Promise<Act
       payFrequency: (s(fd, "frequency") ?? "biweekly") as "biweekly",
       nextPayday: s(fd, "nextPayday"),
       payLagDays: int(fd, "payLagDays"),
-      netPerPaycheckCents: money(fd, "net") ?? -1,
+      netPerPaycheckCents: required(money(fd, "net"), "net"),
       pretax401kCents: money(fd, "pretax401k"),
       roth401kCents: money(fd, "roth401k"),
       healthCents: money(fd, "health"),
@@ -97,8 +79,8 @@ export async function addCardAction(_: ActionState, fd: FormData): Promise<Actio
       statementBalanceCents: money(fd, "statementBalance"),
       statementFeesCents: money(fd, "statementFees"),
       payStrategy: (s(fd, "payStrategy") ?? null) as "minimum" | null,
-      creditLimitCents: money(fd, "limit") ?? -1,
-      apr: pct(fd, "apr") ?? -1,
+      creditLimitCents: required(money(fd, "limit"), "limit"),
+      apr: required(pct(fd, "apr"), "apr"),
       statementDay: int(fd, "statementDay"),
       dueDay: int(fd, "dueDay"),
       autopay: bool(fd, "autopay"),
@@ -142,9 +124,9 @@ export async function addLoanAction(_: ActionState, fd: FormData): Promise<Actio
       name: s(fd, "name") ?? "",
       institution: s(fd, "institution"),
       loanType: (s(fd, "loanType") ?? "other") as "other",
-      balanceCents: money(fd, "balance") ?? -1,
-      rate: pct(fd, "rate") ?? -1,
-      monthlyPaymentCents: money(fd, "payment") ?? -1,
+      balanceCents: required(money(fd, "balance"), "balance"),
+      rate: required(pct(fd, "rate"), "rate"),
+      monthlyPaymentCents: required(money(fd, "payment"), "payment"),
       extraPaymentCents: money(fd, "extra") ?? 0,
       dueDay: int(fd, "dueDay"),
       termMonths: int(fd, "termMonths"),
@@ -164,7 +146,7 @@ export async function addRetirementAction(_: ActionState, fd: FormData): Promise
       kind: (s(fd, "kind") ?? "401k") as "401k",
       name: s(fd, "name") ?? "",
       institution: s(fd, "institution"),
-      balanceCents: money(fd, "balance") ?? -1,
+      balanceCents: required(money(fd, "balance"), "balance"),
       traditionalPct: pct(fd, "traditionalPct"),
       rothPct: pct(fd, "rothPct"),
       matchRate: pct(fd, "matchRate"),
@@ -180,11 +162,11 @@ export async function addRetirementAction(_: ActionState, fd: FormData): Promise
 
 export async function addRecurringAction(_: ActionState, fd: FormData): Promise<ActionState> {
   const { db } = await requireProfile();
-  return run("Recurring cost", () =>
+  return run("Bill or subscription", () =>
     addRecurring(db, {
       name: s(fd, "name") ?? "",
       kind: (s(fd, "kind") ?? "subscription") as "subscription",
-      amountCents: money(fd, "amount") ?? -1,
+      amountCents: required(money(fd, "amount"), "amount"),
       currency: (s(fd, "currency") ?? "USD") as "USD",
       frequency: (s(fd, "frequency") ?? "monthly") as "monthly",
       nextChargeOn: s(fd, "nextChargeOn"),
@@ -199,7 +181,7 @@ export async function addGoalAction(_: ActionState, fd: FormData): Promise<Actio
   return run("Goal", () =>
     addSavingsGoal(db, {
       name: s(fd, "name") ?? "",
-      targetCents: money(fd, "target") ?? -1,
+      targetCents: required(money(fd, "target"), "target"),
       targetDate: s(fd, "targetDate"),
       linkedAccountId: int(fd, "linkedAccountId"),
       monthlyContributionCents: money(fd, "monthly"),
@@ -227,7 +209,7 @@ export async function updateBalancesAction(_: ActionState, fd: FormData): Promis
       if (next !== null && next !== orig) updates.push({ accountId: id, balanceCents: next, asOf });
     }
   } catch (err) {
-    return { error: message(err) };
+    return { error: friendlyError(err) };
   }
   const statements: { accountId: number; statementBalanceCents: number | null; asOf?: string }[] = [];
   try {
@@ -241,7 +223,7 @@ export async function updateBalancesAction(_: ActionState, fd: FormData): Promis
       if (next !== orig || newCycle) statements.push({ accountId: id, statementBalanceCents: next, asOf });
     }
   } catch (err) {
-    return { error: message(err) };
+    return { error: friendlyError(err) };
   }
   if (updates.length === 0 && statements.length === 0) return { ok: "Nothing changed." };
   const what = statements.length === 0 ? "balance" : "change";

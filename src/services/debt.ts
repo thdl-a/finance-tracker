@@ -1,5 +1,5 @@
 /** Read model: turns a profile's cards + loans into engine `Debt[]` (pure and client-safe; the DB loader lives in debt-load.ts). */
-import { monthsBetween } from "@/core/dates";
+import { formatDate, monthsBetween } from "@/core/dates";
 import { deferredInterestCharge, deferredPromoMonths, paymentToPayOffBy, type Debt } from "@/core/payoff";
 import type { ISODate } from "@/core/dates";
 import { cardMinimumDue, estimateMinimumDue } from "@/core/statements";
@@ -76,13 +76,13 @@ export function effectiveApr(
   if (!p) return { apr: regularApr };
   const pct = (r: number) => `${(r * 100).toFixed(2)}%`;
   if (!p.endsOn) {
-    return { apr: p.promoApr as number, note: `Uses the ${pct(p.promoApr!)} promo APR; no end date recorded, so it's assumed to last.` };
+    return { apr: p.promoApr as number, note: `Uses the special ${pct(p.promoApr!)} interest rate; no end date is recorded, so we assume it lasts.` };
   }
   return {
     apr: p.promoApr as number,
     promoMonths: Math.max(0, monthsBetween(now, p.endsOn)),
     afterPromoApr: regularApr,
-    note: `${pct(p.promoApr!)} promo APR until ${p.endsOn}, then ${pct(regularApr)} — the plan accounts for the increase.`,
+    note: `${pct(p.promoApr!)} interest until ${formatDate(p.endsOn)}, then ${pct(regularApr)}. The plan accounts for the increase.`,
   };
 }
 
@@ -128,7 +128,7 @@ export function buildDebts(o: Pick<Overview, "cards" | "loans">, now: ISODate): 
         // Plan as if you pay at least the amount that clears it in time (avoids the back-charge).
         if (needed != null) minPaymentCents = Math.max(minPaymentCents, needed);
         notes.push(
-          `Deferred interest: pay ${money(needed ?? amount)}/mo to clear by ${p.endsOn}. If any is left, about ${money(deferredInterestCents)} of back-interest is charged at once (${pct(retro)}).`,
+          `No interest if paid in time: pay ${money(needed ?? amount)} a month to clear it by ${formatDate(p.endsOn)}. If any is left, about ${money(deferredInterestCents)} of back-interest (interest from the purchase date, added all at once) is charged at ${pct(retro)}.`,
         );
       } else if (p.endsOn) {
         notes.push(`${pct(p.promoApr ?? 0)} until ${p.endsOn}, then ${pct(c.apr)}.`);
@@ -151,7 +151,7 @@ export function buildDebts(o: Pick<Overview, "cards" | "loans">, now: ISODate): 
     if (rest > 0) {
       const notes = [...cardNotes];
       if (restPromo.note) notes.push(restPromo.note);
-      if (segments.length) notes.push(`Regular balance (card total ${money(bal)} minus promo balances).`);
+      if (segments.length) notes.push(`Regular purchases (the rest of the card balance, ${money(bal)} minus the special-rate parts).`);
       out.push({
         id: `card-${c.id}`,
         name: segments.length ? `${c.account.name} – purchases` : c.account.name,
@@ -173,11 +173,11 @@ export function buildDebts(o: Pick<Overview, "cards" | "loans">, now: ISODate): 
     const idr = l.repaymentPlan === "income_driven";
     const noExtra = idr || l.pursuingPslf;
     if (l.pursuingPslf) {
-      notes.push("Pursuing PSLF: the remaining balance is forgiven after 120 qualifying payments, so extra payments are usually wasted. The plan pays only the required amount.");
+      notes.push("Working toward Public Service Loan Forgiveness (PSLF): what's left is forgiven after 120 qualifying payments, so extra payments are usually wasted. The plan counts only the required payment.");
     } else if (idr) {
-      notes.push("Income-driven repayment: any balance left at the end of the term may be forgiven, so paying extra may not save money. The plan pays only the required amount; check before prepaying.");
+      notes.push("Income-based repayment: any balance left at the end may be forgiven, so paying extra may not save money. The plan counts only the required payment; check before paying extra.");
     }
-    if (l.rateType === "variable") notes.push("Variable rate: the projection assumes today's rate stays the same.");
+    if (l.rateType === "variable") notes.push("Variable rate: the estimate assumes today's rate stays the same.");
     out.push({
       id: `loan-${l.id}`,
       name: l.account.name,

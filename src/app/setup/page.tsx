@@ -3,9 +3,10 @@ import { Suspense } from "react";
 import { requireProfile } from "@/server/profile-context";
 import { loadOverview } from "@/services/overview";
 import { housing } from "@/db/schema";
-import { cx, PageHeader } from "@/components/ui";
+import { ButtonLink, cx, Disclosure, PageHeader } from "@/components/ui";
 import { HousingStep } from "./housing-step";
 import { AccountsStep, CardsStep, IncomeStep, LoansStep, RecurringStep, RetirementStep } from "./steps";
+import { PageSkeleton } from "@/components/page-skeleton";
 
 const STEPS = [
   { id: "income", label: "1. Income" },
@@ -14,7 +15,7 @@ const STEPS = [
   { id: "cards", label: "4. Credit cards" },
   { id: "loans", label: "5. Loans" },
   { id: "retirement", label: "6. Retirement" },
-  { id: "recurring", label: "7. Subscriptions & bills" },
+  { id: "recurring", label: "7. Bills & subscriptions" },
 ] as const;
 type StepId = (typeof STEPS)[number]["id"];
 
@@ -23,9 +24,19 @@ export default function SetupPage({ searchParams }: PageProps<"/setup">) {
     <>
       <PageHeader
         title="Setup"
-        subtitle="Enter everything once; afterwards just update balances. Every step can be skipped and revisited, and every save can be undone."
+        subtitle="Add your money details once — skip anything that doesn't apply and come back any time. Every save can be undone. Afterwards, just keep balances up to date on Update balances."
       />
-      <Suspense fallback={<p className="text-sm text-slate-500">Loading…</p>}>
+      <Disclosure summary="What to have ready" className="mb-4">
+        <ul className="list-disc space-y-1 pl-5 text-sm text-slate-600 dark:text-slate-300">
+          <li>A recent pay stub</li>
+          <li>The latest statement for each credit card</li>
+          <li>Your loan company&apos;s website or statement</li>
+          <li>Your 401(k) or IRA website</li>
+          <li>A list of your regular bills</li>
+        </ul>
+        <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">Missing something? Skip it and come back.</p>
+      </Disclosure>
+      <Suspense fallback={<PageSkeleton />}>
         <SetupContent searchParams={searchParams} />
       </Suspense>
     </>
@@ -77,12 +88,22 @@ async function SetupContent({ searchParams }: { searchParams: PageProps<"/setup"
       {step === "retirement" && <RetirementStep o={o} />}
       {step === "recurring" && <RecurringStep o={o} />}
 
-      <div className="flex justify-between">
-        {idx > 0 ? <Link className="text-sm underline" href={`/setup?step=${STEPS[idx - 1].id}`}>← Back</Link> : <span />}
-        {idx < STEPS.length - 1 ? (
-          <Link className="text-sm font-medium underline" href={`/setup?step=${STEPS[idx + 1].id}`}>Next: {STEPS[idx + 1].label} →</Link>
+      <div className="flex items-center justify-between gap-3 border-t border-slate-200 pt-4 dark:border-slate-800">
+        {idx > 0 ? (
+          <ButtonLink variant="secondary" href={`/setup?step=${STEPS[idx - 1].id}`}>
+            ← Back
+          </ButtonLink>
         ) : (
-          <Link className="text-sm font-medium underline" href="/">Done — go to dashboard →</Link>
+          <span />
+        )}
+        {idx < STEPS.length - 1 ? (
+          <ButtonLink size="lg" href={`/setup?step=${STEPS[idx + 1].id}`}>
+            Next: {STEPS[idx + 1].label} →
+          </ButtonLink>
+        ) : (
+          <ButtonLink size="lg" href="/">
+            Done — go to dashboard →
+          </ButtonLink>
         )}
       </div>
     </div>

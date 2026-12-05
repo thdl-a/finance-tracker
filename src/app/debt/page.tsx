@@ -1,16 +1,16 @@
-import Link from "next/link";
 import { Suspense } from "react";
 import { requireProfile } from "@/server/profile-context";
 import { loadDebts } from "@/services/debt-load";
-import { Empty, PageHeader } from "@/components/ui";
+import { ButtonLink, Empty, PageHeader } from "@/components/ui";
 import { today } from "@/core/dates";
 import { DebtPlanner } from "./planner";
+import { PageSkeleton } from "@/components/page-skeleton";
 
 export default function DebtPage() {
   return (
     <>
-      <PageHeader title="Debt payoff" subtitle="Compare avalanche and snowball strategies. Calculations are estimates and nothing here is saved." />
-      <Suspense fallback={<p className="text-sm text-slate-500">Loading…</p>}>
+      <PageHeader title="Debt payoff" subtitle="See how fast you can be debt-free and which debt to pay first. These are estimates; nothing here is saved." />
+      <Suspense fallback={<PageSkeleton />}>
         <DebtContent />
       </Suspense>
     </>
@@ -22,11 +22,8 @@ async function DebtContent() {
   const debts = await loadDebts(db);
   if (debts.length === 0) {
     return (
-      <Empty>
-        No debt with a balance found. Add{" "}
-        <Link href="/setup?step=cards" className="underline">credit cards</Link> or{" "}
-        <Link href="/setup?step=loans" className="underline">loans</Link>, or{" "}
-        <Link href="/balances" className="underline">update balances</Link>.
+      <Empty action={<ButtonLink href="/setup?step=cards">Add cards or loans</ButtonLink>}>
+        No debt to plan right now. If you have credit cards or loans, add them in Setup; if they&apos;re all paid off, nice work!
       </Empty>
     );
   }

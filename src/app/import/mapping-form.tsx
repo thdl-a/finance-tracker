@@ -51,7 +51,7 @@ function toMapping(f: FormState, hasHeader: boolean): { mapping?: ColumnMapping;
     if (!f.amountColumn) return { error: "Choose the amount column." };
     amount = { kind: "single", column: f.amountColumn, invert: f.invert };
   } else if (f.amountKind === "debitCredit") {
-    if (!f.debitColumn || !f.creditColumn) return { error: "Choose both the debit and credit columns." };
+    if (!f.debitColumn || !f.creditColumn) return { error: "Choose both the money out and money in columns." };
     amount = { kind: "debitCredit", debitColumn: f.debitColumn, creditColumn: f.creditColumn };
   } else {
     if (!f.amountColumn || !f.typeColumn) return { error: "Choose the amount and type columns." };
@@ -100,7 +100,7 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
     <label className="grid gap-1 text-sm">
       <span className="font-medium">{label}</span>
       {children}
-      {hint && <span className="text-xs text-slate-500">{hint}</span>}
+      {hint && <span className="text-xs text-slate-500 dark:text-slate-400">{hint}</span>}
     </label>
   );
 }
@@ -147,7 +147,7 @@ export function MappingForm({
         <Field label="Description column">
           <ColumnSelect options={options} value={f.descriptionColumn} onChange={(v) => set("descriptionColumn", v)} />
         </Field>
-        <Field label="Category column (optional)" hint="Kept as the issuer's category; spending categories default to Everything else.">
+        <Field label="Category column (optional)" hint="Kept as your bank's category; spending categories default to Everything else.">
           <ColumnSelect options={options} optional value={f.categoryColumn} onChange={(v) => set("categoryColumn", v)} />
         </Field>
       </div>
@@ -155,8 +155,8 @@ export function MappingForm({
       <fieldset className="grid gap-3 rounded-lg border border-slate-200 p-3 dark:border-slate-800">
         <legend className="px-1 text-sm font-medium">How are amounts stored?</legend>
         <Select value={f.amountKind} onChange={(e) => set("amountKind", e.target.value as AmountKind)} className="max-w-md">
-          <option value="single">One signed amount column</option>
-          <option value="debitCredit">Separate debit and credit columns</option>
+          <option value="single">One Amount column</option>
+          <option value="debitCredit">Separate &lsquo;money out&rsquo; and &lsquo;money in&rsquo; columns</option>
           <option value="typeColumn">Amount plus a type column (e.g. Debit/Credit)</option>
         </Select>
 
@@ -168,8 +168,8 @@ export function MappingForm({
             <label className="flex items-start gap-2 text-sm sm:mt-6">
               <input type="checkbox" checked={f.invert} onChange={(e) => set("invert", e.target.checked)} className="mt-1" />
               <span>
-                Flip the sign
-                <span className="block text-xs text-slate-500">Tick this if purchases show as negative numbers (typical for bank accounts).</span>
+                Purchases show as negative numbers
+                <span className="block text-xs text-slate-500 dark:text-slate-400">Tick this if spending appears as a minus amount, like -4.50 (typical for bank accounts).</span>
               </span>
             </label>
           </div>
@@ -177,10 +177,10 @@ export function MappingForm({
 
         {f.amountKind === "debitCredit" && (
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Debit column (money out)">
+            <Field label="Money out column (debit)">
               <ColumnSelect options={options} value={f.debitColumn} onChange={(v) => set("debitColumn", v)} />
             </Field>
-            <Field label="Credit column (money in)">
+            <Field label="Money in column (credit)">
               <ColumnSelect options={options} value={f.creditColumn} onChange={(v) => set("creditColumn", v)} />
             </Field>
           </div>
@@ -214,7 +214,7 @@ export function MappingForm({
 
       {(error || problem) && <p className="text-sm text-rose-600">{error ?? problem}</p>}
       <div>
-        <Button disabled={busy}>{busy ? "Reading…" : "Preview with this mapping"}</Button>
+        <Button disabled={busy}>{busy ? "Reading…" : "Show preview"}</Button>
       </div>
     </form>
   );

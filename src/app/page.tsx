@@ -4,16 +4,17 @@ import { Suspense } from "react";
 import { requireProfile } from "@/server/profile-context";
 import { loadDashboard } from "@/services/dashboard";
 import { loadHousing } from "@/services/housing";
-import { today as todayFn } from "@/core/dates";
+import { formatDate, today as todayFn } from "@/core/dates";
 import { formatMoney } from "@/core/money";
 import { categoryLabel } from "@/core/categories";
-import { Card, Empty, PageHeader } from "@/components/ui";
+import { ButtonLink, Card, Empty, PageHeader } from "@/components/ui";
 import { FxWidget } from "@/components/fx-widget";
 import { NetWorthChart } from "@/components/net-worth-chart";
+import { PageSkeleton } from "@/components/page-skeleton";
 
 export default function DashboardPage() {
   return (
-    <Suspense fallback={<p className="text-sm text-slate-500">Loading…</p>}>
+    <Suspense fallback={<PageSkeleton />}>
       <Dashboard />
     </Suspense>
   );
@@ -22,9 +23,9 @@ export default function DashboardPage() {
 function Stat({ label, value, hint }: { label: string; value: string; hint?: string }) {
   return (
     <Card>
-      <p className="text-xs font-medium uppercase tracking-wide text-slate-500">{label}</p>
+      <p className="text-xs font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">{label}</p>
       <p className="mt-1 text-2xl font-semibold tabular-nums">{value}</p>
-      {hint && <p className="mt-1 text-xs text-slate-500">{hint}</p>}
+      {hint && <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{hint}</p>}
     </Card>
   );
 }
@@ -38,10 +39,10 @@ async function Dashboard() {
 
   return (
     <>
-      <PageHeader title={`Hi, ${profile.name}`} subtitle="Everything below is recalculated from your latest balances." />
+      <PageHeader title={`Hi, ${profile.name}`} subtitle="Based on the balances you last entered." />
       {d.isEmpty ? (
-        <Empty>
-          No data yet. <Link href="/setup" className="font-medium underline">Start the setup</Link> to add your income, accounts, cards, loans, retirement and subscriptions.
+        <Empty action={<ButtonLink size="lg" href="/setup">Start setup</ButtonLink>}>
+          Let&apos;s get started. Add your income, accounts, cards, loans and bills — about 15–20 minutes, and you can stop and come back any time.
         </Empty>
       ) : (
         <div className="grid gap-6">
@@ -49,11 +50,11 @@ async function Dashboard() {
             <Stat label="Net worth" value={formatMoney(d.netWorth.netWorthCents)} hint={`${formatMoney(d.netWorth.assetsCents)} assets`} />
             <Stat label="Total debt" value={formatMoney(d.netWorth.liabilitiesCents)} hint={`${d.cards.length} cards · ${d.loanCount} loans`} />
             <Stat
-              label="Card utilization"
+              label="Credit used"
               value={`${Math.round(d.utilization.overall * 100)}%`}
-              hint={`${formatMoney(d.utilization.totalBalanceCents)} of ${formatMoney(d.utilization.totalLimitCents)}`}
+              hint={`${formatMoney(d.utilization.totalBalanceCents)} of ${formatMoney(d.utilization.totalLimitCents)} in total limits — under 30% helps your credit score`}
             />
-            <Stat label="Monthly leftover" value={formatMoney(d.cashFlow.leftoverCents)} hint={`${formatMoney(d.cashFlow.incomeCents)} net income / mo`} />
+            <Stat label="Left over each month" value={formatMoney(d.cashFlow.leftoverCents)} hint={`after bills, from ${formatMoney(d.cashFlow.incomeCents)} take-home`} />
           </div>
           <p className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
             {housing && (
@@ -68,13 +69,13 @@ async function Dashboard() {
               </span>
             )}
             <Link href="/expenses" className="font-medium underline">
-              Add expense
+              Add spending
             </Link>
           </p>
           {d.thisQuarter.length > 0 && (
             <p className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
               <Link href="/cards" className="font-medium underline">
-                This quarter&apos;s 5%:
+                5% bonus this season:
               </Link>
               {d.thisQuarter.map((q) => (
                 <span key={q.cardName}>
@@ -82,7 +83,7 @@ async function Dashboard() {
                   {q.activated ? (
                     <span className="text-green-700 dark:text-green-400">✓</span>
                   ) : (
-                    <span className="text-amber-700 dark:text-amber-400">(activate{q.activateBy ? ` by ${q.activateBy}` : ""})</span>
+                    <span className="text-amber-700 dark:text-amber-400">(turn it on{q.activateBy ? ` by ${formatDate(q.activateBy)}` : ""})</span>
                   )}
                 </span>
               ))}
@@ -98,11 +99,11 @@ async function Dashboard() {
           </Suspense>
           {d.setAside.monthlyCents > 0 && (
             <p className="text-sm">
-              Set aside <span className="font-medium tabular-nums">{formatMoney(d.setAside.monthlyCents)}/mo</span> for non-monthly bills
+              Save <span className="font-medium tabular-nums">{formatMoney(d.setAside.monthlyCents)} a month</span> for yearly and quarterly bills
               {d.setAside.next && (
                 <>
                   {" "}
-                  · next: {d.setAside.next.name} {formatMoney(d.setAside.next.amountCents)} on {d.setAside.next.date}
+                  · next: {d.setAside.next.name} {formatMoney(d.setAside.next.amountCents)} on {formatDate(d.setAside.next.date)}
                 </>
               )}
             </p>
@@ -121,7 +122,7 @@ async function Dashboard() {
             </Card>
           )}
           {d.budgetAlerts.length > 0 && (
-            <Card title="Budgets" actions={<Link href="/expenses" className="text-xs underline">All budgets</Link>}>
+            <Card title="Spending limits" actions={<Link href="/expenses" className="text-xs underline">All spending limits</Link>}>
               <ul className="grid gap-1 text-sm">
                 {d.budgetAlerts.map((b) => (
                   <li key={b.category} className={b.over ? "text-rose-600" : "text-amber-700 dark:text-amber-400"}>
@@ -133,11 +134,12 @@ async function Dashboard() {
           )}
           <Card title="Alerts">
             {d.alerts.length === 0 ? (
-              <p className="text-sm text-slate-500">Nothing needs attention.</p>
+              <p className="text-sm text-slate-500 dark:text-slate-400">Nothing needs attention right now.</p>
             ) : (
               <ul className="grid gap-2">
                 {d.alerts.map((a, i) => (
                   <li key={i} className={`rounded-lg border px-3 py-2 text-sm ${SEVERITY[a.severity]}`}>
+                    <span className="font-semibold">{a.severity === "critical" ? "Urgent: " : a.severity === "warning" ? "Heads up: " : ""}</span>
                     {a.message}
                   </li>
                 ))}

@@ -6,6 +6,7 @@ import { openProfileDb } from "@/profiles";
 import { switchProfileAction } from "@/app/actions/profiles";
 import { redoLatestAction, undoLatestAction } from "@/app/actions/history";
 import { Dot } from "./ui";
+import { NavLinks } from "./nav-links";
 
 const NAV = [
   { href: "/", label: "Dashboard" },
@@ -32,13 +33,13 @@ export async function Sidebar() {
       <div className="text-lg font-semibold tracking-tight">Finance</div>
 
       <div>
-        <div className="mb-1 text-xs font-medium uppercase text-slate-500">Profile</div>
+        <div className="mb-1 text-xs font-medium uppercase text-slate-500 dark:text-slate-400">Profile</div>
         {active ? (
           <details className="group">
             <summary className="flex cursor-pointer list-none items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800">
               <Dot color={active.color} />
               <span className="truncate font-medium">{active.name}</span>
-              <span className="ml-auto text-xs text-slate-400">switch</span>
+              <span className="ml-auto text-xs text-slate-500 dark:text-slate-400">switch</span>
             </summary>
             <div className="mt-1 flex flex-col">
               {profiles
@@ -51,7 +52,7 @@ export async function Sidebar() {
                     </button>
                   </form>
                 ))}
-              <Link href="/profiles" className="rounded-lg px-2 py-1 text-sm text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800">
+              <Link href="/profiles" className="rounded-lg px-2 py-1 text-sm text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800">
                 Manage profiles…
               </Link>
             </div>
@@ -63,27 +64,21 @@ export async function Sidebar() {
         )}
       </div>
 
-      <nav className="flex flex-col gap-0.5">
-        {NAV.map((n) => (
-          <Link key={n.href} href={n.href} className="rounded-lg px-2 py-1.5 text-sm hover:bg-slate-100 dark:hover:bg-slate-800">
-            {n.label}
-          </Link>
-        ))}
-      </nav>
+      <NavLinks items={NAV} />
 
       {(undo || redo) && (
         <div className="mt-auto grid gap-2">
           {undo && (
             <form action={undoLatestAction}>
               <button title={undo.title} className={HISTORY_BUTTON}>
-                ↶ Undo <span className="text-slate-500">{undo.title}</span>
+                ↶ Undo <span className="text-slate-500 dark:text-slate-400">{undo.title}</span>
               </button>
             </form>
           )}
           {redo && (
             <form action={redoLatestAction}>
               <button title={redo.title} className={HISTORY_BUTTON}>
-                ↷ Redo <span className="text-slate-500">{redo.title}</span>
+                ↷ Redo <span className="text-slate-500 dark:text-slate-400">{redo.title}</span>
               </button>
             </form>
           )}

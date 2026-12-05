@@ -14,8 +14,8 @@ export async function revertAction(_: RevertState, fd: FormData): Promise<Revert
   const force = fd.get("force") === "1";
   const res = await revertBatch(db, batchId, { force });
   revalidatePath("/", "layout");
-  if (res.ok) return { ok: "Done." };
-  if (res.alreadyReverted) return { error: "That change was already undone." };
+  if (res.ok) return { ok: "Done — that change has been reversed." };
+  if (res.alreadyReverted) return { error: "That change was already reversed." };
   return { conflicts: res.conflicts, batchId };
 }
 

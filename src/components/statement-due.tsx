@@ -1,3 +1,4 @@
+import { formatDate } from "@/core/dates";
 import { formatMoney } from "@/core/money";
 import type { statementPayment } from "@/core/statements";
 
@@ -7,13 +8,13 @@ export function StatementDue({ p, autopay }: { p: NonNullable<ReturnType<typeof 
   if (p.payInFull || p.minimumCents >= p.amountCents) {
     return (
       <>
-        Pay <span className="font-medium tabular-nums">{formatMoney(p.amountCents)}</span> by {p.dueDate} to avoid interest{auto}
+        Pay <span className="font-medium tabular-nums">{formatMoney(p.amountCents)}</span> by {formatDate(p.dueDate)} to avoid interest{auto}
       </>
     );
   }
   return (
     <>
-      Minimum <span className="font-medium tabular-nums">{formatMoney(p.minimumCents)}</span> due by {p.dueDate} · pay{" "}
+      Minimum <span className="font-medium tabular-nums">{formatMoney(p.minimumCents)}</span> due by {formatDate(p.dueDate)} · pay{" "}
       <span className="font-medium tabular-nums">{formatMoney(p.amountCents)}</span> to avoid interest{auto}
     </>
   );

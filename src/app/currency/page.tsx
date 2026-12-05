@@ -8,12 +8,13 @@ import { Converter } from "./converter";
 import { formatAsOf, providerLabel, TREND_CURRENCIES } from "./helpers";
 import { RefreshButton } from "./refresh-button";
 import { TrendChart, type Histories } from "./trend-chart";
+import { PageSkeleton } from "@/components/page-skeleton";
 
 export default function CurrencyPage() {
   return (
     <>
       <PageHeader title="Currency converter" subtitle="USD, CAD, GBP and EUR. Rates are not tied to any profile." />
-      <Suspense fallback={<p className="text-sm text-slate-500">Loading rates…</p>}>
+      <Suspense fallback={<PageSkeleton />}>
         <CurrencyContent />
       </Suspense>
     </>
@@ -64,7 +65,7 @@ async function CurrencyContent() {
           </p>
           {latest.stale && (
             <p role="status" className="mt-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200">
-              Offline / out of date — showing last saved rates
+              You&apos;re offline or the rates are out of date — showing the last saved rates
             </p>
           )}
         </div>

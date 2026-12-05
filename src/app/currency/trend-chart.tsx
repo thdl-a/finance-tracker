@@ -19,11 +19,11 @@ export function TrendChart({ histories }: { histories: Histories }) {
       actions={
         <div className="flex flex-wrap gap-1">
           {TREND_CURRENCIES.map((c) => (
-            <Button key={c} type="button" variant={c === cur ? "primary" : "ghost"} onClick={() => setCur(c)}>{c}</Button>
+            <Button key={c} type="button" variant={c === cur ? "primary" : "ghost"} aria-pressed={c === cur} onClick={() => setCur(c)}>{c}</Button>
           ))}
           <span className="mx-1 self-stretch border-l border-slate-200 dark:border-slate-700" />
           {([30, 90] as const).map((d) => (
-            <Button key={d} type="button" variant={d === days ? "primary" : "ghost"} onClick={() => setDays(d)}>{d}d</Button>
+            <Button key={d} type="button" variant={d === days ? "primary" : "ghost"} aria-pressed={d === days} onClick={() => setDays(d)}>{d} days</Button>
           ))}
         </div>
       }

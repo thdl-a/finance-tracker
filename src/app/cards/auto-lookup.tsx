@@ -2,7 +2,9 @@
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { Button } from "@/components/ui";
 import { fetchQuarterDraftAction } from "@/app/actions/rewards";
+import { formatDate } from "@/core/dates";
 
 /**
  * Runs the quarter lookup once when the cell is shown (the server throttles repeats), then
@@ -42,16 +44,16 @@ export function AutoLookup({
 
   const shown = status ?? lastStatus?.status;
   return (
-    <div className="mt-1 text-xs text-slate-500">
+    <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">
       {pending ? (
-        <span>Looking up Q{quarter} categories…</span>
+        <span>Looking up the categories…</span>
       ) : (
         <>
-          {shown === "not_announced" && <span>Not announced yet{lastStatus ? ` (checked ${lastStatus.fetchedAt.slice(0, 10)})` : ""}. </span>}
+          {shown === "not_announced" && <span>Not announced yet{lastStatus ? ` (checked ${formatDate(lastStatus.fetchedAt.slice(0, 10))})` : ""}. </span>}
           {shown === "error" && <span className="text-rose-600">{lastStatus?.message ?? "Lookup failed"}. </span>}
-          <button type="button" onClick={() => run(true)} className="underline">
+          <Button type="button" variant="ghost" size="sm" onClick={() => run(true)}>
             {shown ? "Check again" : "Look up categories"}
-          </button>
+          </Button>
         </>
       )}
     </div>

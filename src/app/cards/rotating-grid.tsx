@@ -1,6 +1,6 @@
 import { addQuarterAction, approveQuarterDraftAction, dismissQuarterDraftAction, toggleActivationAction } from "@/app/actions/rewards";
 import { ActionForm } from "@/components/action-form";
-import { Button, Card, cx, Input } from "@/components/ui";
+import { Button, Card, cx, Disclosure, Input } from "@/components/ui";
 import { CATEGORIES, merchantLabel, type CategoryKey } from "@/core/categories";
 import { daysBetween, quarterOf } from "@/core/dates";
 import { formatMoney, formatPct } from "@/core/money";
@@ -10,6 +10,7 @@ import { draftKey, LOOKAHEAD_DAYS, type DraftRecord } from "@/services/rotating-
 import { AutoLookup } from "./auto-lookup";
 
 const label = (k: string) => CATEGORIES[k as CategoryKey] ?? merchantLabel(k);
+const QUARTER_MONTHS = ["Jan–Mar", "Apr–Jun", "Jul–Sep", "Oct–Dec"];
 const short = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 
 type Col = { year: number; quarter: number; start: string; end: string };
@@ -30,23 +31,20 @@ export function RotatingGrid({ data, drafts, lookupOk }: { data: RewardsData; dr
 
   return (
     <Card title="Rotating categories">
-      <p className="mb-3 text-xs text-slate-500">
-        Filled in from the app&apos;s quarterly calendar{lookupOk ? ", and looked up automatically about a month before each quarter (you approve before it's used)" : ""}. Activation happens on the issuer&apos;s site — mark it here once done.
+      <p className="mb-3 text-xs text-slate-500 dark:text-slate-400">
+        Filled in from the app&apos;s quarterly calendar{lookupOk ? ", and looked up automatically about a month before each quarter (you approve before it's used)" : ""}. Turn on the bonus on your card&apos;s website, then tick it here.
       </p>
       <div className="overflow-x-auto">
         <table className="w-full min-w-[56rem] table-fixed border-separate border-spacing-1 text-sm">
           <thead>
-            <tr className="text-left text-xs uppercase text-slate-500">
+            <tr className="text-left text-xs uppercase text-slate-500 dark:text-slate-400">
               <th className="w-44 px-2">Card</th>
               {cols.map((c) => {
                 const current = c.start <= today && today <= c.end;
                 return (
                   <th key={c.start} className={cx("rounded px-2 py-1", current && "bg-slate-100 text-slate-900 dark:bg-slate-800 dark:text-slate-100")}>
-                    Q{c.quarter} {c.year}
-                    <span className="block font-normal normal-case">
-                      {short(c.start)} – {short(c.end)}
-                      {current && " · now"}
-                    </span>
+                    {QUARTER_MONTHS[c.quarter - 1]} {c.year}
+                    {current && <span className="block font-normal normal-case">now</span>}
                   </th>
                 );
               })}
@@ -59,12 +57,12 @@ export function RotatingGrid({ data, drafts, lookupOk }: { data: RewardsData; dr
                 <tr key={product.id} className="align-top">
                   <td className="px-2 py-2">
                     <p className="font-medium">{product.name}</p>
-                    <p className="text-xs text-slate-500">
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
                       {formatPct(tpl.rate)}
                       {tpl.capCents ? ` on ${formatMoney(tpl.capCents)}/${tpl.capPeriod}` : ""}
-                      {tpl.requiresActivation ? (tpl.activationRetroactive === false ? " · activate before spending" : " · activate each quarter") : ""}
+                      {tpl.requiresActivation ? (tpl.activationRetroactive === false ? " · turn on the bonus before spending" : " · turn on the bonus each quarter") : ""}
                     </p>
-                    <p className="text-xs text-slate-500">{cards.map((v) => `••${v.card.last4}`).join(", ")}</p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">{cards.map((v) => `••${v.card.last4}`).join(", ")}</p>
                   </td>
                   {cols.map((c) => (
                     <QuarterCell key={c.start} col={c} today={today} productId={product.id} cards={cards} drafts={drafts} lookupOk={lookupOk} />
@@ -100,7 +98,7 @@ function QuarterCell({
   const cellCls = cx("rounded border p-2", current ? "border-slate-400 dark:border-slate-500" : "border-slate-200 dark:border-slate-800", past && "opacity-60");
 
   if (rules.length === 0) {
-    if (past) return <td className={cellCls} data-quarter={col.start} data-current={current || undefined}><span className="text-xs text-slate-400">—</span></td>;
+    if (past) return <td className={cellCls} data-quarter={col.start} data-current={current || undefined}><span className="text-xs text-slate-500 dark:text-slate-400">—</span></td>;
     const rec = drafts.get(draftKey(productId, col.year, col.quarter));
     const soon = current || daysBetween(today, col.start) <= LOOKAHEAD_DAYS;
     return (
@@ -109,22 +107,21 @@ function QuarterCell({
           <DraftReview productId={productId} col={col} rec={rec} />
         ) : (
           <>
-            <p className="text-xs text-slate-500">{soon ? "Not entered yet" : "Usually announced about a month before"}</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">{soon ? "Not entered yet" : "Usually announced about a month before"}</p>
             {lookupOk && (soon || rec) && (
               <AutoLookup productId={productId} year={col.year} quarter={col.quarter} auto={soon} lastStatus={rec} />
             )}
           </>
         )}
-        <details className="mt-1">
-          <summary className="cursor-pointer text-xs text-slate-500">Enter manually</summary>
+        <Disclosure summary="Enter manually" className="mt-1">
           <QuarterForm productId={productId} col={col} />
-        </details>
+        </Disclosure>
       </td>
     );
   }
 
   const r0 = rules[0];
-  const sourceLabel = r0.source === "catalog" ? "calendar" : r0.source === "ai" ? "AI, approved" : "you";
+  const sourceLabel = r0.source === "catalog" ? "Categories from the card's calendar" : r0.source === "ai" ? "Categories looked up and approved by you" : "Categories you entered";
   return (
     <td className={cellCls} data-quarter={col.start} data-current={current || undefined}>
       <ul className="flex flex-wrap gap-1">
@@ -135,15 +132,15 @@ function QuarterCell({
         ))}
       </ul>
       {!past && (
-        <p className="mt-1 text-xs text-slate-500">
+        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
           {r0.activationOpensOn && today < r0.activationOpensOn
-            ? `Activation opens ${short(r0.activationOpensOn)}`
+            ? `You can turn on the bonus from ${short(r0.activationOpensOn)}`
             : r0.activateBy
-              ? `Activate by ${short(r0.activateBy)}`
+              ? `Turn on the bonus by ${short(r0.activateBy)}`
               : r0.requiresActivation
-                ? "Activate on the issuer's site"
+                ? "Turn on the bonus on your card's website"
                 : ""}
-          {r0.requiresActivation && !r0.activationRetroactive && " · not retroactive"}
+          {r0.requiresActivation && !r0.activationRetroactive && " · only counts after you turn it on"}
         </p>
       )}
       {r0.requiresActivation && (
@@ -153,7 +150,7 @@ function QuarterCell({
             const on = acts.length > 0 && acts.every((p) => p.activated);
             if (past) {
               return (
-                <span key={v.card.id} className="text-xs text-slate-500">
+                <span key={v.card.id} className="text-xs text-slate-500 dark:text-slate-400">
                   ••{v.card.last4} {on ? "✓" : "✗"}
                 </span>
               );
@@ -170,7 +167,7 @@ function QuarterCell({
                       ? "border-green-600 bg-green-50 text-green-800 dark:bg-green-950 dark:text-green-200"
                       : "border-amber-400 bg-amber-50 text-amber-900 dark:bg-amber-950 dark:text-amber-100",
                   )}
-                  title={on ? "Click to mark as not activated" : "Click once you've activated with the issuer"}
+                  title={on ? "Click to mark as not activated" : "Click once you've turned on the bonus on your card's website"}
                 >
                   ••{v.card.last4}: {on ? `✓ activated${acts[0]?.activatedOn ? ` ${short(acts[0].activatedOn)}` : ""}` : "not activated — mark done"}
                 </button>
@@ -179,8 +176,8 @@ function QuarterCell({
           })}
         </div>
       )}
-      <p className="mt-1 text-[11px] text-slate-400" title={r0.notes ?? undefined}>
-        source: {sourceLabel}
+      <p className="mt-1 text-xs text-slate-500 dark:text-slate-400" title={r0.notes ?? undefined}>
+        {sourceLabel}
       </p>
     </td>
   );
@@ -191,7 +188,7 @@ function DraftReview({ productId, col, rec }: { productId: number; col: Col; rec
   return (
     <div className="grid gap-1">
       <p className="text-xs font-medium text-amber-800 dark:text-amber-300">
-        Found — review ({d.confidence === "verified" ? "issuer page" : d.confidence === "likely" ? "rewards tracker" : "unconfirmed"})
+        Found, please review ({d.confidence === "verified" ? "from the card company's page" : d.confidence === "likely" ? "from a rewards tracker" : "not confirmed"})
       </p>
       <ActionForm action={approveQuarterDraftAction} className="grid gap-1">
         <input type="hidden" name="productId" value={productId} />
@@ -201,18 +198,18 @@ function DraftReview({ productId, col, rec }: { productId: number; col: Col; rec
           <label key={k} className="flex items-center gap-1 text-xs">
             <input type="checkbox" name="categories" value={k} defaultChecked /> {label(k)}
             {d.categoryLabels[i] && d.categoryLabels[i].toLowerCase() !== label(k).toLowerCase() && (
-              <span className="text-slate-400">({d.categoryLabels[i]})</span>
+              <span className="text-slate-500 dark:text-slate-400">({d.categoryLabels[i]})</span>
             )}
           </label>
         ))}
-        {d.activateBy && <p className="text-xs text-slate-500">Activate by {short(d.activateBy)}</p>}
+        {d.activateBy && <p className="text-xs text-slate-500 dark:text-slate-400">Turn on the bonus by {short(d.activateBy)}</p>}
         {d.sourceUrl && (
           <a href={d.sourceUrl} target="_blank" rel="noreferrer" className="truncate text-xs underline">
             source
           </a>
         )}
         <div className="flex gap-1">
-          <Button variant="secondary" className="px-2 py-0.5 text-xs">
+          <Button variant="secondary" size="sm">
             Approve
           </Button>
         </div>
@@ -221,7 +218,7 @@ function DraftReview({ productId, col, rec }: { productId: number; col: Col; rec
         <input type="hidden" name="productId" value={productId} />
         <input type="hidden" name="year" value={col.year} />
         <input type="hidden" name="quarter" value={col.quarter} />
-        <button className="text-xs text-slate-500 underline">Dismiss</button>
+        <Button variant="ghost" size="sm">Dismiss</Button>
       </form>
     </div>
   );
@@ -241,13 +238,13 @@ function QuarterForm({ productId, col }: { productId: number; col: Col }) {
           </label>
         ))}
       </div>
-      <label className="text-xs text-slate-500">
-        Activate by
+      <label className="text-xs text-slate-500 dark:text-slate-400">
+        Turn on the bonus by
         <Input name="activateBy" type="date" min={col.start} max={col.end} className="mt-0.5 w-full px-1 py-0.5 text-xs" />
       </label>
       <div>
-        <Button variant="secondary" className="px-2 py-0.5 text-xs">
-          Save Q{col.quarter}
+        <Button variant="secondary" size="sm">
+          Save
         </Button>
       </div>
     </ActionForm>

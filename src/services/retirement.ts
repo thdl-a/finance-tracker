@@ -70,7 +70,7 @@ export function plan401k(input: {
   const hasMatch = rate > 0 && upTo > 0;
   const message =
     hasMatch && !gap.fullMatch
-      ? `You're leaving ${input.fmt(gap.missedMatchCents)}/yr of match on the table. Contribute ${+(upTo * 100).toFixed(2)}% to get it all.`
+      ? `You're missing free employer money: ${input.fmt(gap.missedMatchCents)}/yr. Put in ${+(upTo * 100).toFixed(2)}% to get it all.`
       : null;
   return {
     employeePct: pct,

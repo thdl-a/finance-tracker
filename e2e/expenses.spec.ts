@@ -11,7 +11,7 @@ test("add a manual expense, see it in the month total, delete and undo", async (
 
   const row = page.getByRole("listitem").filter({ hasText: "E2E Market" });
   await expect(row).toContainText("$42.50");
-  await expect(row).toContainText("manual");
+  await expect(row).toContainText("added by you");
 
   await row.getByRole("button", { name: "Delete" }).click();
   await expect(page.getByRole("main").getByText("E2E Market")).toHaveCount(0);

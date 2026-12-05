@@ -1,30 +1,17 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { ZodError } from "zod";
-import { toCents } from "@/core/money";
+import { friendlyError, money, s } from "@/server/form-data";
 import { requireProfile } from "@/server/profile-context";
 import { clearBudget, setBudget } from "@/services/budgets";
 import { addExpense, deleteExpense, updateExpense, type ExpenseInput } from "@/services/expenses";
 
 export type ActionState = { error?: string; ok?: string } | undefined;
 
-const s = (fd: FormData, k: string) => {
-  const v = String(fd.get(k) ?? "").trim();
-  return v === "" ? null : v;
-};
-
-function message(err: unknown): string {
-  if (err instanceof ZodError) return err.issues.map((i) => `${i.path.join(".") || "input"}: ${i.message}`).join("; ");
-  if (err instanceof Error) return err.message;
-  return "Something went wrong.";
-}
-
 function parse(fd: FormData): ExpenseInput {
-  const amount = s(fd, "amount");
   return {
     date: s(fd, "date") ?? undefined,
-    amountCents: amount === null ? 0 : toCents(amount),
+    amountCents: money(fd, "amount") ?? 0,
     category: s(fd, "category") ?? "other",
     accountId: Number(s(fd, "accountId") ?? NaN),
     description: s(fd, "description"),
@@ -36,7 +23,7 @@ async function run(ok: string, fn: () => Promise<unknown>): Promise<ActionState>
   try {
     await fn();
   } catch (err) {
-    return { error: message(err) };
+    return { error: friendlyError(err) };
   }
   revalidatePath("/", "layout");
   return { ok };
@@ -44,7 +31,7 @@ async function run(ok: string, fn: () => Promise<unknown>): Promise<ActionState>
 
 export async function addExpenseAction(_: ActionState, fd: FormData): Promise<ActionState> {
   const { db } = await requireProfile();
-  return run("Expense saved. You can undo it from the sidebar or History.", () => addExpense(db, parse(fd)));
+  return run("Expense saved. Changed your mind? Use Undo in the sidebar.", () => addExpense(db, parse(fd)));
 }
 
 export async function updateExpenseAction(_: ActionState, fd: FormData): Promise<ActionState> {
@@ -60,11 +47,11 @@ export async function deleteExpenseAction(fd: FormData) {
 
 export async function setBudgetAction(_: ActionState, fd: FormData): Promise<ActionState> {
   const { db } = await requireProfile();
-  const limit = s(fd, "limit");
   const category = s(fd, "category") ?? "";
-  return run(limit === null ? "Budget cleared." : "Budget saved.", async () => {
+  return run(s(fd, "limit") === null ? "Spending limit removed." : "Spending limit saved.", async () => {
+    const limit = money(fd, "limit");
     if (limit === null) await clearBudget(db, category);
-    else await setBudget(db, { category, monthlyLimitCents: toCents(limit) });
+    else await setBudget(db, { category, monthlyLimitCents: limit });
   });
 }
 

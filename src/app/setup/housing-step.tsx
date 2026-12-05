@@ -2,7 +2,7 @@ import { saveHousingAction } from "@/app/actions/housing";
 import { DateField } from "@/components/date-field";
 import { ActionForm } from "@/components/action-form";
 import { MoneyField, PctField, SelectField, TextField } from "@/components/field";
-import { Button, Card } from "@/components/ui";
+import { Button, Card, Disclosure } from "@/components/ui";
 import { formatMoney, formatPct } from "@/core/money";
 import { requireProfile } from "@/server/profile-context";
 import { loadHousing, mortgageLoans } from "@/services/housing";
@@ -28,7 +28,7 @@ export async function HousingStep({ o }: { o: Overview }) {
             {h.pctOfTakeHome != null && ` · ${formatPct(h.pctOfTakeHome, 0)} of take-home`}
           </p>
         ) : (
-          <p className="text-sm text-slate-500">Not set up yet. Fill in whichever applies; you can switch later and re-saving updates your bills instead of duplicating them.</p>
+          <p className="text-sm text-slate-500 dark:text-slate-400">Not set up yet. Fill in whichever applies (rent or own). You can switch later, and saving again updates your bills instead of duplicating them.</p>
         )}
       </Card>
 
@@ -51,26 +51,25 @@ export async function HousingStep({ o }: { o: Overview }) {
         <ActionForm action={saveHousingAction} className="grid gap-4">
           <input type="hidden" name="mode" value="own" />
           <div className={grid}>
-            <MoneyField label="Estimated home value" name="homeValue" hint="Adds a Home asset to net worth" />
-            <MoneyField label="Escrow (per month)" name="escrow" defaultValue={dollars(own?.escrowMonthlyCents)} hint="If taxes + insurance are paid via escrow" />
-            <MoneyField label="HOA (per month)" name="hoa" defaultValue={dollars(own?.hoaMonthlyCents)} />
+            <MoneyField label="Estimated home value" name="homeValue" hint="Counts toward what you own" />
+            <MoneyField label="Escrow (per month)" name="escrow" defaultValue={dollars(own?.escrowMonthlyCents)} hint="Taxes and insurance included in your mortgage payment" />
+            <MoneyField label="HOA / condo fees (per month)" name="hoa" defaultValue={dollars(own?.hoaMonthlyCents)} />
             <MoneyField label="Property tax (per year)" name="propertyTax" defaultValue={dollars(own?.propertyTaxAnnualCents)} hint="Only counted separately when there's no escrow" />
             <MoneyField label="Home insurance (per year)" name="homeInsurance" defaultValue={dollars(own?.homeInsuranceAnnualCents)} hint="Only counted separately when there's no escrow" />
           </div>
           {own?.mortgageLoanId ? (
-            <p className="text-sm text-slate-500">Mortgage is linked to an existing loan; edit it under Loans.</p>
+            <p className="text-sm text-slate-500 dark:text-slate-400">Mortgage is linked to an existing loan. To change its balance use Update balances; to change the rate or payment, delete it under Loans and add it again.</p>
           ) : (
-            <details open={mortgages.length === 0}>
-              <summary className="cursor-pointer text-sm text-slate-500">Mortgage</summary>
-              <div className={`${grid} mt-3`}>
+            <Disclosure summary="Mortgage" open={mortgages.length === 0}>
+              <div className={grid}>
                 {mortgages.length > 0 && <SelectField label="Link existing mortgage" name="mortgageLoanId" options={[["", "—"], ...mortgages.map((m) => [String(m.id), m.name] as const)]} />}
                 <TextField label="New mortgage name" name="mortgageName" placeholder="Mortgage" />
                 <MoneyField label="Balance" name="mortgageBalance" />
                 <PctField label="Interest rate" name="mortgageRate" />
-                <MoneyField label="Monthly payment (principal + interest)" name="mortgagePayment" />
+                <MoneyField label="Monthly mortgage payment (without taxes and insurance)" name="mortgagePayment" />
                 <TextField label="Term (months)" name="mortgageTermMonths" type="number" min="1" placeholder="360" />
               </div>
-            </details>
+            </Disclosure>
           )}
           <div>
             <Button>Save home</Button>

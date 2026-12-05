@@ -7,19 +7,21 @@ test("create profile → setup → dashboard → update balance → undo", async
   await page.getByPlaceholder("Name, e.g. Alex").fill("E2E Person");
   await page.getByLabel("Birth year").fill("1990");
   await page.getByRole("button", { name: "Create" }).click();
-  await expect(page.getByRole("heading", { name: "Hi, E2E Person" })).toBeVisible();
+  // A new profile goes straight to setup.
+  await expect(page).toHaveURL(/\/setup/);
+  await expect(page.getByRole("heading", { name: "Setup" })).toBeVisible();
 
   // Income
   await page.goto("/setup?step=income");
   await page.getByLabel("Employer / source").fill("Acme");
-  await page.getByLabel("Net paycheck (take-home)").fill("2,000");
+  await page.getByLabel("Take-home pay per paycheck").fill("2,000");
   await page.getByRole("button", { name: "Add income" }).click();
   await expect(page.getByText("Income saved.")).toBeVisible();
 
   // Checking account
   await page.goto("/setup?step=accounts");
   await page.getByLabel("Name", { exact: true }).fill("TD Checking");
-  await page.getByLabel("Current balance / value").fill("3000");
+  await page.getByLabel("Current balance (or value)").fill("3000");
   await page.getByRole("button", { name: "Add account" }).click();
   await expect(page.getByText("Account saved.")).toBeVisible();
 
@@ -30,7 +32,7 @@ test("create profile → setup → dashboard → update balance → undo", async
   await page.getByLabel("Last 4 digits").fill("1234");
   await page.getByLabel("Current balance").fill("500");
   await page.getByLabel("Credit limit").fill("5000");
-  await page.getByLabel("Purchase APR").fill("24.99");
+  await page.getByLabel("Interest rate (APR)").fill("24.99");
   await page.getByRole("button", { name: "Add card" }).click();
   await expect(page.getByText("Chase Freedom Flex ••1234").first()).toBeVisible();
 
@@ -66,7 +68,7 @@ test("create profile → setup → dashboard → update balance → undo", async
   if (await current.getByText("Enter manually").count()) {
     await current.getByText("Enter manually").click();
     await current.getByLabel("Groceries").check();
-    await current.getByRole("button", { name: /Save Q/ }).click();
+    await current.getByRole("button", { name: "Save", exact: true }).click();
   }
   await current.getByRole("button", { name: /not activated — mark done/ }).click();
   await expect(current.getByText(/✓ activated/)).toBeVisible();
@@ -83,7 +85,7 @@ test("create profile → setup → dashboard → update balance → undo", async
   await page.getByLabel("Ends on year").selectOption("2030");
   await page.getByLabel("Amount owed on this promo").fill("200");
   await page.getByRole("button", { name: "Add", exact: true }).click();
-  await expect(page.getByText(/of the .* card balance is on this promo/)).toBeVisible();
+  await expect(page.getByText(/of the .* card balance is on this special rate/)).toBeVisible();
   await page.goto("/debt");
   await expect(page.getByRole("main").getByText(/– balance transfer/).first()).toBeVisible();
   await expect(page.getByRole("main").getByText(/– purchases/).first()).toBeVisible();

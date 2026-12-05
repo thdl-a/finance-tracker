@@ -151,3 +151,21 @@ export function billingCycleStart(d: ISODate, statementDay: number): ISODate {
   const prevClose = x > thisClose ? thisClose : closeIn(x.getUTCFullYear(), x.getUTCMonth() - 1);
   return addDays(fmtDate(prevClose), 1);
 }
+
+const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+/** "2026-12-05" → "Dec 5, 2026" (for display; inputs and storage keep ISO dates). Null/empty → "". */
+export function formatDate(d: ISODate | null | undefined, opts: { year?: boolean } = {}): string {
+  if (!d) return "";
+  const [y, m, day] = d.split("-").map(Number);
+  if (!y || !m || !day) return d;
+  const s = `${MONTH_NAMES[m - 1].slice(0, 3)} ${day}`;
+  return opts.year === false ? s : `${s}, ${y}`;
+}
+
+/** "2026-12" (or a full date) → "December 2026". */
+export function formatMonth(ym: string): string {
+  const [y, m] = ym.split("-").map(Number);
+  if (!y || !m) return ym;
+  return `${MONTH_NAMES[m - 1]} ${y}`;
+}

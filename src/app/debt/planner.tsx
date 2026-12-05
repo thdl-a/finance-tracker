@@ -2,10 +2,10 @@
 
 import { useMemo, useState } from "react";
 import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { Card, Input } from "@/components/ui";
+import { Button, Card, Input } from "@/components/ui";
 import { compareStrategies, type PayoffResult } from "@/core/payoff";
-import { ExtraPanel, PayByDate } from "./extra";
-import { addMonths, type ISODate } from "@/core/dates";
+import { ExtraPanel, PayByDate, STRATEGY_LABEL } from "./extra";
+import { addMonths, formatDate, type ISODate } from "@/core/dates";
 import { formatMoney, formatPct, toCents } from "@/core/money";
 import { summarizeDebts, type DebtItem } from "@/services/debt";
 
@@ -20,9 +20,9 @@ function monthsLabel(m: number) {
 function Stat({ label, value, hint }: { label: string; value: string; hint?: string }) {
   return (
     <Card>
-      <p className="text-xs font-medium uppercase tracking-wide text-slate-500">{label}</p>
+      <p className="text-xs font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">{label}</p>
       <p className="mt-1 text-2xl font-semibold tabular-nums">{value}</p>
-      {hint && <p className="mt-1 text-xs text-slate-500">{hint}</p>}
+      {hint && <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{hint}</p>}
     </Card>
   );
 }
@@ -35,7 +35,7 @@ export function DebtPlanner({ debts, today }: { debts: DebtItem[]; today: ISODat
 
   const cmp = useMemo(() => compareStrategies(debts, budgetCents), [debts, budgetCents]);
   const belowMin = budgetCents < sum.minimumsCents;
-  const date = (months: number) => addMonths(today, months);
+  const date = (months: number) => formatDate(addMonths(today, months));
   const notes = debts.flatMap((d) => d.notes.map((n) => `${d.name}: ${n}`));
 
   const chartData = useMemo(() => {
@@ -56,8 +56,8 @@ export function DebtPlanner({ debts, today }: { debts: DebtItem[]; today: ISODat
     <div className="grid gap-6">
       <div className="grid gap-4 sm:grid-cols-3">
         <Stat label="Total debt" value={money(sum.totalCents)} hint={`${debts.length} account${debts.length === 1 ? "" : "s"}`} />
-        <Stat label="Weighted average APR" value={formatPct(sum.weightedApr)} />
-        <Stat label="Total monthly minimums" value={money(sum.minimumsCents)} />
+        <Stat label="Average interest rate" value={formatPct(sum.weightedApr)} />
+        <Stat label="Minimum payments each month" value={money(sum.minimumsCents)} />
       </div>
 
       {notes.length > 0 && (
@@ -68,12 +68,12 @@ export function DebtPlanner({ debts, today }: { debts: DebtItem[]; today: ISODat
         </ul>
       )}
 
-      <Card title="Monthly budget">
+      <Card title="How much you can pay toward debt each month">
         <div className="flex flex-wrap items-center gap-3 text-sm">
           <label className="flex items-center gap-2">
             Total paid toward debt each month
             <span className="flex items-center gap-1">
-              $<Input type="number" min={0} step="0.01" inputMode="decimal" value={budgetText} onChange={(e) => setBudgetText(e.target.value)} className="w-32" aria-label="Monthly budget in dollars" />
+              $<Input type="number" min={0} step="0.01" inputMode="decimal" value={budgetText} onChange={(e) => setBudgetText(e.target.value)} className="w-32" />
             </span>
           </label>
           <input
@@ -86,16 +86,16 @@ export function DebtPlanner({ debts, today }: { debts: DebtItem[]; today: ISODat
             onChange={(e) => setBudgetText(e.target.value)}
             className="w-56"
           />
-          <button type="button" className="text-xs underline" onClick={() => setBudgetText((sum.defaultBudgetCents / 100).toFixed(2))}>
+          <Button type="button" variant="ghost" size="sm" onClick={() => setBudgetText((sum.defaultBudgetCents / 100).toFixed(2))}>
             Reset to {money(sum.defaultBudgetCents)}
-          </button>
+          </Button>
         </div>
-        <p className="mt-2 text-xs text-slate-500">
-          Default is your minimums ({money(sum.minimumsCents)}) plus current extra loan payments ({money(sum.extraCents)}). Minimums freed by paid-off debts roll into the next target.
+        <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+          We start with your minimum payments ({money(sum.minimumsCents)}) plus the extra you already pay on loans ({money(sum.extraCents)}). When a debt is paid off, its payment moves to the next one.
         </p>
         {belowMin && (
           <p className="mt-3 rounded-lg border border-rose-300 bg-rose-50 p-3 text-sm text-rose-800 dark:border-rose-800 dark:bg-rose-950 dark:text-rose-200">
-            This budget is below the total minimum payments ({money(sum.minimumsCents)}). Raise it to compare strategies.
+            That&apos;s less than your minimum payments ({money(sum.minimumsCents)}). Enter at least {money(sum.minimumsCents)}.
           </p>
         )}
       </Card>
@@ -103,16 +103,16 @@ export function DebtPlanner({ debts, today }: { debts: DebtItem[]; today: ISODat
       {!belowMin && (
         <>
           <div className="grid gap-4 lg:grid-cols-2">
-            <StrategyCard title="Avalanche" subtitle="Highest APR first" r={cmp.avalanche} date={date} best={cmp.avalanche.feasible && cmp.interestSavedByAvalancheCents >= 0} />
-            <StrategyCard title="Snowball" subtitle="Smallest balance first" r={cmp.snowball} date={date} best={cmp.snowball.feasible && cmp.interestSavedByAvalancheCents < 0} />
+            <StrategyCard title={STRATEGY_LABEL.avalanche} subtitle="Saves the most money · also called avalanche" r={cmp.avalanche} date={date} best={cmp.avalanche.feasible && cmp.interestSavedByAvalancheCents >= 0} />
+            <StrategyCard title={STRATEGY_LABEL.snowball} subtitle="Quick wins · also called snowball" r={cmp.snowball} date={date} best={cmp.snowball.feasible && cmp.interestSavedByAvalancheCents < 0} />
           </div>
           {cmp.avalanche.feasible && cmp.snowball.feasible && (
             <p className="text-sm">
               {cmp.interestSavedByAvalancheCents > 0 ? (
-                <>Avalanche saves <strong>{money(cmp.interestSavedByAvalancheCents)}</strong> in interest versus snowball
+                <>Paying highest interest first saves <strong>{money(cmp.interestSavedByAvalancheCents)}</strong> in interest compared with smallest balance first
                 {cmp.avalanche.months !== cmp.snowball.months && <> and finishes {monthsLabel(Math.abs(cmp.snowball.months - cmp.avalanche.months))} {cmp.avalanche.months < cmp.snowball.months ? "sooner" : "later"}</>}.</>
               ) : (
-                <>Both strategies cost the same interest at this budget.</>
+                <>Both ways cost the same interest at this amount.</>
               )}
             </p>
           )}
@@ -126,8 +126,8 @@ export function DebtPlanner({ debts, today }: { debts: DebtItem[]; today: ISODat
                   <YAxis tick={{ fontSize: 11 }} width={64} tickFormatter={(v: number) => formatMoney(Math.round(v * 100), "USD", { compact: true })} />
                   <Tooltip formatter={(v) => money(Math.round(Number(v) * 100))} labelFormatter={(m) => `Month ${m} (${date(Number(m))})`} />
                   <Legend />
-                  <Line name="Avalanche" type="monotone" dataKey="avalanche" stroke="#2563eb" strokeWidth={2} dot={false} isAnimationActive={false} />
-                  <Line name="Snowball" type="monotone" dataKey="snowball" stroke="#d97706" strokeWidth={2} strokeDasharray="5 3" dot={false} isAnimationActive={false} />
+                  <Line name={STRATEGY_LABEL.avalanche} type="monotone" dataKey="avalanche" stroke="#2563eb" strokeWidth={2} dot={false} isAnimationActive={false} />
+                  <Line name={STRATEGY_LABEL.snowball} type="monotone" dataKey="snowball" stroke="#d97706" strokeWidth={2} strokeDasharray="5 3" dot={false} isAnimationActive={false} />
                 </LineChart>
               </ResponsiveContainer>
             </div>
@@ -141,11 +141,11 @@ export function DebtPlanner({ debts, today }: { debts: DebtItem[]; today: ISODat
       <Card title="Your debts">
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
-            <thead className="text-left text-xs uppercase text-slate-500">
+            <thead className="text-left text-xs uppercase text-slate-500 dark:text-slate-400">
               <tr>
                 <th className="py-1 pr-3">Account</th>
                 <th className="py-1 pr-3 text-right">Balance</th>
-                <th className="py-1 pr-3 text-right">APR</th>
+                <th className="py-1 pr-3 text-right">Interest rate</th>
                 <th className="py-1 text-right">Minimum</th>
               </tr>
             </thead>
@@ -169,30 +169,30 @@ export function DebtPlanner({ debts, today }: { debts: DebtItem[]; today: ISODat
 function StrategyCard({ title, subtitle, r, date, best }: { title: string; subtitle: string; r: PayoffResult; date: (m: number) => ISODate; best: boolean }) {
   return (
     <Card title={title} actions={best ? <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">Lowest interest</span> : undefined}>
-      <p className="-mt-2 mb-3 text-xs text-slate-500">{subtitle}</p>
+      <p className="-mt-2 mb-3 text-xs text-slate-500 dark:text-slate-400">{subtitle}</p>
       {!r.feasible ? (
         <p className="rounded-lg border border-rose-300 bg-rose-50 p-3 text-sm text-rose-800 dark:border-rose-800 dark:bg-rose-950 dark:text-rose-200">
-          Not payable at this budget: payments do not cover interest, so balances never reach zero. Increase the monthly budget.
+          At this amount, interest grows faster than you pay it off. Try a higher amount.
         </p>
       ) : (
         <>
           <dl className="grid grid-cols-2 gap-3 text-sm">
             <div>
-              <dt className="text-xs text-slate-500">Debt-free date</dt>
+              <dt className="text-xs text-slate-500 dark:text-slate-400">Debt-free date</dt>
               <dd className="font-semibold tabular-nums">{date(r.months)}</dd>
-              <dd className="text-xs text-slate-500">{monthsLabel(r.months)}</dd>
+              <dd className="text-xs text-slate-500 dark:text-slate-400">{monthsLabel(r.months)}</dd>
             </div>
             <div>
-              <dt className="text-xs text-slate-500">Total interest</dt>
+              <dt className="text-xs text-slate-500 dark:text-slate-400">Total interest</dt>
               <dd className="font-semibold tabular-nums">{money(r.totalInterestCents)}</dd>
             </div>
           </dl>
-          <h3 className="mt-4 text-xs font-semibold uppercase tracking-wide text-slate-500">Payoff order</h3>
+          <h3 className="mt-4 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Payoff order</h3>
           <ol className="mt-1 grid gap-1 text-sm">
             {r.order.map((o, i) => (
               <li key={o.id} className="flex justify-between gap-2">
                 <span>{i + 1}. {o.name}</span>
-                <span className="tabular-nums text-slate-500">month {o.paidOffMonth} · {date(o.paidOffMonth)}</span>
+                <span className="tabular-nums text-slate-500 dark:text-slate-400">month {o.paidOffMonth} · {date(o.paidOffMonth)}</span>
               </li>
             ))}
           </ol>

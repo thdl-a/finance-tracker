@@ -15,7 +15,7 @@ export async function FxWidget() {
   } catch {
     return (
       <Card title="Exchange rates">
-        <p className="text-sm text-slate-500">Rates unavailable right now.</p>
+        <p className="text-sm text-slate-500 dark:text-slate-400">Rates unavailable right now.</p>
       </Card>
     );
   }
@@ -24,12 +24,12 @@ export async function FxWidget() {
       <ul className="grid gap-1 text-sm tabular-nums">
         {TARGETS.map((c) => (
           <li key={c} className="flex justify-between">
-            <span className="text-slate-500">1 USD</span>
+            <span className="text-slate-500 dark:text-slate-400">1 USD</span>
             <span className="font-medium">{formatRate(latest.rates[c])} {c}</span>
           </li>
         ))}
       </ul>
-      <p className="mt-3 text-xs text-slate-500">As of {formatAsOf(latest.asOf)}</p>
+      <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">As of {formatAsOf(latest.asOf)}</p>
       {latest.stale && <p className="mt-1 text-xs text-amber-700 dark:text-amber-400">Offline / out of date — last saved rates</p>}
     </Card>
   );

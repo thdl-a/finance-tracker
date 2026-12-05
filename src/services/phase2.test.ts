@@ -51,7 +51,7 @@ describe("statements, bills, budgets", () => {
     const card = { id: 1, name: "Card", balanceCents: 60_000, creditLimitCents: 1_000_000, dueDay: 15, statementBalanceCents: 50_000, statementDate: "2026-11-20", payStrategy: "statement_full" as const };
     const run = (today: string, autopay: boolean) =>
       buildAlerts({ today, cards: [{ ...card, autopay }], activations: [], promotions: [], recurring: [] }).filter((a) => a.kind === "statement_due");
-    expect(run("2026-12-10", false)[0].message).toContain("pay $500.00 by 2026-12-15");
+    expect(run("2026-12-10", false)[0].message).toContain("pay $500.00 by Dec 15, 2026");
     expect(run("2026-12-10", true)).toHaveLength(0);
     expect(run("2026-12-04", false)).toHaveLength(0);
   });

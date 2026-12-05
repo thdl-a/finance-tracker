@@ -38,21 +38,22 @@ async function activate(id: string) {
 function fail(err: unknown): ActionState {
   if (err instanceof ProfileError) return { error: err.message };
   console.error(err);
-  return { error: "Something went wrong. Check the terminal for details." };
+  return { error: "Something went wrong. Please try again." };
 }
 
 export async function createProfileAction(_: ActionState, fd: FormData): Promise<ActionState> {
   let profile: Profile;
   try {
     const by = birthYear(fd);
-    if (by == null) return { error: "Birth year is required (used for catch-up contribution limits)." };
+    if (by == null) return { error: "Please enter your birth year. It's used for retirement limits (people 50 and over can save extra)." };
     profile = await createProfile({ name: str(fd, "name"), color: color(fd), birthYear: by });
     await activate(profile.id);
   } catch (err) {
     return fail(err);
   }
   revalidatePath("/", "layout");
-  redirect("/");
+  // A brand-new profile has nothing to show yet: go straight to setup.
+  redirect("/setup");
 }
 
 export async function updateProfileAction(_: ActionState, fd: FormData): Promise<ActionState> {

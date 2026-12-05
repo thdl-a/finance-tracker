@@ -3,17 +3,19 @@ import { listBatches } from "@/db/history";
 import { listRestorePoints } from "@/profiles";
 import { requireProfile } from "@/server/profile-context";
 import { createRestorePointAction, deleteRestorePointAction, restoreRestorePointAction } from "@/app/actions/history";
+import { ConfirmButton } from "@/components/confirm-button";
 import { Button, Card, Empty, Input, PageHeader } from "@/components/ui";
 import { RevertButton } from "./revert-button";
+import { PageSkeleton } from "@/components/page-skeleton";
 
 export default function HistoryPage({ searchParams }: { searchParams: Promise<{ blocked?: string }> }) {
   return (
     <>
       <PageHeader
-        title="History & restore"
-        subtitle="Undo any change, or roll the whole profile back to a restore point. Undoing is itself recorded, so you can redo it."
+        title="History & saved copies"
+        subtitle="Undo any single change below, or go back to a saved copy of all your data (a restore point). Make a saved copy before big changes."
       />
-      <Suspense fallback={<p className="text-sm text-slate-500">Loading…</p>}>
+      <Suspense fallback={<PageSkeleton />}>
         <HistoryContent searchParams={searchParams} />
       </Suspense>
     </>
@@ -33,8 +35,7 @@ async function HistoryContent({ searchParams }: { searchParams: Promise<{ blocke
     <div className="grid gap-6 lg:grid-cols-[1fr_22rem]">
       {blocked && !blocked.revertedByBatchId && (
         <p role="alert" className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm lg:col-span-2 dark:bg-amber-950">
-          Couldn&apos;t {blocked.revertOfBatchId ? "redo" : "undo"} “{blocked.label}”: some of its records were changed again later. Use its button below to see
-          what&apos;s in the way and undo it anyway, or leave it.
+          Couldn&apos;t {blocked.revertOfBatchId ? "redo" : "undo"} “{blocked.label}”: some of its records were changed again later. Use its button below to see your options, or leave it.
         </p>
       )}
       <Card title="Changes">
@@ -45,9 +46,9 @@ async function HistoryContent({ searchParams }: { searchParams: Promise<{ blocke
             {batches.map((b) => (
               <li key={b.id} className="flex items-start gap-3 py-3">
                 <div className="min-w-0 flex-1">
-                  <p className={b.revertedByBatchId ? "text-slate-400 line-through" : "font-medium"}>{b.label}</p>
-                  <p className="text-xs text-slate-500">
-                    {when(b.createdAt)} · {b.changeCount} change{b.changeCount === 1 ? "" : "s"} · {b.tables.join(", ").replace(/_/g, " ")}
+                  <p className={b.revertedByBatchId ? "text-slate-500 line-through" : "font-medium"}>{b.label}</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    {when(b.createdAt)} · {b.changeCount} item{b.changeCount === 1 ? "" : "s"} changed
                   </p>
                 </div>
                 {!b.revertedByBatchId && <RevertButton batchId={b.id} label={b.revertOfBatchId ? "Redo" : "Undo"} />}
@@ -57,31 +58,37 @@ async function HistoryContent({ searchParams }: { searchParams: Promise<{ blocke
         )}
       </Card>
 
-      <Card title="Restore points">
+      <Card title="Saved copies">
         <form action={createRestorePointAction} className="mb-4 flex gap-2">
-          <Input name="label" placeholder="Label, e.g. before big update" className="min-w-0 flex-1" />
+          <Input name="label" placeholder="Name it, e.g. before big update" aria-label="Name for saved copy" className="min-w-0 flex-1" />
           <Button>Save</Button>
         </form>
         {points.length === 0 ? (
-          <Empty>None yet. The app also makes them automatically before updates and restores.</Empty>
+          <Empty>None yet. We also save a copy automatically before big changes.</Empty>
         ) : (
           <ul className="grid gap-3">
             {points.map((p) => (
               <li key={p.id} className="rounded-lg border border-slate-200 p-3 text-sm dark:border-slate-800">
                 <p className="font-medium capitalize">{p.label}</p>
-                <p className="text-xs text-slate-500">
-                  {when(p.createdAt)} · {p.kind} · {kb(p.sizeBytes)}
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  {when(p.createdAt)} · {p.kind === "auto" ? "Made automatically" : "You saved this"} · {kb(p.sizeBytes)}
                 </p>
                 <div className="mt-2 flex gap-2">
                   <form action={restoreRestorePointAction}>
                     <input type="hidden" name="id" value={p.id} />
-                    <Button variant="secondary" title="Replaces current data; a restore point of the current state is saved first">
+                    <ConfirmButton
+                      variant="secondary"
+                      title="Replaces your current data. We save a copy of it first, so you can come back."
+                      confirm={`Go back to "${p.label}" from ${when(p.createdAt)}?\n\nThis replaces all your current data with that saved copy. We save a copy of your current data first, so you can switch back.`}
+                    >
                       Restore
-                    </Button>
+                    </ConfirmButton>
                   </form>
                   <form action={deleteRestorePointAction}>
                     <input type="hidden" name="id" value={p.id} />
-                    <Button variant="ghost">Delete</Button>
+                    <ConfirmButton variant="danger-ghost" confirm={`Delete the saved copy "${p.label}"? This can't be undone.`}>
+                      Delete
+                    </ConfirmButton>
                   </form>
                 </div>
               </li>

@@ -3,11 +3,13 @@
 import { useMemo, useState } from "react";
 import { Card, Input } from "@/components/ui";
 import { orderDebts, paymentToPayOffBy, planPayoff, type Strategy } from "@/core/payoff";
-import { addMonths, monthsBetween, type ISODate } from "@/core/dates";
+import { addMonths, formatDate, monthsBetween, type ISODate } from "@/core/dates";
 import { formatMoney, toCents } from "@/core/money";
 import type { DebtItem } from "@/services/debt";
 
 const money = (c: number) => formatMoney(c);
+
+export const STRATEGY_LABEL: Record<Strategy, string> = { avalanche: "Highest interest first", snowball: "Smallest balance first" };
 
 /** "I can add $X/month": minimums only vs minimums + X, per strategy. */
 export function ExtraPanel({ debts, minimumsCents, today }: { debts: DebtItem[]; minimumsCents: number; today: ISODate }) {
@@ -29,31 +31,30 @@ export function ExtraPanel({ debts, minimumsCents, today }: { debts: DebtItem[];
       <label className="flex flex-wrap items-center gap-2 text-sm">
         I can add $
         <Input type="number" min={0} step="1" value={text} onChange={(e) => setText(e.target.value)} className="w-28" aria-label="Extra per month in dollars" />
-        / month on top of minimums ({money(minimumsCents)})
+        a month on top of your minimum payments ({money(minimumsCents)})
       </label>
       <div className="mt-3 grid gap-3 sm:grid-cols-2">
         {rows.map(({ s, base, more, first }) => (
           <div key={s} className="rounded-lg border border-slate-200 p-3 text-sm dark:border-slate-800">
-            <p className="font-medium capitalize">{s}</p>
+            <p className="font-medium">{STRATEGY_LABEL[s]}</p>
             {!more.feasible ? (
-              <p className="mt-1 text-rose-700 dark:text-rose-300">Still not payable at this amount.</p>
+              <p className="mt-1 text-rose-700 dark:text-rose-300">At this amount, interest grows faster than you pay it off. Try a higher amount.</p>
             ) : (
               <dl className="mt-2 grid grid-cols-2 gap-2">
                 <div>
-                  <dt className="text-xs text-slate-500">Debt-free</dt>
-                  <dd className="font-semibold tabular-nums">{addMonths(today, more.months)}</dd>
-                  <dd className="text-xs text-slate-500">{base.feasible ? `was ${addMonths(today, base.months)}` : "minimums never pay it off"}</dd>
+                  <dt className="text-xs text-slate-500 dark:text-slate-400">Debt-free date</dt>
+                  <dd className="font-semibold tabular-nums">{formatDate(addMonths(today, more.months))}</dd>
+                  <dd className="text-xs text-slate-500 dark:text-slate-400">{base.feasible ? `was ${formatDate(addMonths(today, base.months))}` : "minimums never pay it off"}</dd>
                 </div>
                 <div>
-                  <dt className="text-xs text-slate-500">Saved</dt>
+                  <dt className="text-xs text-slate-500 dark:text-slate-400">You&apos;d save</dt>
                   <dd className="font-semibold tabular-nums">
-                    {base.feasible ? `${base.months - more.months} mo · ${money(base.totalInterestCents - more.totalInterestCents)}` : "—"}
+                    {base.feasible ? `${base.months - more.months} months sooner · ${money(base.totalInterestCents - more.totalInterestCents)} less interest` : "—"}
                   </dd>
-                  <dd className="text-xs text-slate-500">months · interest</dd>
                 </div>
               </dl>
             )}
-            {first && <p className="mt-2 text-xs text-slate-500">Extra goes to {first} first.</p>}
+            {first && <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">Extra goes to {first} first.</p>}
           </div>
         ))}
       </div>
@@ -84,9 +85,9 @@ function CardTarget({ card, today }: { card: DebtItem; today: ISODate }) {
     <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 p-3 text-sm dark:border-slate-800">
       <div>
         <p className="font-medium">{card.name}</p>
-        <p className="text-xs text-slate-500">
+        <p className="text-xs text-slate-500 dark:text-slate-400">
           {money(card.balanceCents)}
-          {promoEnd ? ` · promo ends ${promoEnd}` : ""}
+          {promoEnd ? ` · special rate ends ${formatDate(promoEnd)}` : ""}
         </p>
       </div>
       <label className="flex items-center gap-2">
@@ -98,7 +99,7 @@ function CardTarget({ card, today }: { card: DebtItem; today: ISODate }) {
           "Pick a date at least a month out."
         ) : (
           <>
-            Needed <strong>{money(needed)}/mo</strong> vs current minimum {money(card.minPaymentCents)}
+            Pay <strong>{money(needed)} a month</strong> to clear it by then (minimum is {money(card.minPaymentCents)})
           </>
         )}
       </p>

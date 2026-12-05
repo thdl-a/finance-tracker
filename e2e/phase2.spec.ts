@@ -6,7 +6,7 @@ test("bills checklist adds a missing bill and hides it", async ({ page }) => {
   await page.getByLabel("Electric amount").fill("90");
   await page.getByRole("button", { name: "Add Electric" }).click();
   // The suggestion disappears once saved, so there is no inline message to wait for.
-  await expect(page.getByRole("listitem").filter({ hasText: "bill · $90.00 monthly" })).toBeVisible();
+  await expect(page.getByRole("listitem").filter({ hasText: "Bill · $90.00 monthly" })).toBeVisible();
   await expect(page.getByLabel("Electric amount")).toHaveCount(0);
 
   // A yearly bill feeds the dashboard set-aside line.
@@ -14,7 +14,7 @@ test("bills checklist adds a missing bill and hides it", async ({ page }) => {
   await page.getByRole("button", { name: "Add Car registration (yearly)" }).click();
   await expect(page.getByLabel("Car registration (yearly) amount")).toHaveCount(0);
   await page.goto("/");
-  await expect(page.getByText(/Set aside \$10\.00\/mo for non-monthly bills/)).toBeVisible();
+  await expect(page.getByText(/Save \$10\.00 a month for yearly and quarterly bills/)).toBeVisible();
 });
 
 test("set a category budget and see progress on Expenses", async ({ page }) => {
@@ -25,11 +25,11 @@ test("set a category budget and see progress on Expenses", async ({ page }) => {
   await page.getByRole("button", { name: "Add expense" }).click();
   await expect(page.getByText("Expense saved.")).toBeVisible();
 
-  const budgets = page.locator("section", { has: page.getByRole("heading", { name: /^Budgets/ }) });
+  const budgets = page.locator("section", { has: page.getByRole("heading", { name: /^Spending limits/ }) });
   await budgets.locator('select[name="category"]').selectOption("dining");
   await budgets.locator('input[name="limit"]').fill("100");
   await budgets.getByRole("button", { name: "Set budget" }).click();
-  await expect(page.getByText("Budget saved.")).toBeVisible();
+  await expect(page.getByText("Spending limit saved.")).toBeVisible();
   await expect(budgets).toContainText("$85.00 of $100.00");
   await expect(budgets.getByRole("progressbar", { name: /Dining & restaurants budget used/ })).toHaveAttribute("aria-valuenow", "85");
 

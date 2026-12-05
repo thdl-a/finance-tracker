@@ -114,7 +114,7 @@ export function ImportFlow({ accounts, maxBytes }: { accounts: AccountOption[]; 
       <Card title="Import complete">
         <p className="text-lg font-medium">{outcome.inserted === 0 ? "Nothing new to import." : outcome.label}</p>
         <ul className="mt-2 grid gap-1 text-sm text-slate-600 dark:text-slate-300">
-          <li>{outcome.inserted} transaction{outcome.inserted === 1 ? "" : "s"} added</li>
+          <li>{outcome.inserted} spending row{outcome.inserted === 1 ? "" : "s"} added</li>
           <li>{outcome.duplicatesSkipped} already imported (skipped)</li>
           {outcome.errors > 0 && <li>{outcome.errors} unreadable row{outcome.errors === 1 ? "" : "s"} skipped</li>}
         </ul>
@@ -160,8 +160,8 @@ export function ImportFlow({ accounts, maxBytes }: { accounts: AccountOption[]; 
               </option>
             ))}
           </Select>
-          <span className="text-xs text-slate-500">
-            Used to spot transactions you already imported for this account, so re-importing an overlapping file is safe.
+          <span className="text-xs text-slate-500 dark:text-slate-400">
+            Used to spot spending you already imported for this account, so re-importing an overlapping file is safe.
           </span>
         </label>
       </Card>
@@ -177,8 +177,8 @@ export function ImportFlow({ accounts, maxBytes }: { accounts: AccountOption[]; 
               className="text-sm file:mr-3 file:rounded-lg file:border file:border-slate-300 file:bg-white file:px-3 file:py-1.5 file:text-sm dark:file:border-slate-700 dark:file:bg-slate-900"
             />
             {file && (
-              <span className="text-sm text-slate-500">
-                {file.name} · {file.text.length.toLocaleString("en-US")} characters
+              <span className="text-sm text-slate-500 dark:text-slate-400">
+                {file.name}
               </span>
             )}
           </div>
@@ -200,7 +200,7 @@ export function ImportFlow({ accounts, maxBytes }: { accounts: AccountOption[]; 
             </div>
           </details>
           {error && <p className="text-sm text-rose-600">{error}</p>}
-          {pending && !loaded && <p className="text-sm text-slate-500">Reading file…</p>}
+          {pending && !loaded && <p className="text-sm text-slate-500 dark:text-slate-400">Reading file…</p>}
         </div>
       </Card>
 
@@ -210,31 +210,29 @@ export function ImportFlow({ accounts, maxBytes }: { accounts: AccountOption[]; 
             <div className="flex flex-wrap items-center gap-3 text-sm">
               {choice === "auto" && detection?.presetId ? (
                 <p>
-                  Detected <span className="font-medium">{detection.presetLabel}</span>{" "}
-                  <span className="text-slate-500">({Math.round(detection.confidence * 100)}% match)</span>
-                  {detection.ambiguous && <span className="ml-2 text-amber-700 dark:text-amber-400">Another format looks similar; check the preview.</span>}
+                  Looks like <span className="font-medium">{detection.presetLabel}</span>.
+                  {detection.ambiguous && <span className="ml-2 text-amber-700 dark:text-amber-400">Another layout looks similar, so check the preview.</span>}
                 </p>
               ) : choice === "auto" ? (
                 <p className="text-amber-700 dark:text-amber-400">
-                  We did not recognise this file&apos;s format
-                  {detection && detection.confidence > 0 ? ` (best guess only ${Math.round(detection.confidence * 100)}%)` : ""}. Tell us which columns to use below.
+                  We didn&apos;t recognise this file&apos;s layout. Tell us which columns to use below.
                 </p>
               ) : null}
               <label className="flex items-center gap-2">
-                <span className="text-slate-500">Format</span>
-                <Select value={choice} onChange={(e) => onChoice(e.target.value as FormatChoice)}>
+                <span className="text-slate-500 dark:text-slate-400">Format</span>
+                <Select value={choice} aria-label="File format" onChange={(e) => onChoice(e.target.value as FormatChoice)}>
                   <option value="auto">Auto-detect</option>
                   {loaded.presets.map((p) => (
                     <option key={p.id} value={`preset:${p.id}`}>
                       {p.label}
                     </option>
                   ))}
-                  <option value="manual">Map columns manually</option>
+                  <option value="manual">Let me pick the columns</option>
                 </Select>
               </label>
             </div>
 
-            {loaded.problem && !needsMapping && <p className="text-sm text-rose-600">{loaded.problem} Pick another format or map the columns manually.</p>}
+            {loaded.problem && !needsMapping && <p className="text-sm text-rose-600">{loaded.problem} Pick another format or choose the columns yourself.</p>}
 
             {needsMapping && (
               <div className="grid gap-4">
@@ -303,7 +301,7 @@ export function ImportFlow({ accounts, maxBytes }: { accounts: AccountOption[]; 
             <PreviewTable preview={preview_} />
             <div className="flex flex-wrap items-center gap-3">
               <Button onClick={onCommit} disabled={pending || preview_.counts.new === 0}>
-                {pending ? "Working…" : preview_.counts.new === 0 ? "Nothing new to import" : `Import ${preview_.counts.new} transaction${preview_.counts.new === 1 ? "" : "s"}`}
+                {pending ? "Working…" : preview_.counts.new === 0 ? "Nothing new to import" : `Import ${preview_.counts.new} row${preview_.counts.new === 1 ? "" : "s"}`}
               </Button>
               <Button variant="ghost" onClick={reset} disabled={pending}>
                 Cancel

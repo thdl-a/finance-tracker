@@ -8,16 +8,17 @@ import { ActionForm } from "@/components/action-form";
 import { MoneyField, SelectField } from "@/components/field";
 import { ExpenseForm } from "./expense-form";
 import { DeleteExpenseButton } from "./delete-button";
-import { Button, Card, Empty, Input, PageHeader, Select } from "@/components/ui";
+import { Button, ButtonLink, Card, Empty, Input, PageHeader, Select } from "@/components/ui";
 import { CATEGORIES, categoryLabel } from "@/core/categories";
-import { addMonths, today as todayFn } from "@/core/dates";
+import { addMonths, formatDate, formatMonth, today as todayFn } from "@/core/dates";
 import { formatMoney } from "@/core/money";
+import { PageSkeleton } from "@/components/page-skeleton";
 
 export default function ExpensesPage({ searchParams }: PageProps<"/expenses">) {
   return (
     <>
-      <PageHeader title="Expenses" subtitle="Add spending by hand and review everything in a month, imported or manual. Undo from the sidebar or History." />
-      <Suspense fallback={<p className="text-sm text-slate-500">Loading…</p>}>
+      <PageHeader title="Expenses" subtitle="Add what you spent and see where your money went each month. Bills from Setup are already counted — don't add them here." />
+      <Suspense fallback={<PageSkeleton />}>
         <ExpensesContent searchParams={searchParams} />
       </Suspense>
     </>
@@ -45,21 +46,23 @@ async function ExpensesContent({ searchParams }: { searchParams: PageProps<"/exp
   const prev = addMonths(`${month}-01`, -1).slice(0, 7);
   const next = addMonths(`${month}-01`, 1).slice(0, 7);
 
+  if (accounts.length === 0) {
+    return (
+      <Empty action={<ButtonLink href="/setup?step=accounts">Add an account</ButtonLink>}>
+        Track day-to-day spending here. First add the card or bank account you pay with.
+      </Empty>
+    );
+  }
+
   return (
     <div className="grid gap-6">
       <Card title="Add expense">
-        {accounts.length === 0 ? (
-          <Empty>
-            Add a card or bank account in <Link href="/setup" className="underline">Setup</Link> first.
-          </Empty>
-        ) : (
-          <ExpenseForm accounts={accounts.map((a) => ({ id: a.id, name: a.name }))} today={today} />
-        )}
+        <ExpenseForm accounts={accounts.map((a) => ({ id: a.id, name: a.name }))} today={today} />
       </Card>
 
-      <Card title={`Budgets (${month})`}>
+      <Card title={`Spending limits (${formatMonth(month)})`}>
         {budgets.length === 0 ? (
-          <p className="mb-4 text-sm text-slate-500">No budgets yet. Set a monthly limit for a category to see progress here and on the dashboard.</p>
+          <p className="mb-4 text-sm text-slate-500 dark:text-slate-400">No spending limits yet. Pick a category and a monthly amount to see your progress here and on the dashboard.</p>
         ) : (
           <ul className="mb-4 grid gap-3">
             {budgets.map((b) => (
@@ -73,7 +76,7 @@ async function ExpensesContent({ searchParams }: { searchParams: PageProps<"/exp
                     </span>
                     <form action={clearBudgetAction}>
                       <input type="hidden" name="category" value={b.category} />
-                      <button className="text-xs text-slate-400 hover:text-rose-600" aria-label={`Clear ${categoryLabel(b.category)} budget`}>clear</button>
+                      <Button variant="danger-ghost" size="sm" aria-label={`Remove ${categoryLabel(b.category)} spending limit`}>Remove</Button>
                     </form>
                   </span>
                 </div>
@@ -96,17 +99,17 @@ async function ExpensesContent({ searchParams }: { searchParams: PageProps<"/exp
         )}
         <ActionForm action={setBudgetAction} className="flex flex-wrap items-end gap-3">
           <SelectField label="Category" name="category" options={Object.entries(CATEGORIES) as [string, string][]} />
-          <MoneyField label="Monthly limit" name="limit" hint="Leave blank to clear this category's budget" />
+          <MoneyField label="Monthly limit" name="limit" hint="Leave blank to remove this category's limit" />
           <Button variant="secondary">Set budget</Button>
         </ActionForm>
       </Card>
 
       <Card
-        title={`${month} · ${formatMoney(data.totalCents)}`}
+        title={`${formatMonth(month)} · ${formatMoney(data.totalCents)} spent`}
         actions={
           <div className="flex items-center gap-3 text-sm">
-            <Link href={qs(prev)} className="underline">← {prev}</Link>
-            <Link href={qs(next)} className="underline">{next} →</Link>
+            <Link href={qs(prev)} className="underline">← {formatMonth(prev)}</Link>
+            <Link href={qs(next)} className="underline">{formatMonth(next)} →</Link>
           </div>
         }
       >
@@ -128,7 +131,7 @@ async function ExpensesContent({ searchParams }: { searchParams: PageProps<"/exp
         </form>
 
         {data.rows.length === 0 ? (
-          <Empty>No transactions this month.</Empty>
+          <Empty>No spending recorded for {formatMonth(month)}. Add some above, or import a file from your bank.</Empty>
         ) : (
           <div className="grid gap-6 lg:grid-cols-[1fr_16rem]">
             <ul className="divide-y divide-slate-200 dark:divide-slate-800">
@@ -137,9 +140,9 @@ async function ExpensesContent({ searchParams }: { searchParams: PageProps<"/exp
                   <div className="flex items-center gap-3">
                     <div className="min-w-0 flex-1">
                       <p className="truncate font-medium">{t.description || t.merchant || categoryLabel(t.category)}</p>
-                      <p className="text-xs text-slate-500">
-                        {t.date} · {categoryLabel(t.category)} · {t.accountId ? (accountName.get(t.accountId) ?? "Account") : "No account"} ·{" "}
-                        {t.source === "manual" ? "manual" : "imported"}
+                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                        {formatDate(t.date)} · {categoryLabel(t.category)} · {t.accountId ? (accountName.get(t.accountId) ?? "Account") : "No account"} ·{" "}
+                        {t.source === "manual" ? "added by you" : "from bank file"}
                         {t.notes ? ` · ${t.notes}` : ""}
                       </p>
                     </div>
@@ -148,7 +151,7 @@ async function ExpensesContent({ searchParams }: { searchParams: PageProps<"/exp
                   </div>
                   {t.source === "manual" && t.accountId ? (
                     <details className="mt-2">
-                      <summary className="cursor-pointer text-xs text-slate-500">Edit</summary>
+                      <summary className="inline-flex cursor-pointer rounded-lg border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800">Edit</summary>
                       <div className="mt-2">
                         <ExpenseForm
                           accounts={accounts.map((a) => ({ id: a.id, name: a.name }))}
@@ -166,13 +169,13 @@ async function ExpensesContent({ searchParams }: { searchParams: PageProps<"/exp
                       </div>
                     </details>
                   ) : t.source !== "manual" ? (
-                    <p className="mt-1 text-xs text-slate-400">Imported rows can&apos;t be edited, only deleted (re-importing the file would bring it back).</p>
+                    <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">This came from a bank file, so it can&apos;t be edited. You can delete it.</p>
                   ) : null}
                 </li>
               ))}
             </ul>
             <aside>
-              <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">By category</h3>
+              <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">By category</h3>
               <ul className="grid gap-1 text-sm">
                 {data.totalsByCategory.map((c) => (
                   <li key={c.category} className="flex justify-between gap-2">

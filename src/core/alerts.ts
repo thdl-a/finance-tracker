@@ -1,7 +1,8 @@
 /** Rule-based alerts derived from current data. Pure: give it the facts and today's date. */
 import { deferredInterestCharge, deferredPromoMonths } from "./payoff";
 import { statementPayment } from "./statements";
-import { daysBetween, monthsBetween, nextDayOfMonth, type ISODate } from "./dates";
+import { categoryLabel } from "./categories";
+import { daysBetween, formatDate, monthsBetween, nextDayOfMonth, type ISODate } from "./dates";
 
 export type Severity = "info" | "warning" | "critical";
 
@@ -74,15 +75,16 @@ export function buildAlerts(i: AlertInputs): Alert[] {
     const daysLeft = daysBetween(today, deadline);
     const live = startsIn <= 0;
     const losing = live && a.retroactive === false;
-    const by = a.activateBy ? ` by ${a.activateBy}` : "";
+    const by = a.activateBy ? ` by ${formatDate(a.activateBy)}` : "";
+    const cat = categoryLabel(a.category);
     alerts.push({
       kind: "activation",
       severity: losing || (live && daysLeft <= 7) ? "critical" : "warning",
       message: losing
-        ? `${a.cardName}: activate now — ${a.category} 5% only counts from the day you activate`
+        ? `${a.cardName}: turn on your 5% ${cat} bonus now — it only counts from the day you turn it on`
         : live
-          ? `${a.cardName}: ${a.category} bonus is live but not activated — activate${by}`
-          : `${a.cardName}: activate ${a.category} bonus${by} (starts in ${startsIn} days)`,
+          ? `${a.cardName}: your ${cat} bonus has started but isn't turned on yet — turn it on${by}`
+          : `${a.cardName}: turn on your 5% ${cat} bonus${by} (it starts in ${startsIn} days)`,
       date: a.activateBy ?? a.startsOn,
       refId: a.ruleId,
     });
@@ -96,7 +98,7 @@ export function buildAlerts(i: AlertInputs): Alert[] {
       alerts.push({
         kind: "intro_apr_ending",
         severity: days <= 14 ? "critical" : "warning",
-        message: `${p.cardName}: promo APR ends in ${days} days with ${money(owed)} ${p.balanceCents != null ? "still on the promo" : "balance"}`,
+        message: `${p.cardName}: your 0% rate ends in ${days} days — pay off ${money(owed)} before then to avoid interest`,
         date: p.endsOn,
         refId: p.id,
       });
@@ -112,8 +114,8 @@ export function buildAlerts(i: AlertInputs): Alert[] {
         kind: "deferred_interest",
         severity: days <= 30 ? "critical" : "warning",
         message:
-          `${p.cardName}: pay off ${money(owed)} of financing by ${p.endsOn} (${days} days, about ${money(Math.ceil(owed / monthsLeft))}/mo)` +
-          (charge ? ` or about ${money(charge)} of back-interest is charged` : " or deferred interest is charged"),
+          `${p.cardName}: pay off ${money(owed)} of financing by ${formatDate(p.endsOn)} (${days} days, about ${money(Math.ceil(owed / monthsLeft))}/mo)` +
+          (charge ? ` or about ${money(charge)} of interest is added all at once` : " or all the interest from the start is added at once"),
         date: p.endsOn,
         refId: p.id,
       });
@@ -124,7 +126,7 @@ export function buildAlerts(i: AlertInputs): Alert[] {
         alerts.push({
           kind: "signup_bonus",
           severity: days <= 7 ? "critical" : "warning",
-          message: `${p.cardName}: spend ${money(left)} more in ${days} days for the sign-up bonus`,
+          message: `${p.cardName}: spend ${money(left)} more in the next ${days} days to get the sign-up bonus`,
           date: p.endsOn,
           refId: p.id,
         });
@@ -141,8 +143,8 @@ export function buildAlerts(i: AlertInputs): Alert[] {
         severity: stmt.daysLeft <= 2 ? "critical" : "warning",
         message: `${c.name}: ${
           stmt.payInFull || stmt.minimumCents >= stmt.amountCents
-            ? `pay ${money(stmt.amountCents)} by ${stmt.dueDate} to avoid interest`
-            : `pay at least ${money(stmt.minimumCents)} by ${stmt.dueDate} (${money(stmt.amountCents)} avoids interest)`
+            ? `pay ${money(stmt.amountCents)} by ${formatDate(stmt.dueDate)} to avoid interest`
+            : `pay at least ${money(stmt.minimumCents)} by ${formatDate(stmt.dueDate)} (${money(stmt.amountCents)} avoids interest)`
         } (${stmt.daysLeft === 0 ? "due today" : `${stmt.daysLeft} days left`})`,
         date: stmt.dueDate,
         refId: c.id,
@@ -165,7 +167,7 @@ export function buildAlerts(i: AlertInputs): Alert[] {
       alerts.push({
         kind: "utilization",
         severity: c.balanceCents / c.creditLimitCents >= 0.5 ? "warning" : "info",
-        message: `${c.name}: ${Math.round((c.balanceCents / c.creditLimitCents) * 100)}% utilization`,
+        message: `${c.name}: you're using ${Math.round((c.balanceCents / c.creditLimitCents) * 100)}% of your limit — under 30% is better for your credit score`,
         refId: c.id,
       });
     }
@@ -178,7 +180,7 @@ export function buildAlerts(i: AlertInputs): Alert[] {
       alerts.push({
         kind: "subscription_charge",
         severity: "info",
-        message: `${r.name}: ${money(r.amountCents)} charges ${days === 0 ? "today" : `in ${days} days`}`,
+        message: `${r.name} will charge ${money(r.amountCents)} ${days === 0 ? "today" : `in ${days} days`}`,
         date: r.nextChargeOn,
         refId: r.id,
       });

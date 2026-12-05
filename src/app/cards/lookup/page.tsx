@@ -2,15 +2,16 @@ import { Suspense } from "react";
 import { requireProfile } from "@/server/profile-context";
 import { PageHeader } from "@/components/ui";
 import { LookupClient } from "./lookup-client";
+import { PageSkeleton } from "@/components/page-skeleton";
 
 export default function CardLookupPage() {
   return (
     <>
       <PageHeader
-        title="Add a card product"
-        subtitle="Look up a card's current rewards with Claude, review and edit the draft, then approve it. Nothing is saved until you do."
+        title="Find a card's rewards"
+        subtitle="Look up a card's current rewards, review and edit the draft, then approve it. Nothing is saved until you do."
       />
-      <Suspense fallback={<p className="text-sm text-slate-500">Loading…</p>}>
+      <Suspense fallback={<PageSkeleton />}>
         <LookupContent />
       </Suspense>
     </>

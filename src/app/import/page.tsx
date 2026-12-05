@@ -1,20 +1,25 @@
-import Link from "next/link";
 import { Suspense } from "react";
 import { asc, eq } from "drizzle-orm";
 import { accounts } from "@/db/schema";
 import { requireProfile } from "@/server/profile-context";
-import { Empty, PageHeader } from "@/components/ui";
+import { ButtonLink, Disclosure, Empty, PageHeader } from "@/components/ui";
 import { MAX_IMPORT_BYTES } from "@/services/import";
 import { ImportFlow } from "./import-flow";
+import { PageSkeleton } from "@/components/page-skeleton";
 
 export default function ImportPage() {
   return (
     <>
       <PageHeader
-        title="Import transactions"
-        subtitle="Upload a CSV exported from your bank or card issuer. The file is read in your browser and is never saved; only the parsed transactions are stored, and the whole import can be undone from History."
+        title="Import spending"
+        subtitle="Optional — saves typing. On your bank's website find 'Download transactions', choose CSV, then add the file here."
       />
-      <Suspense fallback={<p className="text-sm text-slate-500">Loading…</p>}>
+      <Disclosure summary="How this works" className="mb-6">
+        <p className="text-sm text-slate-600 dark:text-slate-300">
+          The file is read in your browser and is never saved. Only the spending rows in it are stored, rows you already imported are skipped, and the whole import can be undone from History.
+        </p>
+      </Disclosure>
+      <Suspense fallback={<PageSkeleton />}>
         <ImportContent />
       </Suspense>
     </>
@@ -31,12 +36,9 @@ async function ImportContent() {
 
   if (usable.length === 0) {
     return (
-      <Empty>
-        {rows.length === 0 ? "You have no accounts yet. " : "You have no USD card or bank accounts to import into. "}
-        <Link href="/setup" className="font-medium underline">
-          Add an account in Setup
-        </Link>{" "}
-        first, then come back to import its transactions.
+      <Empty action={<ButtonLink href="/setup?step=accounts">Add an account</ButtonLink>}>
+        {rows.length === 0 ? "You have no accounts yet. " : "You have no US-dollar card or bank accounts to import into. "}
+        Add one first, then come back to import its spending.
       </Empty>
     );
   }

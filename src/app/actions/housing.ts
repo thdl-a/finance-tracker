@@ -1,25 +1,11 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { ZodError } from "zod";
-import { toCents } from "@/core/money";
+import { friendlyError, int, money, pct, required, s } from "@/server/form-data";
 import { requireProfile } from "@/server/profile-context";
 import { saveHousing, type HousingInput } from "@/services/housing";
 
 export type ActionState = { error?: string; ok?: string } | undefined;
-
-const s = (fd: FormData, k: string) => {
-  const v = String(fd.get(k) ?? "").trim();
-  return v === "" ? null : v;
-};
-const money = (fd: FormData, k: string) => (s(fd, k) === null ? null : toCents(s(fd, k)!));
-const int = (fd: FormData, k: string) => (s(fd, k) === null ? null : Number(s(fd, k)));
-
-function message(err: unknown): string {
-  if (err instanceof ZodError) return err.issues.map((i) => `${i.path.join(".") || "input"}: ${i.message}`).join("; ");
-  if (err instanceof Error) return err.message;
-  return "Something went wrong.";
-}
 
 export async function saveHousingAction(_: ActionState, fd: FormData): Promise<ActionState> {
   const { db } = await requireProfile();
@@ -35,8 +21,8 @@ export async function saveHousingAction(_: ActionState, fd: FormData): Promise<A
             ? {
                 name: s(fd, "mortgageName") ?? "Mortgage",
                 balanceCents: mortgageBalance,
-                rate: s(fd, "mortgageRate") === null ? -1 : Number(s(fd, "mortgageRate")) / 100,
-                monthlyPaymentCents: money(fd, "mortgagePayment") ?? -1,
+                rate: required(pct(fd, "mortgageRate"), "mortgageRate"),
+                monthlyPaymentCents: required(money(fd, "mortgagePayment"), "mortgagePayment"),
                 termMonths: int(fd, "mortgageTermMonths"),
               }
             : null,
@@ -49,7 +35,7 @@ export async function saveHousingAction(_: ActionState, fd: FormData): Promise<A
     } else {
       input = {
         mode: "rent",
-        monthlyRentCents: money(fd, "rent") ?? -1,
+        monthlyRentCents: required(money(fd, "rent"), "rent"),
         rentersInsuranceMonthlyCents: money(fd, "rentersInsurance"),
         leaseEndsOn: s(fd, "leaseEndsOn"),
         paidWithAccountId: int(fd, "paidWithAccountId"),
@@ -57,8 +43,8 @@ export async function saveHousingAction(_: ActionState, fd: FormData): Promise<A
     }
     await saveHousing(db, input);
   } catch (err) {
-    return { error: message(err) };
+    return { error: friendlyError(err) };
   }
   revalidatePath("/", "layout");
-  return { ok: "Housing saved. You can undo it from the sidebar or History." };
+  return { ok: "Housing saved. Changed your mind? Use Undo in the sidebar." };
 }
