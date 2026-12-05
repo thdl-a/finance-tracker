@@ -5,10 +5,10 @@ import type { DB } from "@/db/client";
 import { recordChanges } from "@/db/history";
 import { appSettings, cardPromotions, categoryBudgets, incomeSources, paycheckAdjustments, transactions } from "@/db/schema";
 import { containsWord, setAside } from "@/core/bills";
-import { addDays, addMonths, advance, formatMonth, nextDayOfMonth, rollForward, today as todayFn, type Frequency, type ISODate } from "@/core/dates";
+import { addDays, addMonths, advance, formatDate, formatMonth, nextDayOfMonth, rollForward, today as todayFn, type Frequency, type ISODate } from "@/core/dates";
 import { formatMoney } from "@/core/money";
 import { buildPlan, DEFAULT_PLAN_SETTINGS, paycheckOn, type PlanIncome, type PlanInput, type PlanScheduled, type PlanSettings, type PlanView } from "@/core/plan";
-import { cardMinimumDue, statementPayment } from "@/core/statements";
+import { cardMinimumDue, nextStatementAfter, statementPayment } from "@/core/statements";
 import { buildDebts } from "./debt";
 import { loadOverview } from "./overview";
 import { loadRetirement } from "./retirement";
@@ -222,6 +222,22 @@ export async function loadPlanInput(db: DB, opts: { today?: ISODate; birthYear?:
     const autopay = c.autopay ? " (autopay)" : "";
     const min = cardMinimumDue({ ...c, balanceCents: bal });
     const sp = statementPayment({ ...c, balanceCents: bal, today });
+    // A $0 statement: nothing due this cycle; what's on the card now is due after the next statement closes.
+    if (c.statementBalanceCents === 0 && c.statementDate) {
+      const next = nextStatementAfter(c.statementDate, c.statementDay, c.dueDay, today);
+      scheduled.push({
+        name: c.account.name,
+        kind: "card",
+        next: next.dueDate,
+        frequency: "monthly",
+        amountCents: payInFull ? (bal > 0 ? bal : null) : bal > 0 ? min : null,
+        estimated: bal > 0,
+        laterAmountCents: payInFull ? null : min,
+        minimumCents: min,
+        detail: `${payInFull ? "About your current balance" : "Estimated minimum"}; last statement was $0, next one closes ${formatDate(next.closeDate, { year: false })}${autopay}`,
+      });
+      continue;
+    }
     // No statement entered yet: estimate from the current balance.
     scheduled.push({
       name: c.account.name,

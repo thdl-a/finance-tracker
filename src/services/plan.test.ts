@@ -218,6 +218,17 @@ describe("0% offers", () => {
     await expect(setPromoSetAside(db, promoId, -1)).rejects.toThrow(/\$0 or more/);
   });
 
+  it("after a $0 statement, new charges are due after the next statement, not this cycle", async () => {
+    const db = await freshDb();
+    await addIncome(db, { name: "Job", payFrequency: "biweekly", nextPayday: "2026-12-11", netPerPaycheckCents: 200_000 });
+    await addCreditCard(db, { nickname: "Quiet", last4: "4444", balanceCents: 30_000, statementBalanceCents: 0, creditLimitCents: 300_000, apr: 0.25, statementDay: 28, dueDay: 22, payStrategy: "statement_full", asOf: "2026-12-01" });
+    const input = await loadPlanInput(db, { today: TODAY });
+    expect(input.scheduled[0]).toMatchObject({ name: "Quiet", next: "2027-01-22", amountCents: 30_000, estimated: true });
+    const plan = await loadPlan(db, "paycheck", { today: TODAY });
+    expect(plan.periods[0].dues.some((d) => d.name === "Quiet")).toBe(false); // Dec 11 – 23
+    expect(plan.periods[0].fixed.some((f) => f.key === "cards")).toBe(false);
+  });
+
   it("with no statement entered, a pay-in-full card shows about its current balance", async () => {
     const db = await freshDb();
     await addCreditCard(db, { nickname: "Full", last4: "3333", balanceCents: 45_000, creditLimitCents: 300_000, apr: 0.25, dueDay: 20, payStrategy: "statement_full", asOf: "2026-12-01" });

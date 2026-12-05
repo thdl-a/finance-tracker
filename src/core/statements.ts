@@ -21,6 +21,21 @@ export function statementDueDate(statementDate: ISODate, dueDay: number): ISODat
   return nextDayOfMonth(addDays(statementDate, 1), dueDay);
 }
 
+/**
+ * After a $0 statement nothing is due that cycle: the next payment is due after the next statement
+ * closes. Returns that statement's close and due dates (the first due date on or after `today`).
+ */
+export function nextStatementAfter(statementDate: ISODate, statementDay: number | null | undefined, dueDay: number, today: ISODate): { closeDate: ISODate; dueDate: ISODate } {
+  const day = statementDay ?? Number(statementDate.slice(8, 10));
+  let close = statementDate;
+  for (let i = 0; i < 24; i++) {
+    close = nextDayOfMonth(addDays(close, 1), day);
+    const dueDate = statementDueDate(close, dueDay);
+    if (dueDate >= today) return { closeDate: close, dueDate };
+  }
+  return { closeDate: close, dueDate: statementDueDate(close, dueDay) };
+}
+
 /** Floor most issuers use for the minimum due (or the whole balance when it is smaller). */
 export const MIN_PAYMENT_FLOOR_CENTS = 2_500;
 
