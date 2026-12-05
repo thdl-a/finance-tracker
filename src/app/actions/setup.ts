@@ -62,6 +62,8 @@ export async function addIncomeAction(_: ActionState, fd: FormData): Promise<Act
       taxesCents: money(fd, "taxes"),
       otherDeductionsCents: money(fd, "otherDeductions"),
       depositAccountId: int(fd, "depositAccountId"),
+      startDate: s(fd, "startDate"),
+      paydayShift: (s(fd, "paydayShift") ?? "before") as "before",
     };
     return id ? updateIncome(db, id, v) : addIncome(db, v);
   });

@@ -1,9 +1,9 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { friendlyError, money, pct, required, s } from "@/server/form-data";
+import { friendlyError, int, money, pct, required, s } from "@/server/form-data";
 import { requireProfile } from "@/server/profile-context";
-import { savePlanSettings } from "@/services/plan";
+import { removePaycheckAdjustment, savePlanSettings, setPaycheckAdjustment } from "@/services/plan";
 import type { ActionState } from "./setup";
 
 /** Plan settings: expected return (%), cushion and emergency-fund months, optional own spending figure. */
@@ -27,4 +27,29 @@ export async function savePlanSettingsAction(_: ActionState, fd: FormData): Prom
   }
   revalidatePath("/", "layout");
   return { ok: "Plan settings saved. Changed your mind? Use Undo in the sidebar." };
+}
+
+/** One-time take-home amount for one payday. Fields: `incomeSourceId`, `payDate` (scheduled), `amount`, `note`. */
+export async function setPaycheckAdjustmentAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const { db } = await requireProfile();
+  try {
+    const payDate = s(fd, "payDate");
+    if (!payDate) throw new Error("Pick which payday this is for.");
+    await setPaycheckAdjustment(db, {
+      incomeSourceId: required(int(fd, "incomeSourceId"), "incomeSourceId"),
+      payDate,
+      netCents: required(money(fd, "amount"), "amount"),
+      note: s(fd, "note"),
+    });
+  } catch (err) {
+    return { error: friendlyError(err) };
+  }
+  revalidatePath("/", "layout");
+  return { ok: "Paycheck amount saved. Changed your mind? Use Undo in the sidebar." };
+}
+
+export async function removePaycheckAdjustmentAction(fd: FormData) {
+  const { db } = await requireProfile();
+  await removePaycheckAdjustment(db, Number(fd.get("id")));
+  revalidatePath("/", "layout");
 }

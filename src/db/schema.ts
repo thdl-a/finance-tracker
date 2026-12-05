@@ -268,7 +268,29 @@ export const incomeSources = sqliteTable("income_sources", {
   otherDeductionsCents: integer("other_deductions_cents"),
   depositAccountId: integer("deposit_account_id").references(() => accounts.id),
   active: integer("active", { mode: "boolean" }).notNull().default(true),
+  /** First day of work, when it's recent: the first paycheck only covers the days worked. */
+  startDate: text("start_date"),
+  /** When a payday lands on a weekend or federal holiday: paid the business day before, after, or that day anyway. */
+  paydayShift: text("payday_shift", { enum: ["before", "after", "none"] }).notNull().default("before"),
 });
+
+/**
+ * A one-time take-home amount for one payday (unpaid time off, overtime, a bonus, a final or first
+ * paycheck). `payDate` is the regular scheduled payday, before any weekend/holiday move.
+ */
+export const paycheckAdjustments = sqliteTable(
+  "paycheck_adjustments",
+  {
+    id: id(),
+    incomeSourceId: integer("income_source_id")
+      .notNull()
+      .references(() => incomeSources.id, { onDelete: "cascade" }),
+    payDate: text("pay_date").notNull(),
+    netCents: integer("net_cents").notNull(),
+    note: text("note"),
+  },
+  (t) => [uniqueIndex("paycheck_adjustments_income_date").on(t.incomeSourceId, t.payDate)],
+);
 
 export const paychecks = sqliteTable("paychecks", {
   id: id(),

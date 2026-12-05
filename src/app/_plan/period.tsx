@@ -68,6 +68,14 @@ export function PeriodPlan({ p, view }: { p: PlanPeriod; view: "paycheck" | "mon
           </p>
           <p className="text-2xl font-semibold tabular-nums">{formatMoney(p.incomeCents)}</p>
         </div>
+        {p.incomeParts
+          .filter((x) => x.note)
+          .map((x) => (
+            <p key={`${x.name}-${x.scheduled}`} className="mt-1 text-sm text-amber-800 dark:text-amber-300">
+              {x.name}: {x.note}
+              {x.amountCents !== x.regularCents && ` (usually ${formatMoney(x.regularCents)})`}.
+            </p>
+          ))}
         {p.incomeCents > 0 && (
           <div className="mt-2 flex h-2.5 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800" aria-hidden>
             <div className="bg-slate-400 dark:bg-slate-500" style={{ width: `${pctOf(p.fixedCents)}%` }} />

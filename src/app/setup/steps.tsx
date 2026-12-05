@@ -19,6 +19,7 @@ import { formatDate, today } from "@/core/dates";
 import { formatMoney, formatPct } from "@/core/money";
 import type { Overview } from "@/services/overview";
 import { Choice } from "./choice";
+import { UpcomingPaychecks } from "./paychecks";
 import { LoanFields } from "./loan-fields";
 import {
   ACCOUNT_TYPE_LABEL,
@@ -72,7 +73,7 @@ function IncomeForm({ income, o }: { income?: Overview["income"][number]; o: Ove
   const depositOptions = accountOptions(o, ["checking", "savings", "hysa"]);
   const hasMore = Boolean(
     income &&
-      (income.grossAnnualCents || income.payLagDays || income.pretax401kCents || income.roth401kCents || income.healthCents || income.hsaFsaCents || income.taxesCents || income.otherDeductionsCents),
+      (income.grossAnnualCents || income.payLagDays || income.paydayShift !== "before" || income.pretax401kCents || income.roth401kCents || income.healthCents || income.hsaFsaCents || income.taxesCents || income.otherDeductionsCents),
   );
   return (
     <ActionForm action={addIncomeAction} resetOnSuccess={!editing} className="grid gap-4">
@@ -86,7 +87,22 @@ function IncomeForm({ income, o }: { income?: Overview["income"][number]; o: Ove
         <p className="mb-3 text-sm font-medium text-slate-900 dark:text-slate-100">Your plan lines up with your paydays, so these two matter most.</p>
         <div className="grid gap-3 sm:grid-cols-2">
           <SelectField label="Pay frequency" name="frequency" defaultValue={income?.payFrequency ?? "biweekly"} options={[...PAY_FREQUENCY_OPTIONS]} />
-          <DateField label="Next payday" name="nextPayday" defaultValue={income?.nextPayday} fromYear={year() - 1} toYear={year() + 1} hint="The next date money lands in your account" />
+          <DateField
+            label="Next payday"
+            name="nextPayday"
+            defaultValue={income?.nextPayday}
+            fromYear={year() - 1}
+            toYear={year() + 1}
+            hint="Your regular payday. If it falls on a holiday, enter the usual date; the plan moves it for you."
+          />
+          <DateField
+            label="Job start date (only if you started recently)"
+            name="startDate"
+            defaultValue={income?.startDate}
+            fromYear={year() - 1}
+            toYear={year() + 1}
+            hint="Your first paycheck only covers the weekdays you worked, so the plan counts less for it. Also set 'Does each paycheck cover work from an earlier week?' under More options."
+          />
         </div>
       </div>
       <div className="grid gap-1">
@@ -115,6 +131,13 @@ function IncomeForm({ income, o }: { income?: Overview["income"][number]; o: Ove
               defaultValue={String(income?.payLagDays ?? 0)}
               options={[["0", "No — it covers up to payday"], ["7", "Yes — 1 week behind"], ["14", "Yes — 2 weeks behind"]]}
               hint="Choose '1 week behind' if your paycheck covers work through the week before payday"
+            />
+            <SelectField
+              label="If payday is on a weekend or holiday, you're paid"
+              name="paydayShift"
+              defaultValue={income?.paydayShift ?? "before"}
+              options={[["before", "The business day before (most common)"], ["after", "The business day after"], ["none", "That day anyway"]]}
+              hint="Federal holidays are built in, e.g. Christmas on a Friday means Thursday."
             />
           </div>
           <fieldset className="grid gap-3">
@@ -152,6 +175,7 @@ export function IncomeStep({ o, edit }: StepProps) {
               i.nextPayday ? `next payday ${formatDate(i.nextPayday)}` : null,
               i.depositAccountId ? `deposited into ${o.accounts.find((a) => a.id === i.depositAccountId)?.name ?? "an account"}` : null,
               i.payLagDays ? `each paycheck is ${LAG_LABEL[i.payLagDays] ?? `${i.payLagDays} days`} behind` : null,
+              i.startDate ? `started ${formatDate(i.startDate)}` : null,
             ]
               .filter(Boolean)
               .join(" · "),
@@ -172,6 +196,7 @@ export function IncomeStep({ o, edit }: StepProps) {
           }))}
         />
       </Card>
+      {!editing && o.income.some((i) => (i.netPerPaycheckCents ?? 0) > 0) && <UpcomingPaychecks income={o.income} />}
       {!editing && (
         <Card title="Add income">
           <IncomeForm o={o} />

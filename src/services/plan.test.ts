@@ -193,3 +193,37 @@ describe("setup progress", () => {
     expect(await loadSetupProgress(db)).toMatchObject({ doneCount: 2, nextStep: "housing", skipped: ["income"] });
   });
 });
+
+describe("paycheck timing", () => {
+  it("saves a start date and holiday rule, lists upcoming paychecks, and sets/removes one-time amounts", async () => {
+    const { upcomingPaychecks, setPaycheckAdjustment, removePaycheckAdjustment } = await import("./plan");
+    const db = await freshDb();
+    const inc = (
+      await addIncome(db, { name: "Job", payFrequency: "biweekly", nextPayday: "2026-12-11", netPerPaycheckCents: 200_000, startDate: "2026-11-30", payLagDays: 7 })
+    ).result;
+    expect(inc).toMatchObject({ startDate: "2026-11-30", paydayShift: "before" });
+    let checks = await upcomingPaychecks(db, inc.id, TODAY, 3);
+    expect(checks.map((c) => [c.date, c.amountCents])).toEqual([
+      ["2026-12-11", 100_000],
+      ["2026-12-24", 200_000],
+      ["2027-01-08", 200_000],
+    ]);
+    const { batchId } = await setPaycheckAdjustment(db, { incomeSourceId: inc.id, payDate: "2026-12-25", netCents: 250_000, note: "holiday bonus" });
+    checks = await upcomingPaychecks(db, inc.id, TODAY, 3);
+    expect(checks[1]).toMatchObject({ date: "2026-12-24", amountCents: 250_000, note: "holiday bonus; moved from Dec 25 (holiday)" });
+    // Setting the same payday again replaces it.
+    await setPaycheckAdjustment(db, { incomeSourceId: inc.id, payDate: "2026-12-25", netCents: 240_000 });
+    checks = await upcomingPaychecks(db, inc.id, TODAY, 3);
+    expect(checks[1].amountCents).toBe(240_000);
+    await removePaycheckAdjustment(db, checks[1].adjustmentId!);
+    expect((await upcomingPaychecks(db, inc.id, TODAY, 3))[1].amountCents).toBe(200_000);
+    await revertBatch(db, batchId);
+
+    await updateIncome(db, inc.id, { name: "Job", payFrequency: "biweekly", nextPayday: "2026-12-11", netPerPaycheckCents: 200_000, paydayShift: "after" });
+    checks = await upcomingPaychecks(db, inc.id, TODAY, 2);
+    expect(checks.map((c) => [c.date, c.amountCents])).toEqual([
+      ["2026-12-11", 200_000],
+      ["2026-12-28", 200_000],
+    ]);
+  });
+});

@@ -85,6 +85,13 @@
       "when": 1796487874693,
       "tag": "0011_account_min_balance",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1796491061773,
+      "tag": "0012_paycheck_timing",
+      "breakpoints": true
     }
   ]
 }

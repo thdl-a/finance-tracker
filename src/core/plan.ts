@@ -19,7 +19,8 @@
  * a year of costs. Debts are simulated forward (interest, minimums, extra payments), so a debt paid
  * off in one period frees its minimum in the next.
  */
-import { addDays, advance, daysBetween, formatDate, formatMonth, monthlyEquivalent, rollForward, type Frequency, type ISODate } from "./dates";
+import { addDays, advance, daysBetween, formatDate, formatMonth, monthlyEquivalent, parseDate, rollForward, type Frequency, type ISODate } from "./dates";
+import { payPeriodFor, shiftPayday, startShare, type PaydayShift } from "./paydays";
 import { formatMoney } from "./money";
 import { paymentToPayOffBy } from "./payoff";
 
@@ -47,7 +48,29 @@ export interface PlanIncome {
   name: string;
   netPerPaycheckCents: number;
   payFrequency: Frequency;
+  /** A regular payday (as scheduled, before any weekend/holiday move). */
   nextPayday: ISODate | null;
+  /** Recent first day of work: the first paycheck only covers the weekdays worked. */
+  startDate?: ISODate | null;
+  /** Days between the end of a pay period and its payday. */
+  payLagDays?: number | null;
+  paydayShift?: PaydayShift;
+  /** One-time take-home amounts, keyed by the regular scheduled payday. */
+  adjustments?: { payDate: ISODate; netCents: number; note?: string | null }[];
+}
+
+export interface PayPart {
+  name: string;
+  /** What actually arrives. */
+  amountCents: number;
+  /** A normal paycheck (what costs are spread over). */
+  regularCents: number;
+  /** The day money arrives (after any weekend/holiday move). */
+  date: ISODate;
+  /** The regular scheduled payday. */
+  scheduled: ISODate;
+  /** Why this paycheck is different: first paycheck, one-time amount, moved for a holiday. */
+  note?: string;
 }
 
 export interface PlanBill {
@@ -136,7 +159,7 @@ export interface PlanPeriod {
   /** First day of the next period. */
   end: ISODate;
   incomeCents: number;
-  incomeParts: { name: string; amountCents: number; date: ISODate }[];
+  incomeParts: PayPart[];
   fixed: PlanLine[];
   fixedCents: number;
   /** Left after fixed costs (negative = short). */
@@ -167,22 +190,52 @@ const money = (c: number) => formatMoney(c);
 const pct = (r: number) => `${+(r * 100).toFixed(2)}%`;
 const AVG_DAYS_PER_MONTH = 365.25 / 12;
 
-/** Paydays from `from` (inclusive) to `until` (exclusive), merged by date. */
+/** One paycheck: a one-time amount if set, else the share of the period worked after a recent start. */
+export function paycheckOn(i: PlanIncome, scheduled: ISODate): PayPart {
+  const date = shiftPayday(scheduled, i.paydayShift ?? "before");
+  const moved = date !== scheduled ? `moved from ${formatDate(scheduled, { year: false })} (${isBusinessDayLabel(scheduled)})` : null;
+  const base = { name: i.name, regularCents: i.netPerPaycheckCents, date, scheduled };
+  const adj = i.adjustments?.find((a) => a.payDate === scheduled);
+  if (adj) return { ...base, amountCents: adj.netCents, note: [adj.note || "one-time amount", moved].filter(Boolean).join("; ") };
+  const s = startShare(payPeriodFor(scheduled, i.payFrequency, i.payLagDays ?? 0), i.startDate);
+  const amountCents = Math.round(i.netPerPaycheckCents * s.share);
+  const partial =
+    s.share < 1 && s.share > 0
+      ? `first paycheck: ${s.worked} of ${s.total} workdays, about ${formatMoney(amountCents)}${(i.payLagDays ?? 0) > 0 ? "; the pay you're behind comes in your last paycheck after you leave" : ""}`
+      : null;
+  return { ...base, amountCents, note: [partial, moved].filter(Boolean).join("; ") || undefined };
+}
+
+function isBusinessDayLabel(d: ISODate) {
+  const w = parseDate(d).getUTCDay();
+  return w === 0 || w === 6 ? "weekend" : "holiday";
+}
+
+/** Paydays from `from` (inclusive) to `until` (exclusive), merged by the day money arrives. */
 export function payEvents(income: PlanIncome[], from: ISODate, until: ISODate) {
-  const byDate = new Map<ISODate, { name: string; amountCents: number; date: ISODate }[]>();
+  const byDate = new Map<ISODate, PayPart[]>();
   for (const i of income) {
     if (i.netPerPaycheckCents <= 0) continue;
-    let d = rollForward(i.nextPayday ?? from, i.payFrequency, from);
-    for (let n = 0; d < until && n < 1000; n++) {
-      const list = byDate.get(d) ?? [];
-      list.push({ name: i.name, amountCents: i.netPerPaycheckCents, date: d });
-      byDate.set(d, list);
+    // Start a few days early: a payday moved earlier/later can land on the other side of `from`.
+    let d = rollForward(i.nextPayday ?? from, i.payFrequency, addDays(from, -5));
+    for (let n = 0; d < addDays(until, 5) && n < 1000; n++) {
+      const part = paycheckOn(i, d);
+      if (part.date >= from && part.date < until && part.amountCents > 0) {
+        const list = byDate.get(part.date) ?? [];
+        list.push(part);
+        byDate.set(part.date, list);
+      }
       d = advance(d, i.payFrequency);
     }
   }
   return [...byDate.entries()]
     .sort(([a], [b]) => a.localeCompare(b))
-    .map(([date, parts]) => ({ date, parts, amountCents: parts.reduce((s, p) => s + p.amountCents, 0) }));
+    .map(([date, parts]) => ({
+      date,
+      parts,
+      amountCents: parts.reduce((s, p) => s + p.amountCents, 0),
+      regularCents: parts.reduce((s, p) => s + p.regularCents, 0),
+    }));
 }
 
 /** Occurrences of each scheduled payment with a date in [from, to). */
@@ -287,7 +340,7 @@ export function buildPlan(input: PlanInput, view: PlanView, count = 6): Plan {
     for (let i = 0; i < Math.min(count, events.length); i++) {
       const e = events[i];
       const end = events[i + 1]?.date ?? addDays(e.date, 14);
-      raws.push({ key: e.date, label: `Paycheck on ${formatDate(e.date)}`, start: e.date, end, parts: e.parts, share: monthlyIncomeCents > 0 ? e.amountCents / monthlyIncomeCents : 0 });
+      raws.push({ key: e.date, label: `Paycheck on ${formatDate(e.date)}`, start: e.date, end, parts: e.parts, share: monthlyIncomeCents > 0 ? e.regularCents / monthlyIncomeCents : 0 });
     }
   } else if (events.length) {
     let m = firstOfMonth(today);
@@ -295,7 +348,7 @@ export function buildPlan(input: PlanInput, view: PlanView, count = 6): Plan {
       const end = nextMonth(m);
       const start = i === 0 ? today : m;
       const parts = events.filter((e) => e.date >= start && e.date < end).flatMap((e) => e.parts);
-      const amount = parts.reduce((s, p) => s + p.amountCents, 0);
+      const amount = parts.reduce((s, p) => s + p.regularCents, 0);
       const share = i === 0 ? (monthlyIncomeCents > 0 ? Math.min(1, amount / monthlyIncomeCents) : 0) : 1;
       raws.push({ key: m.slice(0, 7), label: i === 0 ? `Rest of ${formatMonth(m.slice(0, 7))}` : formatMonth(m.slice(0, 7)), start, end, parts, share });
       m = end;

@@ -3,11 +3,11 @@ import { and, eq, gte, lt } from "drizzle-orm";
 import { z } from "zod";
 import type { DB } from "@/db/client";
 import { recordChanges } from "@/db/history";
-import { appSettings, categoryBudgets, transactions } from "@/db/schema";
+import { appSettings, categoryBudgets, incomeSources, paycheckAdjustments, transactions } from "@/db/schema";
 import { containsWord, setAside } from "@/core/bills";
-import { addMonths, formatMonth, nextDayOfMonth, rollForward, today as todayFn, type Frequency, type ISODate } from "@/core/dates";
+import { addDays, addMonths, advance, formatMonth, nextDayOfMonth, rollForward, today as todayFn, type Frequency, type ISODate } from "@/core/dates";
 import { formatMoney } from "@/core/money";
-import { buildPlan, DEFAULT_PLAN_SETTINGS, type PlanInput, type PlanScheduled, type PlanSettings, type PlanView } from "@/core/plan";
+import { buildPlan, DEFAULT_PLAN_SETTINGS, paycheckOn, type PlanIncome, type PlanInput, type PlanScheduled, type PlanSettings, type PlanView } from "@/core/plan";
 import { cardMinimumDue, statementPayment } from "@/core/statements";
 import { buildDebts } from "./debt";
 import { loadOverview } from "./overview";
@@ -112,6 +112,66 @@ export async function estimateSpending(
   return { monthlyCents: 0, source: "none", detail: "No spending logged yet" };
 }
 
+// ---------------------------------------------------------------- paychecks
+
+type IncomeRow = typeof incomeSources.$inferSelect;
+type AdjustmentRow = typeof paycheckAdjustments.$inferSelect;
+
+function toPlanIncome(i: IncomeRow, adjustments: AdjustmentRow[]): PlanIncome {
+  return {
+    name: i.name,
+    netPerPaycheckCents: i.netPerPaycheckCents ?? 0,
+    payFrequency: i.payFrequency as Frequency,
+    nextPayday: i.nextPayday,
+    startDate: i.startDate,
+    payLagDays: i.payLagDays,
+    paydayShift: i.paydayShift,
+    adjustments: adjustments.filter((a) => a.incomeSourceId === i.id),
+  };
+}
+
+/** The next `count` paychecks for one income: scheduled date, arrival date, amount and why it differs. */
+export async function upcomingPaychecks(db: DB, incomeId: number, today: ISODate = todayFn(), count = 8) {
+  const [row] = await db.select().from(incomeSources).where(eq(incomeSources.id, incomeId));
+  if (!row || !row.netPerPaycheckCents) return [];
+  const adjustments = await db.select().from(paycheckAdjustments).where(eq(paycheckAdjustments.incomeSourceId, incomeId));
+  const inc = toPlanIncome(row, adjustments);
+  const out = [];
+  let d = rollForward(row.nextPayday ?? today, inc.payFrequency, addDays(today, -5));
+  for (let n = 0; out.length < count && n < 100; n++) {
+    const p = paycheckOn(inc, d);
+    if (p.date >= today) out.push({ ...p, adjustmentId: adjustments.find((a) => a.payDate === d)?.id ?? null });
+    d = advance(d, inc.payFrequency);
+  }
+  return out;
+}
+
+export const PaycheckAdjustmentInput = z.object({
+  incomeSourceId: z.number().int(),
+  payDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  netCents: z.number().int().min(0),
+  note: z.string().trim().max(120).nullish(),
+});
+
+/** Set (or replace) a one-time take-home amount for one scheduled payday. */
+export async function setPaycheckAdjustment(db: DB, input: z.input<typeof PaycheckAdjustmentInput>) {
+  const v = PaycheckAdjustmentInput.parse(input);
+  const [inc] = await db.select().from(incomeSources).where(eq(incomeSources.id, v.incomeSourceId));
+  if (!inc) throw new Error("That income isn't there anymore. Refresh the page and try again.");
+  return recordChanges(db, `One-time paycheck: ${inc.name} on ${v.payDate}`, async (rec) => {
+    const [existing] = await rec.tx
+      .select()
+      .from(paycheckAdjustments)
+      .where(and(eq(paycheckAdjustments.incomeSourceId, v.incomeSourceId), eq(paycheckAdjustments.payDate, v.payDate)));
+    const values = { netCents: v.netCents, note: v.note ?? null };
+    return existing ? rec.update(paycheckAdjustments, existing.id, values) : rec.insert(paycheckAdjustments, { ...values, incomeSourceId: v.incomeSourceId, payDate: v.payDate });
+  });
+}
+
+export async function removePaycheckAdjustment(db: DB, id: number) {
+  return recordChanges(db, "Removed one-time paycheck amount", (rec) => rec.delete(paycheckAdjustments, id));
+}
+
 // ---------------------------------------------------------------- the plan
 
 const BANK_TYPES = new Set(["checking", "savings", "hysa"]);
@@ -119,12 +179,17 @@ const fmt = (c: number) => formatMoney(c);
 
 export async function loadPlanInput(db: DB, opts: { today?: ISODate; birthYear?: number | null } = {}): Promise<PlanInput> {
   const today = opts.today ?? todayFn();
-  const [ov, settings, ret] = await Promise.all([loadOverview(db), loadPlanSettings(db), loadRetirement(db, fmt, today, { birthYear: opts.birthYear })]);
+  const [ov, settings, ret, adjustments] = await Promise.all([
+    loadOverview(db),
+    loadPlanSettings(db),
+    loadRetirement(db, fmt, today, { birthYear: opts.birthYear }),
+    db.select().from(paycheckAdjustments),
+  ]);
   const notes: string[] = [];
 
   const income = ov.income
     .filter((i) => i.active && (i.netPerPaycheckCents ?? 0) > 0)
-    .map((i) => ({ name: i.name, netPerPaycheckCents: i.netPerPaycheckCents!, payFrequency: i.payFrequency as Frequency, nextPayday: i.nextPayday }));
+    .map((i) => toPlanIncome(i, adjustments));
   if (ov.income.some((i) => i.active && (i.netPerPaycheckCents ?? 0) > 0 && !i.nextPayday)) {
     notes.push("Add your next payday under Setup › Income so the plan lines up with your real paydays (until then it assumes today).");
   }

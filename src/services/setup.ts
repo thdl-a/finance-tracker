@@ -53,6 +53,8 @@ export const IncomeInput = z.object({
   taxesCents: opt(nonNeg),
   otherDeductionsCents: opt(nonNeg),
   depositAccountId: opt(z.number().int()),
+  startDate: opt(isoDate),
+  paydayShift: z.enum(["before", "after", "none"]).default("before"),
 });
 export type IncomeInput = z.input<typeof IncomeInput>;
 

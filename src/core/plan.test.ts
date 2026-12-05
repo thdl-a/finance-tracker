@@ -33,7 +33,7 @@ describe("pay events and dues", () => {
     );
     expect(ev.map((e) => [e.date, e.amountCents])).toEqual([
       ["2026-12-11", 100],
-      ["2026-12-25", 150],
+      ["2026-12-24", 150], // Christmas payday arrives the day before
       ["2027-01-08", 100],
     ]);
   });
@@ -55,7 +55,7 @@ describe("buildPlan", () => {
       expect(p.fixedCents + stepTotal(p)).toBe(p.incomeCents);
     }
     expect(plan.periods[0].label).toBe("Paycheck on Dec 11, 2026");
-    expect(plan.periods[0].end).toBe("2026-12-25");
+    expect(plan.periods[0].end).toBe("2026-12-24"); // the next payday, moved off Christmas
   });
 
   it("cushion is 1.5 months of expenses, or the bank minimum when that is higher", () => {
