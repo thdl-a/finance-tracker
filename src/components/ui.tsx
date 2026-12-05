@@ -59,7 +59,7 @@ export function Disclosure({ summary, children, className, open }: { summary: Re
           FOCUS_RING,
         )}
       >
-        <span aria-hidden className="inline-block transition-transform group-open:rotate-90">▸</span>
+        <span aria-hidden className="inline-block transition-transform [details[open]>summary>&]:rotate-90">▸</span>
         {summary}
       </summary>
       <div className="mt-3">{children}</div>

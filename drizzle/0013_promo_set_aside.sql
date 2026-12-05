@@ -1,0 +1,1 @@
+ALTER TABLE `card_promotions` ADD `set_aside_cents` integer;

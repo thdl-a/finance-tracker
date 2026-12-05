@@ -13,6 +13,13 @@ export interface DebtItem extends Debt {
   notes: string[];
   /** When the special rate on this balance ends, if it does. */
   promoEndsOn?: string | null;
+  /** Card or loan payment due day. */
+  dueDay?: number | null;
+  /** The card's own name (debt names add "– balance transfer" etc. for split balances). */
+  cardName?: string;
+  /** The special-rate (promotion) row behind this balance, and money set aside toward paying it off. */
+  promoId?: number;
+  setAsideCents?: number;
 }
 
 export interface PromoLike {
@@ -27,6 +34,7 @@ export interface PromoLike {
   originalAmountCents?: number | null;
   purchasedOn?: string | null;
   retroApr?: number | null;
+  setAsideCents?: number | null;
 }
 
 const SEGMENT_KINDS = new Set(["intro_apr", "balance_transfer", "deferred_interest"]);
@@ -101,9 +109,10 @@ export function buildDebts(o: Pick<Overview, "cards" | "loans">, now: ISODate): 
     const scale = segTotal > bal ? bal / segTotal : 1; // segments can't exceed the card balance
     const rest = Math.max(0, bal - segTotal);
 
-    // Paid in full every month with nothing on a promo: spending, not debt.
-    if (c.payStrategy === "statement_full" && segments.length === 0) continue;
     const restPromo = effectiveApr(c.apr, c.promotions, now);
+    const wholeCard = restPromo.promoMonths != null ? activePromo(c.promotions, now) : undefined;
+    // Paid in full every month with nothing on a special rate that ends: spending, not debt.
+    if (c.payStrategy === "statement_full" && segments.length === 0 && !wholeCard) continue;
     const cardMin = cardMinimumDue({ ...c, balanceCents: bal, apr: restPromo.apr });
     const cardNotes: string[] = [];
     if (!(c.statementBalanceCents && c.statementBalanceCents > 0) && !(c.minPaymentCents && c.minPaymentCents > 0)) {
@@ -148,6 +157,10 @@ export function buildDebts(o: Pick<Overview, "cards" | "loans">, now: ISODate): 
         extraPaymentCents: 0,
         notes,
         promoEndsOn: p.endsOn ?? null,
+        dueDay: c.dueDay,
+        cardName: c.account.name,
+        promoId: p.id,
+        setAsideCents: p.setAsideCents ?? 0,
       });
     }
 
@@ -166,7 +179,11 @@ export function buildDebts(o: Pick<Overview, "cards" | "loans">, now: ISODate): 
         minPaymentCents: segments.length ? Math.max(0, cardMin - segments.reduce((s, p) => s + share(Math.round(p.balanceCents! * scale)), 0)) : cardMin,
         extraPaymentCents: 0,
         notes,
-        promoEndsOn: restPromo.promoMonths != null ? (activePromo(c.promotions, now)?.endsOn ?? null) : null,
+        promoEndsOn: wholeCard?.endsOn ?? null,
+        dueDay: c.dueDay,
+        cardName: c.account.name,
+        promoId: wholeCard?.id,
+        setAsideCents: wholeCard?.setAsideCents ?? 0,
       });
     }
   }
@@ -192,6 +209,7 @@ export function buildDebts(o: Pick<Overview, "cards" | "loans">, now: ISODate): 
       extraPaymentCents: noExtra ? 0 : l.extraPaymentCents,
       noExtra: noExtra || undefined,
       notes,
+      dueDay: l.dueDay,
     });
   }
   return out;

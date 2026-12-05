@@ -198,6 +198,8 @@ export const cardPromotions = sqliteTable("card_promotions", {
    * null = the promo applies to the whole card (e.g. 0% on all purchases).
    */
   balanceCents: integer("balance_cents"),
+  /** 0% offers: money already set aside in savings toward paying it off before the offer ends. */
+  setAsideCents: integer("set_aside_cents"),
   /** balance_transfer: fee charged on the transfer. */
   feeCents: integer("fee_cents"),
   /** deferred_interest: original financed amount, purchase date, and the APR charged back if not paid in time. */

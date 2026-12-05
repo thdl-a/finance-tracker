@@ -1,7 +1,7 @@
 import type { PlanDue, PlanLine, PlanPeriod, PlanStep } from "@/core/plan";
 import { addDays, formatDate } from "@/core/dates";
 import { formatMoney } from "@/core/money";
-import { cx } from "@/components/ui";
+import { cx, Disclosure } from "@/components/ui";
 
 const KIND_LABEL: Record<PlanDue["kind"], string> = { card: "Card", loan: "Loan", bill: "Bill" };
 
@@ -20,7 +20,21 @@ export function DuesList({ dues, empty }: { dues: PlanDue[]; empty?: string }) {
               {d.detail ? ` · ${d.detail}` : ""}
             </span>
           </span>
-          <span className="tabular-nums font-medium">{d.amountCents == null ? <span className="text-sm font-normal text-slate-600 dark:text-slate-400">statement amount</span> : formatMoney(d.amountCents)}</span>
+          <span className="tabular-nums font-medium">
+            {d.amountCents == null ? (
+              <span className="text-sm font-normal text-slate-600 dark:text-slate-400">statement amount</span>
+            ) : (
+              <>
+                {d.estimated && <span className="text-sm font-normal text-slate-600 dark:text-slate-400">about </span>}
+                {formatMoney(d.amountCents)}
+              </>
+            )}
+          </span>
+          {d.fromSavingsCents ? (
+            <span className="basis-full text-sm text-slate-600 dark:text-slate-400">
+              {formatMoney(d.fromSavingsCents)} from your set-aside in savings, {formatMoney(Math.max(0, (d.amountCents ?? 0) - d.fromSavingsCents))} from checking.
+            </span>
+          ) : null}
         </li>
       ))}
     </ul>
@@ -49,6 +63,21 @@ function Line({ n, line, tone }: { n?: number; line: PlanLine | PlanStep; tone: 
           <span className="tabular-nums font-semibold">{formatMoney(line.amountCents)}</span>
         </div>
         {line.detail && <p className="mt-0.5 text-sm text-slate-600 dark:text-slate-400">{line.detail}</p>}
+        {"items" in line && line.items && line.items.length > 0 && (
+          <Disclosure className="mt-1" summary={`See all ${line.items.length} ${line.key === "minimums" ? (line.items.length === 1 ? "debt" : "debts") : line.items.length === 1 ? "bill" : "bills"}`}>
+            <ul className="divide-y divide-slate-100 rounded-lg border border-slate-100 px-3 text-sm dark:divide-slate-800 dark:border-slate-800">
+              {line.items.map((it, i) => (
+                <li key={`${it.label}-${i}`} className="flex flex-wrap items-baseline justify-between gap-x-4 py-1.5">
+                  <span className="min-w-0">
+                    <span className="font-medium">{it.label}</span>
+                    {it.detail && <span className="ml-2 text-slate-600 dark:text-slate-400">{it.detail}</span>}
+                  </span>
+                  <span className="tabular-nums">{formatMoney(it.amountCents)}</span>
+                </li>
+              ))}
+            </ul>
+          </Disclosure>
+        )}
       </div>
     </li>
   );

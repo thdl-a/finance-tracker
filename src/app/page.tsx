@@ -10,6 +10,7 @@ import { ButtonLink, Card, cx, Disclosure, Empty, PageHeader } from "@/component
 import { PageSkeleton } from "@/components/page-skeleton";
 import { DuesList, PeriodPlan } from "./_plan/period";
 import { PlanSettingsForm } from "./_plan/settings-form";
+import { ZeroOffers } from "./_plan/zero-offers";
 
 export default function PlanPage({ searchParams }: PageProps<"/">) {
   return (
@@ -93,6 +94,17 @@ async function PlanContent({ searchParams }: { searchParams: PageProps<"/">["sea
           </Card>
         )}
 
+        {plan.flags.length > 0 && (
+          <div role="status" className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100">
+            <p className="font-semibold">0% ending soon</p>
+            <ul className="mt-1 list-disc space-y-1 pl-5">
+              {plan.flags.map((f) => (
+                <li key={f}>{f}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+
         <BeforeNextPay plan={plan} />
 
         {first && (
@@ -121,6 +133,12 @@ async function PlanContent({ searchParams }: { searchParams: PageProps<"/">["sea
               </div>
             ))}
           </section>
+        )}
+
+        {plan.zeroOffers.length > 0 && (
+          <Card title="0% offers">
+            <ZeroOffers offers={plan.zeroOffers} />
+          </Card>
         )}
 
         <HowItDecides plan={plan} />
@@ -200,7 +218,7 @@ function HowItDecides({ plan }: { plan: Plan }) {
           <strong>Bills, everyday spending and minimum payments</strong> always come first, so nothing is late. Store financing that charges back-interest gets paid off before its deadline.
         </li>
         <li>
-          <strong>A 0% or special rate ending soon</strong> gets cleared before the normal rate starts, when that rate is above {formatPct(s.expectedReturn)}.
+          <strong>0% offers</strong> (purchases or balance transfers) get just their minimum. A monthly set-aside goes to savings, kept apart from your emergency fund, so the whole balance can be paid off a month before the offer ends. You get a heads-up 3 months ahead.
         </li>
         <li>
           <strong>Your 401(k) employer match</strong>: free money, usually a 50–100% return.

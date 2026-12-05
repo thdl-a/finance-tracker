@@ -129,17 +129,6 @@ describe("buildPlan", () => {
     expect(plan.periods[1].fixed.some((f) => f.key === "minimums")).toBe(false);
   });
 
-  it("a special rate ending soon (normal rate above the expected return) jumps the queue", () => {
-    const plan = buildPlan(
-      base({
-        checking: { balanceCents: 0, minBalanceCents: 0, count: 1 },
-        debts: [{ id: "bt", name: "Transfer", balanceCents: 300_000, apr: 0, minPaymentCents: 3_000, promoEndsOn: "2027-03-05", afterPromoApr: 0.24 }],
-      }),
-      "paycheck",
-    );
-    expect(plan.periods[0].steps[0]).toMatchObject({ kind: "promo", label: "Extra on Transfer" });
-  });
-
   it("month view groups paydays by month; the first month counts only paydays still to come", () => {
     const plan = buildPlan(base(), "month");
     expect(plan.periods.map((p) => p.label).slice(0, 3)).toEqual(["Rest of December 2026", "January 2027", "February 2027"]);

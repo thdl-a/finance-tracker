@@ -28,3 +28,23 @@ test("a bad plan setting keeps what you typed and explains the fix", async ({ pa
   await expect(page.getByRole("main").getByRole("alert")).toContainText("Expected growth per year must be between 0% and 30%");
   await expect(page.getByLabel("Expected investment growth per year")).toHaveValue("50");
 });
+
+test("bills and minimums open to show each item; a 0% offer shows its payoff plan and saves a set-aside", async ({ page }) => {
+  await page.goto("/");
+  const first = page.locator("section", { has: page.getByRole("heading", { name: /^Paycheck on / }) }).first();
+  await first.getByText(/See all \d+ bills?/).click();
+  await expect(first.getByText(/monthly/).first()).toBeVisible();
+  await first.getByText(/See all \d+ debts?/).click();
+  await expect(first.getByText(/0% until .*; to clear it by/).first()).toBeVisible();
+
+  // core-flow put part of a card on a 0% balance transfer ending in 2030
+  const offers = page.locator("section", { has: page.getByRole("heading", { name: "0% offers" }) });
+  await expect(offers).toContainText("balance transfer");
+  await expect(offers).toContainText("Pay it off by:");
+  const field = offers.getByLabel(/^Set aside so far for /).first();
+  await field.fill("50");
+  await offers.getByRole("button", { name: "Save" }).first().click();
+  await expect(page.getByText(/Set-aside saved/)).toBeVisible();
+  await page.reload();
+  await expect(offers.getByLabel(/^Set aside so far for /).first()).toHaveValue("50.00");
+});

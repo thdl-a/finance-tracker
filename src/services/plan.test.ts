@@ -25,7 +25,7 @@ import {
 } from "./setup";
 import { addExpense } from "./expenses";
 import { setBudget } from "./budgets";
-import { estimateSpending, loadPlan, loadPlanInput, loadPlanSettings, loadSkippedSteps, savePlanSettings, setStepSkipped } from "./plan";
+import { estimateSpending, loadPlan, loadPlanInput, loadPlanSettings, loadSkippedSteps, savePlanSettings, setPromoSetAside, setStepSkipped } from "./plan";
 
 let dir: string;
 let n = 0;
@@ -180,6 +180,49 @@ describe("loadPlan", () => {
     expect(plan.lowRateDebts.map((d) => d.name)).toEqual(["Student loan"]);
     const month = await loadPlan(db, "month", { today: TODAY });
     expect(month.periods[1].dues.map((d) => d.name)).toEqual(["Rent", "Visa", "Student loan"]);
+  });
+});
+
+describe("0% offers", () => {
+  it("a pay-in-full card on 0% ending this month must be paid off; set-aside money is saved and undoable", async () => {
+    const db = await freshDb();
+    await addAccount(db, { name: "TD", type: "checking", balanceCents: 300_000 });
+    await addAccount(db, { name: "Ally", type: "hysa", balanceCents: 500_000 });
+    await addIncome(db, { name: "Job", payFrequency: "biweekly", nextPayday: "2026-12-11", netPerPaycheckCents: 200_000 });
+    await addCreditCard(db, {
+      nickname: "Zero",
+      last4: "2222",
+      balanceCents: 90_000,
+      creditLimitCents: 300_000,
+      apr: 0.2699,
+      dueDay: 19,
+      payStrategy: "statement_full",
+      asOf: "2026-12-01",
+      promotions: [{ kind: "intro_apr", endsOn: "2026-12-31", promoApr: 0 }],
+    });
+
+    const plan = await loadPlan(db, "paycheck", { today: TODAY });
+    expect(plan.zeroOffers).toHaveLength(1);
+    expect(plan.zeroOffers[0]).toMatchObject({ cardName: "Zero", payoffBy: "2026-12-19", urgent: true, balanceCents: 90_000 });
+    expect(plan.flags[0]).toMatch(/^Zero 0% ends Dec 31, 2026: \$900\.00 left\. Pay it off by Dec 19, 2026\.$/);
+    expect(plan.periods[0].fixed.find((f) => f.key.startsWith("payoff-"))?.amountCents).toBe(90_000);
+    expect(plan.periods[0].dues.find((d) => d.name === "Zero")).toMatchObject({ date: "2026-12-19", amountCents: 90_000 });
+
+    const promoId = plan.zeroOffers[0].promoId!;
+    const { batchId } = await setPromoSetAside(db, promoId, 30_000);
+    const after = await loadPlan(db, "paycheck", { today: TODAY });
+    expect(after.zeroOffers[0].setAsideCents).toBe(30_000);
+    expect(after.periods[0].dues.find((d) => d.name === "Zero")).toMatchObject({ amountCents: 90_000, fromSavingsCents: 30_000 });
+    await revertBatch(db, batchId);
+    expect((await loadPlan(db, "paycheck", { today: TODAY })).zeroOffers[0].setAsideCents).toBe(0);
+    await expect(setPromoSetAside(db, promoId, -1)).rejects.toThrow(/\$0 or more/);
+  });
+
+  it("with no statement entered, a pay-in-full card shows about its current balance", async () => {
+    const db = await freshDb();
+    await addCreditCard(db, { nickname: "Full", last4: "3333", balanceCents: 45_000, creditLimitCents: 300_000, apr: 0.25, dueDay: 20, payStrategy: "statement_full", asOf: "2026-12-01" });
+    const input = await loadPlanInput(db, { today: TODAY });
+    expect(input.scheduled[0]).toMatchObject({ name: "Full", amountCents: 45_000, estimated: true, laterAmountCents: null });
   });
 });
 

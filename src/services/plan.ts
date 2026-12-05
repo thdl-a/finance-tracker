@@ -3,7 +3,7 @@ import { and, eq, gte, lt } from "drizzle-orm";
 import { z } from "zod";
 import type { DB } from "@/db/client";
 import { recordChanges } from "@/db/history";
-import { appSettings, categoryBudgets, incomeSources, paycheckAdjustments, transactions } from "@/db/schema";
+import { appSettings, cardPromotions, categoryBudgets, incomeSources, paycheckAdjustments, transactions } from "@/db/schema";
 import { containsWord, setAside } from "@/core/bills";
 import { addDays, addMonths, advance, formatMonth, nextDayOfMonth, rollForward, today as todayFn, type Frequency, type ISODate } from "@/core/dates";
 import { formatMoney } from "@/core/money";
@@ -172,6 +172,14 @@ export async function removePaycheckAdjustment(db: DB, id: number) {
   return recordChanges(db, "Removed one-time paycheck amount", (rec) => rec.delete(paycheckAdjustments, id));
 }
 
+/** Money set aside in savings toward paying off a 0% offer before it ends. */
+export async function setPromoSetAside(db: DB, promoId: number, cents: number) {
+  if (!Number.isInteger(cents) || cents < 0) throw new Error("Set aside so far: enter an amount of $0 or more.");
+  const [p] = await db.select().from(cardPromotions).where(eq(cardPromotions.id, promoId));
+  if (!p) throw new Error("That 0% offer no longer exists.");
+  return recordChanges(db, "Updated money set aside for a 0% payoff", (rec) => rec.update(cardPromotions, promoId, { setAsideCents: cents }));
+}
+
 // ---------------------------------------------------------------- the plan
 
 const BANK_TYPES = new Set(["checking", "savings", "hysa"]);
@@ -214,14 +222,17 @@ export async function loadPlanInput(db: DB, opts: { today?: ISODate; birthYear?:
     const autopay = c.autopay ? " (autopay)" : "";
     const min = cardMinimumDue({ ...c, balanceCents: bal });
     const sp = statementPayment({ ...c, balanceCents: bal, today });
+    // No statement entered yet: estimate from the current balance.
     scheduled.push({
       name: c.account.name,
       kind: "card",
       next: sp?.dueDate ?? nextDayOfMonth(today, c.dueDay),
       frequency: "monthly",
-      amountCents: sp ? (payInFull ? sp.amountCents : sp.minimumCents) : payInFull ? null : min,
+      amountCents: sp ? (payInFull ? sp.amountCents : sp.minimumCents) : payInFull ? (bal > 0 ? bal : null) : min,
+      estimated: !sp && bal > 0,
       laterAmountCents: payInFull ? null : min,
-      detail: (payInFull ? "Pay the full statement balance" : "At least the minimum") + autopay,
+      minimumCents: sp ? sp.minimumCents : min,
+      detail: (payInFull ? (sp ? "Statement balance" : "About your current balance (no statement entered yet)") : sp ? "Minimum due" : "Estimated minimum (no statement entered yet)") + autopay,
     });
   }
   for (const l of ov.loans) {
@@ -249,6 +260,10 @@ export async function loadPlanInput(db: DB, opts: { today?: ISODate; birthYear?:
     afterPromoApr: d.afterPromoApr,
     deferredInterestCents: d.deferredInterestCents,
     noExtra: d.noExtra,
+    dueDay: d.dueDay ?? null,
+    cardName: d.cardName,
+    promoId: d.promoId,
+    setAsideCents: d.setAsideCents ?? 0,
   }));
 
   const bank = (types: string[]) => {
@@ -293,7 +308,13 @@ export async function loadPlanInput(db: DB, opts: { today?: ISODate; birthYear?:
     today,
     settings,
     income,
-    bills: activeBills.map((b) => ({ name: b.name, amountCents: b.amountCents, frequency: b.frequency as Frequency })),
+    bills: activeBills.map((b) => ({
+      name: b.name,
+      amountCents: b.amountCents,
+      frequency: b.frequency as Frequency,
+      nextChargeOn: b.nextChargeOn,
+      onCard: b.paidWithAccountId != null && cardAccountIds.has(b.paidWithAccountId) ? (ov.cards.find((c) => c.accountId === b.paidWithAccountId)?.account.name ?? null) : null,
+    })),
     spending,
     debts,
     scheduled,

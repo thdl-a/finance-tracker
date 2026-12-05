@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { friendlyError, int, money, pct, required, s } from "@/server/form-data";
 import { requireProfile } from "@/server/profile-context";
-import { removePaycheckAdjustment, savePlanSettings, setPaycheckAdjustment } from "@/services/plan";
+import { removePaycheckAdjustment, savePlanSettings, setPaycheckAdjustment, setPromoSetAside } from "@/services/plan";
 import type { ActionState } from "./setup";
 
 /** Plan settings: expected return (%), cushion and emergency-fund months, optional own spending figure. */
@@ -27,6 +27,18 @@ export async function savePlanSettingsAction(_: ActionState, fd: FormData): Prom
   }
   revalidatePath("/", "layout");
   return { ok: "Plan settings saved. Changed your mind? Use Undo in the sidebar." };
+}
+
+/** Money set aside so far for a 0% payoff. Fields: `promoId`, `setAside`. */
+export async function setPromoSetAsideAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const { db } = await requireProfile();
+  try {
+    await setPromoSetAside(db, required(int(fd, "promoId"), "promoId"), money(fd, "setAside") ?? 0);
+  } catch (err) {
+    return { error: friendlyError(err) };
+  }
+  revalidatePath("/", "layout");
+  return { ok: "Set-aside saved. Changed your mind? Use Undo in the sidebar." };
 }
 
 /** One-time take-home amount for one payday. Fields: `incomeSourceId`, `payDate` (scheduled), `amount`, `note`. */
