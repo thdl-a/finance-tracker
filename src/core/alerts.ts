@@ -22,8 +22,11 @@ export interface AlertInputs {
     creditLimitCents: number;
     dueDay?: number | null;
     autopay?: boolean;
+    apr?: number;
     statementBalanceCents?: number | null;
     statementDate?: ISODate | null;
+    statementFeesCents?: number | null;
+    payStrategy?: "statement_full" | "minimum" | null;
   }[];
   activations: {
     ruleId: number;
@@ -136,7 +139,11 @@ export function buildAlerts(i: AlertInputs): Alert[] {
       alerts.push({
         kind: "statement_due",
         severity: stmt.daysLeft <= 2 ? "critical" : "warning",
-        message: `${c.name}: pay ${money(stmt.amountCents)} by ${stmt.dueDate} to avoid interest (${stmt.daysLeft === 0 ? "due today" : `${stmt.daysLeft} days left`})`,
+        message: `${c.name}: ${
+          stmt.payInFull || stmt.minimumCents >= stmt.amountCents
+            ? `pay ${money(stmt.amountCents)} by ${stmt.dueDate} to avoid interest`
+            : `pay at least ${money(stmt.minimumCents)} by ${stmt.dueDate} (${money(stmt.amountCents)} avoids interest)`
+        } (${stmt.daysLeft === 0 ? "due today" : `${stmt.daysLeft} days left`})`,
         date: stmt.dueDate,
         refId: c.id,
       });

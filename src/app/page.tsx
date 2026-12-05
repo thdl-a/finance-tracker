@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { StatementDue } from "@/components/statement-due";
 import { Suspense } from "react";
 import { requireProfile } from "@/server/profile-context";
 import { loadDashboard } from "@/services/dashboard";
@@ -107,13 +108,13 @@ async function Dashboard() {
             </p>
           )}
           {d.cards.some((c) => c.statementPayment) && (
-            <Card title="Pay to avoid interest">
+            <Card title="Card payments due">
               <ul className="grid gap-1 text-sm">
                 {d.cards
                   .filter((c) => c.statementPayment)
                   .map((c) => (
                     <li key={c.id}>
-                      {c.name}: pay <span className="font-medium tabular-nums">{formatMoney(c.statementPayment!.amountCents)}</span> by {c.statementPayment!.dueDate} to avoid interest
+                      {c.name}: <StatementDue p={c.statementPayment!} autopay={c.autopay} />
                     </li>
                   ))}
               </ul>

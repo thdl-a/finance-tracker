@@ -1,4 +1,5 @@
 import { saveHousingAction } from "@/app/actions/housing";
+import { DateField } from "@/components/date-field";
 import { ActionForm } from "@/components/action-form";
 import { MoneyField, PctField, SelectField, TextField } from "@/components/field";
 import { Button, Card } from "@/components/ui";
@@ -37,7 +38,7 @@ export async function HousingStep({ o }: { o: Overview }) {
           <div className={grid}>
             <MoneyField label="Monthly rent" name="rent" required defaultValue={dollars(rent?.monthlyRentCents)} />
             <MoneyField label="Renter's insurance (per month)" name="rentersInsurance" defaultValue={dollars(rent?.rentersInsuranceMonthlyCents)} />
-            <TextField label="Lease ends" name="leaseEndsOn" type="date" defaultValue={rent?.leaseEndsOn ?? ""} hint="You'll see a reminder on the dashboard 60 days before" />
+            <DateField label="Lease ends" name="leaseEndsOn" defaultValue={rent?.leaseEndsOn ?? ""} fromYear={new Date().getFullYear() - 1} toYear={new Date().getFullYear() + 5} hint="You'll see a reminder on the dashboard 60 days before" />
             <SelectField label="Paid with" name="paidWithAccountId" options={payFrom} defaultValue={rent?.paidWithAccountId != null ? String(rent.paidWithAccountId) : ""} />
           </div>
           <div>

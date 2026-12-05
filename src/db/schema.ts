@@ -154,6 +154,8 @@ export const rewardRules = sqliteTable("reward_rules", {
 
 // ---------------------------------------------------------------- user's cards
 
+export const PAY_STRATEGIES = ["statement_full", "minimum"] as const;
+
 export const creditCards = sqliteTable("credit_cards", {
   id: id(),
   accountId: integer("account_id")
@@ -172,6 +174,10 @@ export const creditCards = sqliteTable("credit_cards", {
   /** Latest statement: balance and the date it closed (due date follows from `dueDay`). */
   statementBalanceCents: integer("statement_balance_cents"),
   statementDate: text("statement_date"),
+  /** Fees (late, annual…) on the latest statement; part of the minimum due. Cleared when a new statement is entered. */
+  statementFeesCents: integer("statement_fees_cents"),
+  /** How the user usually pays: the statement balance in full, or the minimum due. null = not set (treated as minimum). */
+  payStrategy: text("pay_strategy", { enum: PAY_STRATEGIES }),
 });
 
 export const PROMOTION_KINDS = ["intro_apr", "balance_transfer", "deferred_interest", "signup_bonus", "activation", "other"] as const;
@@ -213,6 +219,7 @@ export const cardPromotions = sqliteTable("card_promotions", {
 // ---------------------------------------------------------------- loans
 
 export const LOAN_TYPES = ["student", "auto", "mortgage", "personal", "other"] as const;
+export const FEDERAL_LOAN_TYPES = ["direct_subsidized", "direct_unsubsidized", "plus", "consolidation", "other"] as const;
 
 export const loans = sqliteTable("loans", {
   id: id(),
@@ -233,6 +240,8 @@ export const loans = sqliteTable("loans", {
   repaymentPlan: text("repayment_plan", { enum: ["standard", "graduated", "extended", "income_driven"] }),
   rateType: text("rate_type", { enum: ["fixed", "variable"] }),
   pursuingPslf: integer("pursuing_pslf", { mode: "boolean" }).notNull().default(false),
+  /** Federal student loans: Direct Subsidized, Direct Unsubsidized, PLUS, consolidation. */
+  federalLoanType: text("federal_loan_type", { enum: FEDERAL_LOAN_TYPES }),
 });
 
 // ---------------------------------------------------------------- income
@@ -244,6 +253,8 @@ export const incomeSources = sqliteTable("income_sources", {
   grossAnnualCents: integer("gross_annual_cents"),
   payFrequency: text("pay_frequency", { enum: FREQUENCIES }).notNull().default("biweekly"),
   nextPayday: text("next_payday"),
+  /** Days between the end of a pay period and its payday (e.g. 7 when paid a week in arrears). */
+  payLagDays: integer("pay_lag_days"),
   /** Typical net (take-home) per paycheck. */
   netPerPaycheckCents: integer("net_per_paycheck_cents"),
   /** Optional per-paycheck breakdown. */

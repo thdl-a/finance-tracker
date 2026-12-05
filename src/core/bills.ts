@@ -1,5 +1,5 @@
 /** Bills that don't come every month: how much to set aside monthly, and the next big one. */
-import { monthlyEquivalent, rollForward, type Frequency, type ISODate } from "./dates";
+import { monthlyEquivalent, nextDayOfMonth, rollForward, type Frequency, type ISODate } from "./dates";
 
 export interface BillInput {
   name: string;
@@ -9,6 +9,20 @@ export interface BillInput {
 }
 
 const NON_MONTHLY: Frequency[] = ["quarterly", "semiannual", "annual"];
+
+/**
+ * When an item next costs money: its own date rolled forward past `today`; or, for monthly-or-more-often
+ * spending on a credit card with no date of its own (gas, groceries), the card's next due date.
+ */
+export function nextChargeDate(
+  r: { nextChargeOn?: ISODate | null; frequency: Frequency },
+  cardDueDay: number | null | undefined,
+  today: ISODate,
+): ISODate | null {
+  if (r.nextChargeOn) return rollForward(r.nextChargeOn, r.frequency, today);
+  if (cardDueDay && !NON_MONTHLY.includes(r.frequency)) return nextDayOfMonth(today, cardDueDay);
+  return null;
+}
 
 export function setAside(items: BillInput[], today: ISODate) {
   const nonMonthly = items.filter((i) => NON_MONTHLY.includes(i.frequency));

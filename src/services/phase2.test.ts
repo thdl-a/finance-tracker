@@ -43,12 +43,12 @@ describe("statements, bills, budgets", () => {
   });
   it("statementPayment hides when paid off or past due", () => {
     const base = { statementBalanceCents: 50_000, statementDate: "2026-11-20", dueDay: 15, balanceCents: 60_000, today: "2026-12-04" };
-    expect(statementPayment(base)).toEqual({ amountCents: 50_000, dueDate: "2026-12-15", daysLeft: 11 });
+    expect(statementPayment(base)).toMatchObject({ amountCents: 50_000, dueDate: "2026-12-15", daysLeft: 11 });
     expect(statementPayment({ ...base, balanceCents: 0 })).toBeNull();
     expect(statementPayment({ ...base, today: "2026-12-16" })).toBeNull();
   });
   it("alerts within 7 days unless autopay", () => {
-    const card = { id: 1, name: "Card", balanceCents: 60_000, creditLimitCents: 1_000_000, dueDay: 15, statementBalanceCents: 50_000, statementDate: "2026-11-20" };
+    const card = { id: 1, name: "Card", balanceCents: 60_000, creditLimitCents: 1_000_000, dueDay: 15, statementBalanceCents: 50_000, statementDate: "2026-11-20", payStrategy: "statement_full" as const };
     const run = (today: string, autopay: boolean) =>
       buildAlerts({ today, cards: [{ ...card, autopay }], activations: [], promotions: [], recurring: [] }).filter((a) => a.kind === "statement_due");
     expect(run("2026-12-10", false)[0].message).toContain("pay $500.00 by 2026-12-15");

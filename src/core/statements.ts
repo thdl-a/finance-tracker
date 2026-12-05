@@ -21,19 +21,67 @@ export function statementDueDate(statementDate: ISODate, dueDay: number): ISODat
   return nextDayOfMonth(addDays(statementDate, 1), dueDay);
 }
 
-/** What to pay to avoid interest, or null when there is nothing to show (no statement, paid off, already past due). */
+/** Floor most issuers use for the minimum due (or the whole balance when it is smaller). */
+export const MIN_PAYMENT_FLOOR_CENTS = 2_500;
+
+/**
+ * Typical issuer minimum due: 1% of the statement balance, plus that month's interest, plus fees,
+ * at least $25, never more than the statement. Someone who pays in full is charged no interest.
+ */
+export function estimateMinimumDue(c: { statementBalanceCents: number; apr: number; feesCents?: number | null; chargesInterest?: boolean }): number {
+  const stmt = c.statementBalanceCents;
+  if (stmt <= 0) return 0;
+  const interest = c.chargesInterest === false ? 0 : Math.round((stmt * c.apr) / 12);
+  const est = Math.round(stmt * 0.01) + interest + (c.feesCents ?? 0);
+  return Math.min(stmt, Math.max(MIN_PAYMENT_FLOOR_CENTS, est));
+}
+
+export type PayStrategy = "statement_full" | "minimum";
+
+/**
+ * The card's minimum due. Worked out from the latest statement when there is one (so it follows each
+ * new statement); otherwise a minimum entered at setup; otherwise estimated from the current balance.
+ */
+export function cardMinimumDue(c: {
+  balanceCents: number;
+  apr: number;
+  statementBalanceCents?: number | null;
+  statementFeesCents?: number | null;
+  minPaymentCents?: number | null;
+  payStrategy?: PayStrategy | null;
+}): number {
+  const chargesInterest = c.payStrategy !== "statement_full";
+  if (c.statementBalanceCents != null && c.statementBalanceCents > 0) {
+    return estimateMinimumDue({ statementBalanceCents: c.statementBalanceCents, apr: c.apr, feesCents: c.statementFeesCents, chargesInterest });
+  }
+  if (c.minPaymentCents && c.minPaymentCents > 0) return Math.min(c.minPaymentCents, Math.max(0, c.balanceCents));
+  return estimateMinimumDue({ statementBalanceCents: c.balanceCents, apr: c.apr, chargesInterest });
+}
+
+/**
+ * What to pay by the next due date, or null when there is nothing to show (no statement, paid off,
+ * already past due). `amountCents` avoids interest; `minimumCents` is the least that avoids a late fee.
+ */
 export function statementPayment(c: {
   statementBalanceCents?: number | null;
   statementDate?: ISODate | null;
+  statementFeesCents?: number | null;
   dueDay?: number | null;
   balanceCents: number;
+  apr?: number;
+  payStrategy?: PayStrategy | null;
   today: ISODate;
-}): { amountCents: number; dueDate: ISODate; daysLeft: number } | null {
+}): { amountCents: number; minimumCents: number; payInFull: boolean; dueDate: ISODate; daysLeft: number } | null {
   if (!c.statementBalanceCents || c.statementBalanceCents <= 0 || !c.statementDate || !c.dueDay || c.balanceCents <= 0) return null;
   const dueDate = statementDueDate(c.statementDate, c.dueDay);
   const daysLeft = daysBetween(c.today, dueDate);
   if (daysLeft < 0) return null;
   // Paying the statement (fully or partly) lowers the current balance; never ask for more than is owed now.
   // New charges after a payment can't be told apart from an unpaid statement, so "mark paid" clears it.
-  return { amountCents: Math.min(c.statementBalanceCents, c.balanceCents), dueDate, daysLeft };
+  const amountCents = Math.min(c.statementBalanceCents, c.balanceCents);
+  const minimumCents = Math.min(
+    amountCents,
+    estimateMinimumDue({ statementBalanceCents: c.statementBalanceCents, apr: c.apr ?? 0, feesCents: c.statementFeesCents, chargesInterest: c.payStrategy !== "statement_full" }),
+  );
+  return { amountCents, minimumCents, payInFull: c.payStrategy === "statement_full", dueDate, daysLeft };
 }

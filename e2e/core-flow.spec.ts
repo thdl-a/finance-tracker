@@ -78,7 +78,9 @@ test("create profile → setup → dashboard → update balance → undo", async
 
   // Split balance: put part of the card on a 0% balance transfer; the payoff plan shows both parts.
   await page.getByText("Add a promotion or split balance").click();
-  await page.getByLabel("Ends on").fill("2030-06-30");
+  await page.getByLabel("Ends on month").selectOption("6");
+  await page.getByLabel("Ends on day").selectOption("30");
+  await page.getByLabel("Ends on year").selectOption("2030");
   await page.getByLabel("Amount owed on this promo").fill("200");
   await page.getByRole("button", { name: "Add", exact: true }).click();
   await expect(page.getByText(/of the .* card balance is on this promo/)).toBeVisible();

@@ -13,7 +13,9 @@ import {
   cardProducts,
   cardPromotions,
   creditCards,
+  FEDERAL_LOAN_TYPES,
   FREQUENCIES,
+  PAY_STRATEGIES,
   incomeSources,
   LOAN_TYPES,
   loans,
@@ -41,6 +43,7 @@ export const IncomeInput = z.object({
   grossAnnualCents: opt(nonNeg),
   payFrequency: z.enum(FREQUENCIES),
   nextPayday: opt(isoDate),
+  payLagDays: opt(z.number().int().min(0).max(31)),
   netPerPaycheckCents: nonNeg,
   pretax401kCents: opt(nonNeg),
   roth401kCents: opt(nonNeg),
@@ -108,6 +111,8 @@ export const CardInput = z.object({
   last4: z.string().regex(/^\d{4}$/, "Last 4 must be 4 digits"),
   balanceCents: cents,
   statementBalanceCents: opt(cents),
+  statementFeesCents: opt(nonNeg),
+  payStrategy: opt(z.enum(PAY_STRATEGIES)),
   asOf: isoDate.default(() => today()),
   creditLimitCents: nonNeg,
   apr: rate,
@@ -148,6 +153,8 @@ export async function addCreditCard(db: DB, input: CardInput) {
       openedOn: v.openedOn,
       statementBalanceCents: v.statementBalanceCents,
       statementDate: v.statementBalanceCents == null ? null : statementCloseDate(v.asOf, v.statementDay),
+      statementFeesCents: v.statementFeesCents,
+      payStrategy: v.payStrategy,
     });
     await rec.insert(balanceSnapshots, {
       accountId: a.id,
@@ -160,6 +167,32 @@ export async function addCreditCard(db: DB, input: CardInput) {
   });
   await ensureActivationReminders(db); // reminders for quarters already entered for this product
   return res;
+}
+
+export const CardSettingsInput = z.object({
+  cardId: z.number().int(),
+  statementDay: opt(day),
+  dueDay: opt(day),
+  payStrategy: opt(z.enum(PAY_STRATEGIES)),
+  statementFeesCents: opt(nonNeg),
+  autopay: z.boolean().default(false),
+});
+export type CardSettingsInput = z.input<typeof CardSettingsInput>;
+
+/** Change how a card is paid and when its statement closes / is due. */
+export async function updateCardSettings(db: DB, input: CardSettingsInput) {
+  const { cardId, ...v } = CardSettingsInput.parse(input);
+  const [card] = await db.select().from(creditCards).where(eq(creditCards.id, cardId));
+  if (!card) throw new Error("Card not found.");
+  const [acct] = await db.select().from(accounts).where(eq(accounts.id, card.accountId));
+  return recordChanges(db, `Updated card settings: ${acct?.name ?? "card"} ••${card.last4}`, async (rec) => {
+    // A new statement day moves the close date of the statement on file.
+    const statementDate =
+      card.statementBalanceCents != null && v.statementDay !== card.statementDay && card.statementDate
+        ? statementCloseDate(card.statementDate, v.statementDay)
+        : card.statementDate;
+    await rec.update(creditCards, cardId, { ...v, statementDate });
+  });
 }
 
 // ---------------------------------------------------------------- loans
@@ -181,6 +214,7 @@ export const LoanInput = z.object({
   repaymentPlan: opt(z.enum(["standard", "graduated", "extended", "income_driven"])),
   rateType: opt(z.enum(["fixed", "variable"])),
   pursuingPslf: z.boolean().default(false),
+  federalLoanType: opt(z.enum(FEDERAL_LOAN_TYPES)),
 });
 export type LoanInput = z.input<typeof LoanInput>;
 
@@ -203,6 +237,7 @@ export async function addLoan(db: DB, input: LoanInput) {
       repaymentPlan: v.loanType === "student" ? v.repaymentPlan : null,
       rateType: v.rateType,
       pursuingPslf: v.loanType === "student" && v.studentLoanKind !== "private" && v.pursuingPslf,
+      federalLoanType: v.loanType === "student" && v.studentLoanKind !== "private" ? v.federalLoanType : null,
     });
   });
 }
@@ -302,9 +337,12 @@ export async function updateBalances(db: DB, updates: z.input<typeof BalanceUpda
     for (const u of st) {
       const [card] = await rec.db.select().from(creditCards).where(eq(creditCards.accountId, u.accountId));
       if (!card) throw new Error("Statement balances apply to credit cards only.");
+      const statementDate = u.statementBalanceCents == null ? null : statementCloseDate(u.asOf, card.statementDay);
+      // Fees belong to one statement: a new statement starts without them (set them on the Cards page if it has any).
       await rec.update(creditCards, card.id, {
         statementBalanceCents: u.statementBalanceCents,
-        statementDate: u.statementBalanceCents == null ? null : statementCloseDate(u.asOf, card.statementDay),
+        statementDate,
+        ...(statementDate !== card.statementDate ? { statementFeesCents: null } : {}),
       });
     }
   });

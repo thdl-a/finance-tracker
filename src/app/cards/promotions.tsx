@@ -1,4 +1,5 @@
 import { addPromotionAction, promotionProgressAction } from "@/app/actions/rewards";
+import { DateField } from "@/components/date-field";
 import { ActionForm } from "@/components/action-form";
 import { Button, Card, cx, Empty, Input, Select } from "@/components/ui";
 import { daysBetween, monthsBetween } from "@/core/dates";
@@ -131,10 +132,7 @@ function AddPromotion({ data }: { data: RewardsData }) {
             <option value="signup_bonus">Sign-up bonus</option>
           </Select>
         </label>
-        <label className="grid gap-1 text-sm">
-          Ends on
-          <Input name="endsOn" type="date" required />
-        </label>
+        <DateField label="Ends on" name="endsOn" required fromYear={new Date().getFullYear() - 1} toYear={new Date().getFullYear() + 6} />
         <label className="grid gap-1 text-sm">
           Amount owed on this promo
           <Input name="balance" inputMode="decimal" placeholder="e.g. 2500" />
@@ -154,10 +152,7 @@ function AddPromotion({ data }: { data: RewardsData }) {
             Original purchase amount
             <Input name="original" inputMode="decimal" />
           </label>
-          <label className="grid gap-1 text-sm">
-            Purchase date
-            <Input name="purchasedOn" type="date" />
-          </label>
+          <DateField label="Purchase date" name="purchasedOn" fromYear={new Date().getFullYear() - 6} toYear={new Date().getFullYear()} />
           <label className="grid gap-1 text-sm">
             APR charged back if not paid in time %
             <Input name="retroApr" inputMode="decimal" placeholder="e.g. 30.99" />

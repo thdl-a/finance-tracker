@@ -2,6 +2,7 @@
 import { monthsBetween } from "@/core/dates";
 import { deferredInterestCharge, deferredPromoMonths, paymentToPayOffBy, type Debt } from "@/core/payoff";
 import type { ISODate } from "@/core/dates";
+import { cardMinimumDue, estimateMinimumDue } from "@/core/statements";
 import type { Overview } from "./overview";
 
 export interface DebtItem extends Debt {
@@ -46,9 +47,7 @@ export function balanceSegments(promos: PromoLike[], now: ISODate): PromoLike[] 
 
 /** Fallback minimum when a card has none recorded: 1% of balance + a month of interest, at least $25, never above the balance. */
 export function estimateCardMinimum(balanceCents: number, apr: number): number {
-  if (balanceCents <= 0) return 0;
-  const est = Math.round(balanceCents * 0.01 + (balanceCents * apr) / 12);
-  return Math.min(balanceCents, Math.max(2500, est));
+  return estimateMinimumDue({ statementBalanceCents: balanceCents, apr });
 }
 
 /** The promo currently in force (intro/balance-transfer APR, not ended, not completed), if any. */
@@ -100,12 +99,13 @@ export function buildDebts(o: Pick<Overview, "cards" | "loans">, now: ISODate): 
     const scale = segTotal > bal ? bal / segTotal : 1; // segments can't exceed the card balance
     const rest = Math.max(0, bal - segTotal);
 
+    // Paid in full every month with nothing on a promo: spending, not debt.
+    if (c.payStrategy === "statement_full" && segments.length === 0) continue;
     const restPromo = effectiveApr(c.apr, c.promotions, now);
-    let cardMin = c.minPaymentCents ?? 0;
+    const cardMin = cardMinimumDue({ ...c, balanceCents: bal, apr: restPromo.apr });
     const cardNotes: string[] = [];
-    if (cardMin <= 0) {
-      cardMin = estimateCardMinimum(bal, restPromo.apr);
-      cardNotes.push("No minimum payment recorded; estimated as 1% of balance plus interest (min $25).");
+    if (!(c.statementBalanceCents && c.statementBalanceCents > 0) && !(c.minPaymentCents && c.minPaymentCents > 0)) {
+      cardNotes.push("No statement balance yet; minimum estimated as 1% of the balance plus interest (at least $25).");
     }
     if (scale < 1) cardNotes.push("Promo balances add up to more than the card balance; scaled down to fit. Update them on the Cards page.");
     // The card minimum is shared across its balances in proportion to size.

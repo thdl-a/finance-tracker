@@ -15,11 +15,30 @@ import { Button, Card, Empty } from "@/components/ui";
 import { CATEGORIES } from "@/core/categories";
 import { missingCommonBills } from "@/core/bills";
 import { Input } from "@/components/ui";
+import { DateField } from "@/components/date-field";
+import { nextChargeDate } from "@/core/bills";
+import { today } from "@/core/dates";
 import { formatMoney, formatPct } from "@/core/money";
 import type { Overview } from "@/services/overview";
 
 const grid = "grid gap-3 sm:grid-cols-2 lg:grid-cols-3";
 const FREQ_LABEL = Object.fromEntries(FREQUENCY_OPTIONS);
+const LAG_LABEL: Record<number, string> = { 7: "1 week", 14: "2 weeks" };
+const FEDERAL_LABEL: Record<string, string> = {
+  direct_subsidized: "Direct Subsidized",
+  direct_unsubsidized: "Direct Unsubsidized",
+  plus: "PLUS",
+  consolidation: "Consolidation",
+  other: "federal",
+};
+
+/** " · next <date>", using the paying card's due date when the item has no date of its own. */
+function nextLabel(r: Overview["recurring"][number], o: Overview) {
+  const dueDay = o.cards.find((c) => c.accountId === r.paidWithAccountId)?.dueDay;
+  const next = nextChargeDate(r, dueDay, today());
+  if (!next) return "";
+  return r.nextChargeOn ? ` · next ${next}` : ` · next ${next} (card due date)`;
+}
 
 function DeleteButton({ kind, id, label }: { kind: string; id: number; label: string }) {
   return (
@@ -66,7 +85,14 @@ export function IncomeStep({ o }: { o: Overview }) {
           items={o.income.map((i) => ({
             key: i.id,
             main: i.name,
-            sub: `${i.netPerPaycheckCents != null ? formatMoney(i.netPerPaycheckCents) : "—"} net, ${FREQ_LABEL[i.payFrequency]}${i.grossAnnualCents ? ` · ${formatMoney(i.grossAnnualCents)} gross/yr` : ""}`,
+            sub: [
+              `${i.netPerPaycheckCents != null ? formatMoney(i.netPerPaycheckCents) : "—"} net, ${FREQ_LABEL[i.payFrequency]}`,
+              i.grossAnnualCents ? `${formatMoney(i.grossAnnualCents)} gross/yr` : null,
+              i.nextPayday ? `next payday ${i.nextPayday}` : null,
+              i.payLagDays ? `paid ${LAG_LABEL[i.payLagDays] ?? `${i.payLagDays} days`} after the pay period ends` : null,
+            ]
+              .filter(Boolean)
+              .join(" · "),
             del: <DeleteButton kind="income" id={i.id} label={`income ${i.name}`} />,
           }))}
         />
@@ -78,7 +104,14 @@ export function IncomeStep({ o }: { o: Overview }) {
             <SelectField label="Type" name="kind" options={[["salary", "Salary"], ["hourly", "Hourly"], ["bonus", "Bonus"], ["side", "Side income"], ["other", "Other"]]} />
             <MoneyField label="Gross salary (per year)" name="gross" hint="Used for 401(k) match and Roth eligibility" />
             <SelectField label="Pay frequency" name="frequency" defaultValue="biweekly" options={[...PAY_FREQUENCY_OPTIONS]} />
-            <TextField label="Next payday" name="nextPayday" type="date" />
+            <DateField label="Next payday" name="nextPayday" fromYear={new Date().getFullYear()} toYear={new Date().getFullYear() + 1} />
+            <SelectField
+              label="Paid how long after the pay period ends?"
+              name="payLagDays"
+              defaultValue="0"
+              options={[["0", "Same day (current pay)"], ["7", "1 week later"], ["14", "2 weeks later"]]}
+              hint="e.g. 1 week later if each paycheck covers hours worked through the week before"
+            />
             <MoneyField label="Net paycheck (take-home)" name="net" required />
           </div>
           <details>
@@ -154,7 +187,7 @@ function GoalsCard({ o }: { o: Overview }) {
         <div className={grid}>
           <TextField label="Goal" name="name" required placeholder="Emergency fund" />
           <MoneyField label="Target" name="target" required />
-          <TextField label="Target date" name="targetDate" type="date" />
+          <DateField label="Target date" name="targetDate" fromYear={new Date().getFullYear()} toYear={new Date().getFullYear() + 40} />
           <SelectField label="Saved in account" name="linkedAccountId" options={accountOptions(o, ["checking", "savings", "hysa", "brokerage"])} />
           <MoneyField label="Monthly contribution" name="monthly" />
         </div>
@@ -179,7 +212,9 @@ export function CardsStep({ o }: { o: Overview }) {
             sub: [
               `${formatMoney(c.account.balanceCents)} of ${formatMoney(c.creditLimitCents)}`,
               `${formatPct(c.apr)} APR`,
+              c.statementBalanceCents != null ? `statement ${formatMoney(c.statementBalanceCents)}` : null,
               c.dueDay ? `due day ${c.dueDay}` : null,
+              c.payStrategy === "statement_full" ? "pays statement in full" : c.payStrategy === "minimum" ? "pays the minimum" : null,
               c.autopay ? "autopay" : null,
               ...[...new Set(c.promotions.map((p) => `${p.kind.replace("_", " ")} until ${p.endsOn}`))],
             ]
@@ -197,28 +232,47 @@ export function CardsStep({ o }: { o: Overview }) {
             <TextField label="Nickname" name="nickname" hint="Optional, or required if not in the list" />
             <TextField label="Last 4 digits" name="last4" required pattern="\d{4}" maxLength={4} inputMode="numeric" />
             <MoneyField label="Current balance" name="balance" required />
+            <MoneyField label="Last statement balance" name="statementBalance" hint="From your latest statement; what to pay to avoid interest" />
+            <MoneyField label="Fees on last statement" name="statementFees" hint="Late or annual fee, if any. Part of the minimum due" />
             <MoneyField label="Credit limit" name="limit" required />
             <PctField label="Purchase APR" name="apr" required />
             <TextField label="Statement closes on day" name="statementDay" type="number" min={1} max={31} />
             <TextField label="Payment due day" name="dueDay" type="number" min={1} max={31} />
-            <MoneyField label="Minimum payment" name="minPayment" />
+            <SelectField
+              label="I usually pay"
+              name="payStrategy"
+              defaultValue="statement_full"
+              options={[["statement_full", "Statement balance in full"], ["minimum", "Minimum payment due"]]}
+              hint="Minimum is worked out for you: 1% of the statement + interest + fees, at least $25"
+            />
             <Field label="Autopay">
               <input type="checkbox" name="autopay" className="h-4 w-4" />
             </Field>
           </div>
           <details>
-            <summary className="cursor-pointer text-sm text-slate-500">Optional: active promotion (0% APR, balance transfer, sign-up bonus)</summary>
+            <summary className="cursor-pointer text-sm text-slate-500">Optional: active promotion (0% APR, balance transfer, deferred interest)</summary>
             <div className={`${grid} mt-3`}>
               <SelectField
                 label="Promotion"
                 name="promoKind"
-                options={[["", "None"], ["intro_apr", "Intro APR on purchases"], ["balance_transfer", "Balance transfer APR"], ["signup_bonus", "Sign-up bonus"]]}
+                options={[
+                  ["", "None"],
+                  ["intro_apr", "Intro APR on purchases"],
+                  ["balance_transfer", "Balance transfer APR"],
+                  ["deferred_interest", "Deferred interest (store card / financing)"],
+                ]}
               />
-              <TextField label="Ends on" name="promoEndsOn" type="date" />
-              <PctField label="Promo APR" name="promoApr" />
-              <MoneyField label="Bonus spend target" name="spendTarget" />
-              <MoneyField label="Spent so far" name="spendProgress" />
+              <DateField label="Ends on" name="promoEndsOn" fromYear={new Date().getFullYear() - 1} toYear={new Date().getFullYear() + 6} />
+              <PctField label="Promo APR" name="promoApr" defaultValue="0" />
+              <MoneyField label="Amount on this promo" name="promoBalance" hint="Leave empty if it covers the whole card. Needed for deferred interest" />
+              <MoneyField label="Transfer fee" name="promoFee" hint="Balance transfer only" />
             </div>
+            <fieldset className="mt-3 grid gap-3 rounded-lg border border-slate-200 p-3 sm:grid-cols-3 dark:border-slate-800">
+              <legend className="px-1 text-xs text-slate-500">Deferred interest only</legend>
+              <MoneyField label="Original purchase amount" name="promoOriginal" hint="Back-interest is charged on this if not paid off in time" />
+              <DateField label="Purchase date" name="promoPurchasedOn" fromYear={new Date().getFullYear() - 6} toYear={new Date().getFullYear()} />
+              <PctField label="APR charged back if not paid in time" name="promoRetroApr" hint="Leave empty to use the card's regular APR" />
+            </fieldset>
           </details>
           <div>
             <Button>Add card</Button>
@@ -238,7 +292,7 @@ export function LoansStep({ o }: { o: Overview }) {
           items={o.loans.map((l) => ({
             key: l.id,
             main: l.account.name,
-            sub: `${l.loanType}${l.account.institution ? ` · ${l.account.institution}` : ""} · ${formatMoney(l.account.balanceCents)} at ${formatPct(l.rate)} · ${formatMoney(l.monthlyPaymentCents)}/mo`,
+            sub: `${l.loanType}${l.federalLoanType ? ` (${FEDERAL_LABEL[l.federalLoanType]})` : l.studentLoanKind === "private" ? " (private)" : ""}${l.account.institution ? ` · ${l.account.institution}` : ""} · ${formatMoney(l.account.balanceCents)} at ${formatPct(l.rate)} · ${formatMoney(l.monthlyPaymentCents)}/mo`,
             del: <DeleteButton kind="account" id={l.accountId} label={`loan ${l.account.name}`} />,
           }))}
         />
@@ -263,6 +317,19 @@ export function LoansStep({ o }: { o: Overview }) {
           <fieldset className="grid gap-4 rounded-lg border border-slate-200 p-3 sm:grid-cols-3 dark:border-slate-800">
             <legend className="px-1 text-xs text-slate-500">Student loans only</legend>
             <SelectField label="Federal or private" name="studentLoanKind" options={[["", "—"], ["federal", "Federal"], ["private", "Private"]]} />
+            <SelectField
+              label="Federal loan type"
+              name="federalLoanType"
+              options={[
+                ["", "—"],
+                ["direct_subsidized", "Direct Subsidized"],
+                ["direct_unsubsidized", "Direct Unsubsidized"],
+                ["plus", "PLUS (Grad or Parent)"],
+                ["consolidation", "Direct Consolidation"],
+                ["other", "Other federal"],
+              ]}
+              hint="Shown on studentaid.gov or your servicer's loan details"
+            />
             <SelectField
               label="Repayment plan"
               name="repaymentPlan"
@@ -331,7 +398,7 @@ export function RetirementStep({ o }: { o: Overview }) {
             <MoneyField label="Contributed so far this year" name="contributedThisYear" hint="Saved as a contribution for this tax year; record later ones on the Retirement page" />
             <MoneyField label="Planned contribution per year" name="annualContribution" />
             <MoneyField label="Goal amount" name="goal" />
-            <TextField label="Goal date" name="goalDate" type="date" />
+            <DateField label="Goal date" name="goalDate" fromYear={new Date().getFullYear()} toYear={new Date().getFullYear() + 50} />
             <PctField label="Expected yearly return" name="expectedReturn" defaultValue="7" />
             <div>
               <Button>Add Roth IRA</Button>
@@ -353,7 +420,7 @@ export function RecurringStep({ o }: { o: Overview }) {
           items={o.recurring.map((r) => ({
             key: r.id,
             main: r.name,
-            sub: `${r.kind} · ${formatMoney(r.amountCents, r.currency)} ${FREQ_LABEL[r.frequency]?.toLowerCase()}${r.nextChargeOn ? ` · next ${r.nextChargeOn}` : ""}${
+            sub: `${r.kind} · ${formatMoney(r.amountCents, r.currency)} ${FREQ_LABEL[r.frequency]?.toLowerCase()}${nextLabel(r, o)}${
               r.paidWithAccountId ? ` · paid with ${o.accounts.find((a) => a.id === r.paidWithAccountId)?.name ?? "?"}` : ""
             }`,
             del: <DeleteButton kind="recurring" id={r.id} label={`${r.kind} ${r.name}`} />,
@@ -369,7 +436,7 @@ export function RecurringStep({ o }: { o: Overview }) {
             <MoneyField label="Amount" name="amount" required />
             <SelectField label="Currency" name="currency" options={[["USD", "USD"], ["CAD", "CAD"], ["GBP", "GBP"], ["EUR", "EUR"]]} />
             <SelectField label="How often" name="frequency" defaultValue="monthly" options={[...FREQUENCY_OPTIONS]} />
-            <TextField label="Next charge" name="nextChargeOn" type="date" />
+            <DateField label="Next charge" name="nextChargeOn" hint="Leave empty for gas or other spending on a card: the card's due date is used" fromYear={new Date().getFullYear()} toYear={new Date().getFullYear() + 2} />
             <SelectField label="Paid with" name="paidWithAccountId" options={accountOptions(o)} hint="Lets the app suggest a better card" />
             <SelectField label="Category" name="category" defaultValue="streaming" options={categoryOptions} />
           </div>

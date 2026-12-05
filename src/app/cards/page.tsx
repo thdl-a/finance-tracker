@@ -5,10 +5,14 @@ import { loadRewards, type RewardsData } from "@/services/rewards";
 import { loadDrafts, lookupConfigured } from "@/services/rotating-drafts";
 import { RotatingGrid } from "./rotating-grid";
 import { Promotions } from "./promotions";
-import { Card, Empty, PageHeader } from "@/components/ui";
+import { Button, Card, Empty, PageHeader } from "@/components/ui";
+import { ActionForm } from "@/components/action-form";
+import { Field, MoneyField, SelectField, TextField } from "@/components/field";
+import { updateCardSettingsAction } from "@/app/actions/setup";
 import { CATEGORIES, merchantLabel, type CategoryKey } from "@/core/categories";
 import { today as todayFn } from "@/core/dates";
 import { statementPayment } from "@/core/statements";
+import { StatementDue } from "@/components/statement-due";
 import { formatMoney, formatPct } from "@/core/money";
 
 export default function CardsPage() {
@@ -110,11 +114,12 @@ function YourCards({ data }: { data: RewardsData }) {
             {(() => {
               const pay = statementPayment({ ...v.card, balanceCents: v.balanceCents, today: data.today });
               return pay ? (
-                <p className="text-xs font-medium text-amber-700 dark:text-amber-400">
-                  Pay {formatMoney(pay.amountCents)} by {pay.dueDate} to avoid interest{v.card.autopay ? " (autopay on)" : ""}
+                <p className="text-xs text-amber-700 dark:text-amber-400">
+                  <StatementDue p={pay} autopay={v.card.autopay} />
                 </p>
               ) : null;
             })()}
+            <CardSettings card={v.card} />
             <p className="text-xs text-slate-500">
               {v.product
                 ? [
@@ -131,5 +136,35 @@ function YourCards({ data }: { data: RewardsData }) {
         ))}
       </ul>
     </Card>
+  );
+}
+
+function CardSettings({ card }: { card: RewardsData["views"][number]["card"] }) {
+  const dollars = (c: number | null) => (c == null ? "" : (c / 100).toFixed(2));
+  return (
+    <details className="my-1">
+      <summary className="cursor-pointer text-xs text-slate-500">
+        Payment settings: {card.payStrategy === "statement_full" ? "pays statement in full" : card.payStrategy === "minimum" ? "pays the minimum" : "not set"}
+        {card.dueDay ? ` · due day ${card.dueDay}` : " · no due day"}
+      </summary>
+      <ActionForm action={updateCardSettingsAction} className="mt-2 grid gap-3 sm:grid-cols-3">
+        <input type="hidden" name="cardId" value={card.id} />
+        <SelectField
+          label="I usually pay"
+          name="payStrategy"
+          defaultValue={card.payStrategy ?? ""}
+          options={[["", "Not set"], ["statement_full", "Statement balance in full"], ["minimum", "Minimum payment due"]]}
+        />
+        <TextField label="Statement closes on day" name="statementDay" type="number" min={1} max={31} defaultValue={card.statementDay ?? ""} />
+        <TextField label="Payment due day" name="dueDay" type="number" min={1} max={31} defaultValue={card.dueDay ?? ""} />
+        <MoneyField label="Fees on latest statement" name="statementFees" defaultValue={dollars(card.statementFeesCents)} hint="Late or annual fee; added to the minimum due" />
+        <Field label="Autopay">
+          <input type="checkbox" name="autopay" defaultChecked={card.autopay} className="h-4 w-4" />
+        </Field>
+        <div className="self-end">
+          <Button variant="secondary">Save</Button>
+        </div>
+      </ActionForm>
+    </details>
   );
 }

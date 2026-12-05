@@ -14,6 +14,7 @@ import {
   addSavingsGoal,
   deleteRecord,
   updateBalances,
+  updateCardSettings,
   type DeletableKind,
 } from "@/services/setup";
 
@@ -56,6 +57,7 @@ export async function addIncomeAction(_: ActionState, fd: FormData): Promise<Act
       grossAnnualCents: money(fd, "gross"),
       payFrequency: (s(fd, "frequency") ?? "biweekly") as "biweekly",
       nextPayday: s(fd, "nextPayday"),
+      payLagDays: int(fd, "payLagDays"),
       netPerPaycheckCents: money(fd, "net") ?? -1,
       pretax401kCents: money(fd, "pretax401k"),
       roth401kCents: money(fd, "roth401k"),
@@ -84,30 +86,51 @@ export async function addAccountAction(_: ActionState, fd: FormData): Promise<Ac
 export async function addCardAction(_: ActionState, fd: FormData): Promise<ActionState> {
   const { db } = await requireProfile();
   const promoKind = s(fd, "promoKind");
-  return run("Card", () =>
-    addCreditCard(db, {
+  return run("Card", async () => {
+    const deferred = promoKind === "deferred_interest";
+    if (promoKind && !s(fd, "promoEndsOn")) throw new Error("Pick the month, day and year the promotion ends.");
+    await addCreditCard(db, {
       cardProductId: int(fd, "cardProductId"),
       nickname: s(fd, "nickname"),
       last4: s(fd, "last4") ?? "",
       balanceCents: money(fd, "balance") ?? 0,
       statementBalanceCents: money(fd, "statementBalance"),
+      statementFeesCents: money(fd, "statementFees"),
+      payStrategy: (s(fd, "payStrategy") ?? null) as "minimum" | null,
       creditLimitCents: money(fd, "limit") ?? -1,
       apr: pct(fd, "apr") ?? -1,
       statementDay: int(fd, "statementDay"),
       dueDay: int(fd, "dueDay"),
-      minPaymentCents: money(fd, "minPayment"),
       autopay: bool(fd, "autopay"),
       promotions: promoKind
         ? [
             {
               kind: promoKind as "intro_apr",
               endsOn: s(fd, "promoEndsOn") ?? "",
-              promoApr: pct(fd, "promoApr"),
-              spendTargetCents: money(fd, "spendTarget"),
-              spendProgressCents: money(fd, "spendProgress"),
+              promoApr: pct(fd, "promoApr") ?? 0,
+              balanceCents: money(fd, "promoBalance"),
+              feeCents: promoKind === "balance_transfer" ? money(fd, "promoFee") : null,
+              originalAmountCents: deferred ? (money(fd, "promoOriginal") ?? money(fd, "promoBalance")) : null,
+              purchasedOn: deferred ? s(fd, "promoPurchasedOn") : null,
+              // Store cards charge back at the purchase APR unless the terms say otherwise.
+              retroApr: deferred ? (pct(fd, "promoRetroApr") ?? pct(fd, "apr")) : null,
             },
           ]
         : [],
+    });
+  });
+}
+
+export async function updateCardSettingsAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const { db } = await requireProfile();
+  return run("Card settings", () =>
+    updateCardSettings(db, {
+      cardId: Number(fd.get("cardId")),
+      statementDay: int(fd, "statementDay"),
+      dueDay: int(fd, "dueDay"),
+      payStrategy: (s(fd, "payStrategy") ?? null) as "minimum" | null,
+      statementFeesCents: money(fd, "statementFees"),
+      autopay: bool(fd, "autopay"),
     }),
   );
 }
@@ -129,6 +152,7 @@ export async function addLoanAction(_: ActionState, fd: FormData): Promise<Actio
       studentLoanKind: s(fd, "studentLoanKind") as "federal" | undefined,
       repaymentPlan: s(fd, "repaymentPlan") as "standard" | undefined,
       pursuingPslf: fd.get("pursuingPslf") === "on",
+      federalLoanType: s(fd, "federalLoanType") as "plus" | undefined,
     }),
   );
 }

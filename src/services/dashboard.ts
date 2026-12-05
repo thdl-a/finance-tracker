@@ -16,9 +16,9 @@ import { latestBalances, monthlyNetWorth, netWorth, utilization } from "@/core/n
 import { monthlyCashFlow } from "@/core/cashflow";
 import { buildAlerts } from "@/core/alerts";
 import { today as todayFn } from "@/core/dates";
-import { setAside } from "@/core/bills";
+import { nextChargeDate, setAside } from "@/core/bills";
 import { budgetsNeedingAttention } from "@/core/budgets";
-import { statementPayment } from "@/core/statements";
+import { cardMinimumDue, statementPayment } from "@/core/statements";
 import { loadBudgetStatuses } from "./budgets";
 
 export async function loadDashboard(db: DB, today = todayFn()) {
@@ -50,9 +50,11 @@ export async function loadDashboard(db: DB, today = todayFn()) {
       apr: c.apr,
       dueDay: c.dueDay,
       autopay: c.autopay,
-      minPaymentCents: c.minPaymentCents ?? 0,
+      minPaymentCents: cardMinimumDue({ ...c, balanceCents: bal(c.accountId) }),
       statementBalanceCents: c.statementBalanceCents,
       statementDate: c.statementDate,
+      statementFeesCents: c.statementFeesCents,
+      payStrategy: c.payStrategy,
     }))
     .map((c) => ({ ...c, statementPayment: statementPayment({ ...c, today }) }));
 
@@ -62,7 +64,8 @@ export async function loadDashboard(db: DB, today = todayFn()) {
   const loanPayments = loanRows
     .filter((l) => acctById.has(l.accountId) && bal(l.accountId) > 0)
     .reduce((s, l) => s + l.monthlyPaymentCents + l.extraPaymentCents, 0);
-  const cardMins = cardViews.reduce((s, c) => s + (c.balanceCents > 0 ? c.minPaymentCents : 0), 0);
+  // Cards paid in full each month only carry spending already counted elsewhere; minimum payers carry debt.
+  const cardMins = cardViews.reduce((s, c) => s + (c.balanceCents > 0 && c.payStrategy !== "statement_full" ? c.minPaymentCents : 0), 0);
 
   const cashFlow = monthlyCashFlow({
     income: income
@@ -74,6 +77,7 @@ export async function loadDashboard(db: DB, today = todayFn()) {
   });
 
   const cardById = new Map(cardViews.map((c) => [c.id, c]));
+  const dueDayByAccount = new Map(cards.map((c) => [c.accountId, c.dueDay]));
   const alerts = buildAlerts({
     today,
     cards: cardViews,
@@ -93,7 +97,7 @@ export async function loadDashboard(db: DB, today = todayFn()) {
       retroApr: p.retroApr,
       startsOn: p.startsOn,
     })),
-    recurring: recurring.filter((r) => r.active).map((r) => ({ id: r.id, name: r.name, amountCents: r.amountCents, nextChargeOn: r.nextChargeOn })),
+    recurring: recurring.filter((r) => r.active).map((r) => ({ id: r.id, name: r.name, amountCents: r.amountCents, nextChargeOn: nextChargeDate(r, dueDayByAccount.get(r.paidWithAccountId ?? -1), today) })),
   });
 
   const activeBills = recurring.filter((r) => r.active).map((r) => ({ name: r.name, amountCents: r.amountCents, frequency: r.frequency, nextChargeOn: r.nextChargeOn }));
