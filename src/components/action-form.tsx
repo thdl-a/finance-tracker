@@ -1,7 +1,9 @@
 "use client";
 
 import { useActionState, useEffect, useRef, useState, useTransition, type FormEvent, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
 import { FormPendingContext } from "./button";
+import { useToast } from "./undo-toast";
 
 type State = { error?: string; ok?: string; fields?: string[] } | undefined;
 
@@ -30,18 +32,21 @@ function invalidTargets(form: HTMLFormElement, names: string[]): HTMLElement[] {
  *
  * It submits by hand instead of through `<form action>`: React resets a form after every action
  * submit, even a failed one, which would wipe everything the user typed when a field needs fixing.
- * With `resetOnSuccess`, the fields clear only after a successful save.
+ * With `resetOnSuccess`, the fields clear only after a successful save. With `doneHref` (an edit
+ * form), a successful save goes there, closing the form, and the message shows at the bottom.
  */
 export function ActionForm({
   action,
   children,
   className,
   resetOnSuccess,
+  doneHref,
 }: {
   action: (state: State, fd: FormData) => Promise<State>;
   children: ReactNode;
   className?: string;
   resetOnSuccess?: boolean;
+  doneHref?: string;
 }) {
   const [state, formAction, pending] = useActionState(action, undefined);
   const [, startTransition] = useTransition();
@@ -52,6 +57,15 @@ export function ActionForm({
     setSeen(state);
     if (resetOnSuccess && state?.ok) setResetKey((k) => k + 1);
   }
+
+  // An edit form closes after a successful save; its message moves to the bottom of the screen.
+  const router = useRouter();
+  const toast = useToast();
+  useEffect(() => {
+    if (!doneHref || !state?.ok) return;
+    toast({ message: state.ok, tone: "ok" });
+    router.push(doneHref, { scroll: false });
+  }, [state, doneHref, router, toast]);
 
   // After a failed save, outline the field(s) with the problem and move the cursor to the first one.
   const formRef = useRef<HTMLFormElement>(null);
@@ -93,7 +107,7 @@ export function ActionForm({
           {state.error}
         </p>
       )}
-      {state?.ok && (
+      {state?.ok && !doneHref && (
         <p role="status" className="mt-2 text-sm text-green-800 dark:text-green-400">
           {state.ok}
         </p>

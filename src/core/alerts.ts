@@ -13,6 +13,8 @@ export interface Alert {
   message: string;
   date?: ISODate;
   refId?: number;
+  /** Rotating-category alerts: the card and quarter to mark activated, and the card company's activation page. */
+  activation?: { creditCardId: number; startsOn: ISODate; url?: string | null; label: string };
 }
 
 export interface AlertInputs {
@@ -36,7 +38,9 @@ export interface AlertInputs {
   vesting?: { accountName: string; nextOn: ISODate; nextPct: number; unvestedCents: number | null }[];
   activations: {
     ruleId: number;
+    creditCardId: number;
     cardName: string;
+    activationUrl?: string | null;
     category: string;
     startsOn: ISODate;
     endsOn: ISODate;
@@ -92,6 +96,7 @@ export function buildAlerts(i: AlertInputs): Alert[] {
           : `${a.cardName}: turn on your 5% ${cat} bonus${by} (it starts in ${startsIn} days)`,
       date: a.activateBy ?? a.startsOn,
       refId: a.ruleId,
+      activation: { creditCardId: a.creditCardId, startsOn: a.startsOn, url: a.activationUrl, label: `${a.cardName}'s bonus` },
     });
   }
 

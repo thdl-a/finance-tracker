@@ -17,6 +17,7 @@ import { formatMoney, formatPct } from "@/core/money";
 import { PageSkeleton } from "@/components/page-skeleton";
 import { CardPanel } from "@/components/card-panel";
 import { PayFields } from "@/components/pay-fields";
+import { ActivationToggle } from "@/components/activation-toggle";
 import { cardFactsFrom, dueSortKey } from "@/core/card-panel";
 
 export default function CardsPage() {
@@ -158,6 +159,7 @@ function YourCards({ data }: { data: RewardsData }) {
                       </>
                     )}
                   </p>
+                  <QuarterActivation v={v} today={data.today} />
                   <RewardsBalance card={v.card} product={v.product} />
                   <CardSettings card={v.card} />
                 </div>
@@ -166,6 +168,58 @@ function YourCards({ data }: { data: RewardsData }) {
           })}
       </div>
     </Card>
+  );
+}
+
+const QUARTER_MONTHS = ["Jan–Mar", "Apr–Jun", "Jul–Sep", "Oct–Dec"];
+
+/** A rotating card's bonus for this quarter and the next one entered: categories, and whether it's turned on. */
+function QuarterActivation({ v, today }: { v: RewardsData["views"][number]; today: string }) {
+  const tpl = v.product?.rotating;
+  if (!tpl?.requiresActivation) return null;
+  const starts = [...new Set(v.rules.filter((r) => r.kind === "rotating" && r.startsOn && r.endsOn && r.endsOn >= today).map((r) => r.startsOn!))].sort().slice(0, 2);
+  if (starts.length === 0) {
+    return (
+      <p className="text-slate-600 dark:text-slate-400">
+        This quarter&apos;s 5% categories aren&apos;t entered yet.{" "}
+        <a href="#rotating" className="underline">
+          Rotating categories
+        </a>
+      </p>
+    );
+  }
+  return (
+    <div className="grid gap-1.5">
+      {starts.map((start) => {
+        const rules = v.rules.filter((r) => r.kind === "rotating" && r.startsOn === start);
+        const acts = v.promotions.filter((p) => p.kind === "activation" && p.startsOn === start);
+        const on = acts.length > 0 && acts.every((p) => p.activated);
+        const quarter = QUARTER_MONTHS[Math.floor((Number(start.slice(5, 7)) - 1) / 3)];
+        const current = start <= today;
+        return (
+          <div key={start} className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span>
+              <span className="font-medium">
+                {formatPct(rules[0]?.rate ?? tpl.rate)} {current ? "this quarter" : `from ${quarter.split("–")[0]}`}
+              </span>{" "}
+              <span className="text-slate-600 dark:text-slate-400">({quarter}): {rules.map((r) => label(r.category)).join(", ")}</span>
+            </span>
+            {!on && tpl.activationUrl && (
+              <a href={tpl.activationUrl} target="_blank" rel="noopener noreferrer" className="font-medium text-blue-700 underline dark:text-blue-400">
+                Activate on {v.product!.issuer}&apos;s site ↗
+              </a>
+            )}
+            <ActivationToggle
+              creditCardId={v.card.id}
+              startsOn={start}
+              activated={on}
+              activatedOn={acts[0]?.activatedOn}
+              label={`••${v.card.last4}'s ${quarter} bonus`}
+            />
+          </div>
+        );
+      })}
+    </div>
   );
 }
 

@@ -10,6 +10,9 @@ test("setup: edit an account's minimum balance, skip a step, review, then see th
   await page.getByLabel("Minimum balance to avoid fees").fill("250");
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect(page.getByText("Account saved.")).toBeVisible();
+  // Saving closes the edit form.
+  await expect(page).not.toHaveURL(/edit=/);
+  await expect(page.getByRole("button", { name: "Save changes" })).toHaveCount(0);
 
   await page.goto("/setup?step=loans");
   await page.getByRole("button", { name: "Skip, doesn't apply" }).click();
@@ -69,6 +72,7 @@ test("income: a recent start date makes the first paycheck smaller; one payday c
   await pick("Job start date (only if you started recently)", start);
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect(page.getByText("Income saved.")).toBeVisible();
+  await expect(page).not.toHaveURL(/edit=/);
 
   await page.goto("/setup?step=income");
   const upcoming = page.locator("section", { has: page.getByRole("heading", { name: "Upcoming paychecks" }) });

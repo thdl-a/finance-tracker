@@ -80,6 +80,11 @@ export function UndoToastProvider({ children }: { children: ReactNode }) {
   );
 }
 
+/** Show a message (with Undo when it has a history entry) from any client component. */
+export function useToast() {
+  return useContext(ToastContext);
+}
+
 /**
  * A delete (or remove) button with its hidden fields. It asks first when `confirm` is set, runs the
  * action, then shows "Deleted X. [Undo]".

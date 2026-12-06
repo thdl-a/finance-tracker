@@ -74,8 +74,22 @@ test("create profile → setup → plan and overview → update balance → undo
     await current.getByLabel("Groceries").check();
     await current.getByRole("button", { name: "Save", exact: true }).click();
   }
-  await current.getByRole("button", { name: /not activated — mark done/ }).click();
-  await expect(current.getByText(/✓ activated/)).toBeVisible();
+  // The alert links to the card company's activation page and marks it done from there.
+  await page.goto("/overview");
+  const alert = page.locator("li", { hasText: /Freedom Flex ••1234: .*bonus/ });
+  await expect(alert.getByRole("link", { name: /Activate on the card's site/ })).toHaveAttribute("href", "https://www.chasebonus.com");
+  await alert.getByRole("button", { name: /I activated/ }).click();
+  await expect(page.getByText(/Marked .*Freedom Flex ••1234's bonus activated\./)).toBeVisible();
+  await expect(page.locator("li", { hasText: /Freedom Flex ••1234: .*bonus/ })).toHaveCount(0);
+  await page.goto("/cards");
+  await expect(current.getByText(/✓ ••1234 activated/)).toBeVisible();
+  await expect(page.getByRole("article", { name: /Freedom Flex ••1234/ })).toContainText("✓ Activated");
+  // Taking it back asks first, and can be undone.
+  page.once("dialog", (d) => d.accept());
+  await current.getByRole("button", { name: /Mark ••1234's .* not activated/ }).click();
+  await expect(current.getByRole("button", { name: /I activated ••1234/ })).toBeVisible();
+  await page.locator('[aria-live="polite"]').getByRole("button", { name: "Undo" }).click();
+  await expect(current.getByText(/✓ ••1234 activated/)).toBeVisible();
   if (await current.getByText("Groceries", { exact: true }).count()) {
     const groceriesRow = page.locator("tr", { hasText: "Groceries" }).first();
     await expect(groceriesRow).toContainText("Freedom Flex");

@@ -106,6 +106,7 @@
         "capCents": 150000,
         "capPeriod": "quarter",
         "requiresActivation": true,
+        "activationUrl": "https://www.discover.com/credit-cards/cashback-bonus/",
         "notes": "Quarterly categories announced by Discover; activate each quarter. $1,500 per quarter max (up to $75 back), per Discover. Q4 2026: restaurants, entertainment, utilities; Q1 2027: grocery, home improvement, department stores.",
         "activationRetroactive": false
       },
@@ -344,6 +345,7 @@
         "capCents": 150000,
         "capPeriod": "quarter",
         "requiresActivation": true,
+        "activationUrl": "https://www.chasebonus.com",
         "notes": "Activate each quarter; 5% on up to $1,500 combined per quarter. Q4 2026: grocery (excl. Walmart/Target), dining, American Red Cross; Q1 2027: grocery and top streaming.",
         "activationRetroactive": true
       },

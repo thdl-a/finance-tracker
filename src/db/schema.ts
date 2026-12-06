@@ -107,6 +107,8 @@ export const cardProducts = sqliteTable(
       activationRetroactive?: boolean;
       capGroup?: string;
       notes?: string;
+      /** The card company's page for turning on the bonus each quarter. */
+      activationUrl?: string;
     }>(),
     introOffers: text("intro_offers", { mode: "json" }).$type<
       { kind: "intro_apr" | "balance_transfer"; promoApr: number; months: number; feePct?: number; notes?: string }[]

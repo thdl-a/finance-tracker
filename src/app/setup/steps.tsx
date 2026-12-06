@@ -75,7 +75,7 @@ function IncomeForm({ income, o }: { income?: Overview["income"][number]; o: Ove
       (income.grossAnnualCents || income.payLagDays || income.paydayShift !== "before" || income.pretax401kCents || income.roth401kCents || income.healthCents || income.hsaFsaCents || income.taxesCents || income.otherDeductionsCents),
   );
   return (
-    <ActionForm action={addIncomeAction} resetOnSuccess={!editing} className="grid gap-4">
+    <ActionForm action={addIncomeAction} resetOnSuccess={!editing} doneHref={editing ? stepHref("income") : undefined} className="grid gap-4">
       {income && <input type="hidden" name="id" value={income.id} />}
       <div className={grid}>
         <TextField label="Employer / source" name="name" required placeholder="Employer" defaultValue={income?.name} />
@@ -220,7 +220,7 @@ export function IncomeStep({ o, edit }: StepProps) {
 function AccountForm({ account }: { account?: Overview["bankAccounts"][number] }) {
   const editing = !!account;
   return (
-    <ActionForm action={addAccountAction} resetOnSuccess={!editing} className="grid gap-4">
+    <ActionForm action={addAccountAction} resetOnSuccess={!editing} doneHref={editing ? stepHref("accounts") : undefined} className="grid gap-4">
       {account && <input type="hidden" name="id" value={account.id} />}
       <div className={grid}>
         <TextField label="Name" name="name" required placeholder="Ally Savings" defaultValue={account?.name} />
@@ -304,7 +304,7 @@ function CardForm({ card, o, focusField }: { card?: Overview["cards"][number]; o
   const hasDetails = Boolean(card && (card.openedOn || card.annualFeeMonth || card.annualFeeCents != null));
   const focus = (name: string) => (focusField === name ? { autoFocus: true } : {});
   return (
-    <ActionForm action={addCardAction} resetOnSuccess={!editing} className="grid gap-5">
+    <ActionForm action={addCardAction} resetOnSuccess={!editing} doneHref={editing ? stepHref("cards") : undefined} className="grid gap-5">
       {card && <input type="hidden" name="id" value={card.id} />}
       <section className="grid gap-3" aria-labelledby={`basics-${card?.id ?? "new"}`}>
         <h4 id={`basics-${card?.id ?? "new"}`} className="text-base font-semibold">
@@ -482,7 +482,7 @@ export function CardsStep({ o, edit, field }: StepProps & { field?: string }) {
 function LoanForm({ loan }: { loan?: Overview["loans"][number] }) {
   const editing = !!loan;
   return (
-    <ActionForm action={addLoanAction} resetOnSuccess={!editing} className="grid gap-4">
+    <ActionForm action={addLoanAction} resetOnSuccess={!editing} doneHref={editing ? stepHref("loans") : undefined} className="grid gap-4">
       {loan && <input type="hidden" name="id" value={loan.id} />}
       <LoanFields
         defaults={
@@ -559,7 +559,7 @@ function RetirementForm({ kind, r }: { kind: RetirementKind; r?: Overview["retir
     r && (r.account.institution || (is401k ? r.rothPct || r.vestingSchedule || r.vestedPct != null || r.employerBalanceCents != null : r.goalCents || r.goalDate) || r.expectedReturn !== 0.07),
   );
   return (
-    <ActionForm action={addRetirementAction} resetOnSuccess={!editing} className="grid gap-4">
+    <ActionForm action={addRetirementAction} resetOnSuccess={!editing} doneHref={editing ? stepHref("retirement") : undefined} className="grid gap-4">
       {r && <input type="hidden" name="id" value={r.accountId} />}
       <input type="hidden" name="kind" value={kind} />
       <div className={grid}>
@@ -684,7 +684,7 @@ function RecurringForm({ item, o }: { item?: Overview["recurring"][number]; o: O
   const editing = !!item;
   const categoryOptions = Object.entries(CATEGORIES) as [string, string][];
   return (
-    <ActionForm action={addRecurringAction} resetOnSuccess={!editing} className="grid gap-4">
+    <ActionForm action={addRecurringAction} resetOnSuccess={!editing} doneHref={editing ? stepHref("recurring") : undefined} className="grid gap-4">
       {item && <input type="hidden" name="id" value={item.id} />}
       <div className={grid}>
         <TextField label="Name" name="name" required placeholder="Netflix, Rent, Phone…" defaultValue={item?.name} />
@@ -799,7 +799,7 @@ function BillsChecklist({ o }: { o: Overview }) {
 function GoalForm({ goal, o }: { goal?: Overview["goals"][number]; o: Overview }) {
   const editing = !!goal;
   return (
-    <ActionForm action={addGoalAction} resetOnSuccess={!editing} className="grid gap-4">
+    <ActionForm action={addGoalAction} resetOnSuccess={!editing} doneHref={editing ? stepHref("goals") : undefined} className="grid gap-4">
       {goal && <input type="hidden" name="id" value={goal.id} />}
       <div className={grid}>
         <TextField

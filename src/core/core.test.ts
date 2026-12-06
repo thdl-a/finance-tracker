@@ -285,13 +285,15 @@ describe("alerts", () => {
     const alerts = buildAlerts({
       today: "2026-12-20",
       cards: [{ id: 1, name: "Freedom ••1234", balanceCents: 50_000, creditLimitCents: 100_000, dueDay: 25, autopay: false }],
-      activations: [{ ruleId: 10, cardName: "Freedom ••1234", category: "groceries", startsOn: "2027-01-01", endsOn: "2027-03-31", activated: false }],
+      activations: [{ ruleId: 10, creditCardId: 1, cardName: "Freedom ••1234", activationUrl: "https://www.chasebonus.com", category: "groceries", startsOn: "2027-01-01", endsOn: "2027-03-31", activated: false }],
       promotions: [{ id: 5, cardName: "Freedom ••1234", kind: "intro_apr", endsOn: "2027-01-10", cardBalanceCents: 50_000 }],
       recurring: [{ id: 7, name: "Netflix", amountCents: 1_799, nextChargeOn: "2026-12-22" }],
     });
     const kinds = alerts.map((a) => a.kind);
     expect(kinds).toEqual(expect.arrayContaining(["activation", "intro_apr_ending", "payment_due", "subscription_charge", "utilization"]));
     expect(alerts[0].severity).not.toBe("info");
+    // The activation alert carries what's needed to activate it from the alert.
+    expect(alerts.find((x) => x.kind === "activation")?.activation).toEqual({ creditCardId: 1, startsOn: "2027-01-01", url: "https://www.chasebonus.com", label: "Freedom ••1234's bonus" });
   });
 });
 

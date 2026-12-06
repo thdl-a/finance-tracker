@@ -7,6 +7,8 @@ import { requireProfile } from "@/server/profile-context";
 import { addCardPromotion, addRotatingQuarter, setQuarterActivated, updatePromotion } from "@/services/rewards";
 import { approveQuarterDraft, dismissQuarterDraft, fetchQuarterDraft } from "@/services/rotating-drafts";
 
+import type { DeleteResult } from "@/components/undo-toast";
+
 export type ActionState = { error?: string; ok?: string; fields?: string[] } | undefined;
 
 export async function addQuarterAction(_: ActionState, fd: FormData): Promise<ActionState> {
@@ -27,10 +29,18 @@ export async function addQuarterAction(_: ActionState, fd: FormData): Promise<Ac
   return { ok: "Quarter saved. Remember to activate it with your issuer." };
 }
 
-export async function toggleActivationAction(fd: FormData) {
+/** Mark a card's rotating quarter activated (or not), with an Undo in the message. */
+export async function setActivationAction(fd: FormData): Promise<DeleteResult> {
   const { db } = await requireProfile();
-  await setQuarterActivated(db, Number(fd.get("creditCardId")), String(fd.get("startsOn")), fd.get("activated") === "1");
-  revalidatePath("/", "layout");
+  const on = fd.get("activated") === "1";
+  const label = String(fd.get("label") ?? "the bonus");
+  try {
+    const { batchId } = await setQuarterActivated(db, Number(fd.get("creditCardId")), String(fd.get("startsOn")), on);
+    revalidatePath("/", "layout");
+    return { batchId, message: on ? `Marked ${label} activated.` : `Marked ${label} not activated.` };
+  } catch (err) {
+    return { error: failure(err)?.error ?? "Couldn't save that. Please try again." };
+  }
 }
 
 export async function promotionProgressAction(fd: FormData) {

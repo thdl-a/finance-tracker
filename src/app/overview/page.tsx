@@ -12,6 +12,7 @@ import { ButtonLink, Card, Empty, PageHeader } from "@/components/ui";
 import { NetWorthChart } from "@/components/net-worth-chart";
 import { PageSkeleton } from "@/components/page-skeleton";
 import { CreditScore } from "./credit-score";
+import { ActivationToggle } from "@/components/activation-toggle";
 
 export default function DashboardPage() {
   return (
@@ -91,6 +92,20 @@ async function Dashboard() {
                   <li key={i} className={`rounded-lg border px-3 py-2 text-sm ${SEVERITY[a.severity]}`}>
                     <span className="font-semibold">{a.severity === "critical" ? "Urgent: " : a.severity === "warning" ? "Heads up: " : ""}</span>
                     {a.message}
+                    {a.activation && (
+                      <span className="mt-2 flex flex-wrap items-center gap-2">
+                        {a.activation.url ? (
+                          <a href={a.activation.url} target="_blank" rel="noopener noreferrer" className="font-medium underline">
+                            Activate on the card&apos;s site ↗
+                          </a>
+                        ) : (
+                          <Link href="/cards#rotating" className="font-medium underline">
+                            How to activate
+                          </Link>
+                        )}
+                        <ActivationToggle creditCardId={a.activation.creditCardId} startsOn={a.activation.startsOn} activated={false} label={a.activation.label} />
+                      </span>
+                    )}
                   </li>
                 ))}
               </ul>

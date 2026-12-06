@@ -1,4 +1,5 @@
-import { addQuarterAction, approveQuarterDraftAction, dismissQuarterDraftAction, toggleActivationAction } from "@/app/actions/rewards";
+import { addQuarterAction, approveQuarterDraftAction, dismissQuarterDraftAction } from "@/app/actions/rewards";
+import { ActivationToggle } from "@/components/activation-toggle";
 import { ActionForm } from "@/components/action-form";
 import { Button, Card, cx, Disclosure, Input } from "@/components/ui";
 import { CATEGORIES, merchantLabel, type CategoryKey } from "@/core/categories";
@@ -34,9 +35,11 @@ export function RotatingGrid({ data, drafts, lookupOk }: { data: RewardsData; dr
   const table = (list: Col[]) => <GridTable cols={list} programs={programs} today={today} drafts={drafts} lookupOk={lookupOk} />;
 
   return (
-    <Card title="Rotating categories">
+    <Card title="Rotating categories" id="rotating">
       <p className="mb-3 text-sm text-slate-600 dark:text-slate-400">
-        Filled in from the app&apos;s quarterly calendar{lookupOk ? ", and looked up automatically about a month before each quarter (you approve before it's used)" : ""}. Turn on the bonus on your card&apos;s website, then tick it here.
+        <strong className="font-semibold text-slate-800 dark:text-slate-200">To activate:</strong> turn on each quarter&apos;s bonus on your card company&apos;s website or app, then press{" "}
+        <em>I activated it</em> below (you can undo it). Categories come from the app&apos;s quarterly calendar
+        {lookupOk ? ", and are looked up automatically about a month before each quarter (you approve before they're used)" : ""}.
       </p>
       {nowCols.length > 0 ? table(nowCols) : null}
       {otherCols.length > 0 && (
@@ -91,6 +94,11 @@ function GridTable({
                     {tpl.requiresActivation ? (tpl.activationRetroactive === false ? " · turn on the bonus before spending" : " · turn on the bonus each quarter") : ""}
                   </p>
                   <p className="text-xs text-slate-500 dark:text-slate-400">{cards.map((v) => `••${v.card.last4}`).join(", ")}</p>
+                  {tpl.requiresActivation && tpl.activationUrl && (
+                    <a href={tpl.activationUrl} target="_blank" rel="noopener noreferrer" className="mt-1 inline-block text-xs font-medium text-blue-700 underline dark:text-blue-400">
+                      Activate on {product.issuer}&apos;s site ↗
+                    </a>
+                  )}
                 </td>
                 {cols.map((c) => (
                   <QuarterCell key={c.start} col={c} today={today} productId={product.id} cards={cards} drafts={drafts} lookupOk={lookupOk} />
@@ -183,22 +191,15 @@ function QuarterCell({
               );
             }
             return (
-              <form key={v.card.id} action={toggleActivationAction}>
-                <input type="hidden" name="creditCardId" value={v.card.id} />
-                <input type="hidden" name="startsOn" value={col.start} />
-                <input type="hidden" name="activated" value={on ? "0" : "1"} />
-                <button
-                  className={cx(
-                    "rounded-full border px-2 py-0.5 text-xs",
-                    on
-                      ? "border-green-600 bg-green-50 text-green-800 dark:bg-green-950 dark:text-green-200"
-                      : "border-amber-400 bg-amber-50 text-amber-900 dark:bg-amber-950 dark:text-amber-100",
-                  )}
-                  title={on ? "Click to mark as not activated" : "Click once you've turned on the bonus on your card's website"}
-                >
-                  ••{v.card.last4}: {on ? `✓ activated${acts[0]?.activatedOn ? ` ${short(acts[0].activatedOn)}` : ""}` : "not activated — mark done"}
-                </button>
-              </form>
+              <ActivationToggle
+                key={v.card.id}
+                creditCardId={v.card.id}
+                startsOn={col.start}
+                activated={on}
+                activatedOn={acts[0]?.activatedOn}
+                label={`••${v.card.last4}'s ${QUARTER_MONTHS[col.quarter - 1]} bonus`}
+                compact={`••${v.card.last4}`}
+              />
             );
           })}
         </div>

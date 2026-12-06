@@ -45,6 +45,8 @@ const rotating = z
     activationRetroactive: z.boolean().optional(),
     capGroup: z.string().min(1).optional(),
     notes: z.string().optional(),
+    /** The card company's page for turning on the bonus each quarter. */
+    activationUrl: z.string().url().optional(),
   })
   .refine((r) => (r.capCents == null) === (r.capPeriod == null), capPair);
 

@@ -62,7 +62,7 @@ export async function ReviewStep({ o, progress }: { o: Overview; progress: Setup
       : [],
     cards: o.cards.map((c) => ({
       key: `c${c.id}`,
-      text: `${c.account.name} ••${c.last4} · ${formatMoney(c.account.balanceCents)} owed · ${formatPct(c.apr)}${c.dueDay ? ` · due day ${c.dueDay}` : ""}`,
+      text: `${c.account.name} ••${c.last4}`,
       edit: { step: "cards" as const, key: c.id, name: `${c.account.name} ••${c.last4}` },
     })),
     loans: o.loans.map((l) => ({

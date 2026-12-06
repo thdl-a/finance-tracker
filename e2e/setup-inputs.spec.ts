@@ -16,8 +16,9 @@ test("card setup: statement balance, pay strategy and a deferred-interest promo 
   await page.getByText("Your statement and how you pay").click();
   await page.getByLabel(/^Statement balance/).fill("1000");
   await page.getByLabel(/^Day your statement closes/).fill("20");
+  await expect(page.getByLabel("I usually pay")).toHaveValue("auto");
   await page.getByLabel("I usually pay").selectOption("minimum");
-  await page.getByLabel("How the minimum payment is worked out").selectOption("floor_plus_1pct");
+  await page.getByRole("textbox", { name: /^Extra payment/ }).fill("50");
   await page.getByText("Special rate: is part of this balance on a 0% or special offer?").click();
   await page.locator('select[name="promoKind"]').selectOption("deferred_interest");
   const year = String(new Date().getFullYear() + 1);
@@ -31,7 +32,8 @@ test("card setup: statement balance, pay strategy and a deferred-interest promo 
   await expect(panel).toContainText("$1,200.00 owed");
   await expect(panel).toContainText("40% used");
   await expect(panel).toContainText("Pays the minimum");
-  await expect(panel).toContainText("Minimum: $25 + 1%");
+  await expect(panel).toContainText("includes $50.00 extra");
+  await expect(panel).toContainText(/Suggested: pay \$[\d,.]+ a month to clear \$800\.00 before the store financing ends/);
   await expect(panel).toContainText(`until Jun 30, ${year} on $800.00`);
 
   // Delete is inside Edit, not on the panel.
@@ -55,7 +57,8 @@ test("a card missing its due day says so, and the label opens the field to fix i
   await page.getByLabel("Payment due day").fill("12");
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect(page.getByText("Card saved.", { exact: false })).toBeVisible();
-  await page.goto("/setup?step=cards");
+  // Saving closes the edit form and shows the panel again.
+  await expect(page).not.toHaveURL(/edit=/);
   const fixed = page.getByRole("article", { name: "No date card ••4444" });
   await expect(fixed).toContainText("Next payment");
   await expect(fixed.getByText("No due day — add it")).toHaveCount(0);

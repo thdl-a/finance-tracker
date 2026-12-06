@@ -183,6 +183,7 @@ export async function setQuarterActivated(db: DB, creditCardId: number, startsOn
     .select()
     .from(cardPromotions)
     .where(and(eq(cardPromotions.creditCardId, creditCardId), eq(cardPromotions.kind, "activation"), eq(cardPromotions.startsOn, startsOn)));
+  if (rows.length === 0) throw new Error("This card has no bonus to turn on for that quarter. Check its categories under Rotating categories.");
   const on = activated ? (activatedOn ?? today()) : null;
   return recordChanges(db, `${activated ? "Activated" : "Un-activated"} quarter starting ${startsOn}`, async (rec) => {
     for (const r of rows) await rec.update(cardPromotions, r.id, { activated, activatedOn: on });

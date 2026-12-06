@@ -92,7 +92,7 @@ export async function loadDashboard(db: DB, today = todayFn()) {
     debtPaymentsCents: loanPayments + cardMins,
   });
 
-  const cardById = new Map(cardViews.map((c) => [c.id, c]));
+  const cardById = new Map(cardViews.map((c) => [c.id, { ...c, activationUrl: productById.get(c.productId ?? -1)?.rotating?.activationUrl ?? null }]));
   const dueDayByAccount = new Map(cards.map((c) => [c.accountId, c.dueDay]));
   const alerts = buildAlerts({
     today,
@@ -146,14 +146,16 @@ type RuleRow = typeof rewardRules.$inferSelect;
 const catLabel = categoryLabel;
 
 /** One activation reminder per card per quarter (a quarter has several category rules). */
-function activationGroups(promos: PromoRow[], rules: RuleRow[], cardById: Map<number, { name: string }>) {
-  const groups = new Map<string, { ruleId: number; cardName: string; categories: string[]; startsOn: string; endsOn: string; activated: boolean; activateBy: string | null; activationOpensOn: string | null; retroactive: boolean }>();
+function activationGroups(promos: PromoRow[], rules: RuleRow[], cardById: Map<number, { name: string; activationUrl?: string | null }>) {
+  const groups = new Map<string, { ruleId: number; creditCardId: number; activationUrl: string | null; cardName: string; categories: string[]; startsOn: string; endsOn: string; activated: boolean; activateBy: string | null; activationOpensOn: string | null; retroactive: boolean }>();
   for (const p of promos) {
     if (p.kind !== "activation" || !p.startsOn || !p.endsOn || !cardById.has(p.creditCardId)) continue;
     const rule = rules.find((r) => r.id === p.rewardRuleId);
     const key = `${p.creditCardId}|${p.startsOn}`;
     const g = groups.get(key) ?? {
       ruleId: p.rewardRuleId ?? p.id,
+      creditCardId: p.creditCardId,
+      activationUrl: cardById.get(p.creditCardId)!.activationUrl ?? null,
       cardName: cardById.get(p.creditCardId)!.name,
       categories: [],
       startsOn: p.startsOn,
