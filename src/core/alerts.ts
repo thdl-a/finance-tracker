@@ -30,7 +30,7 @@ export interface AlertInputs {
     statementBalanceCents?: number | null;
     statementDate?: ISODate | null;
     statementFeesCents?: number | null;
-    payStrategy?: "statement_full" | "minimum" | null;
+    payStrategy?: "statement_full" | "minimum" | "split" | null;
     /** Yearly fee: amount, month charged (null = month opened) and open date. */
     annualFee?: AnnualFeeFacts;
   }[];
@@ -152,7 +152,9 @@ export function buildAlerts(i: AlertInputs): Alert[] {
         kind: "statement_due",
         severity: stmt.daysLeft <= 2 ? "critical" : "warning",
         message: `${c.name}: ${
-          stmt.payInFull || stmt.minimumCents >= stmt.amountCents
+          stmt.strategy === "split" && stmt.plannedCents < stmt.amountCents
+            ? `pay ${money(stmt.plannedCents)} by ${formatDate(stmt.dueDate)}: the regular balance plus this month's share of the 0% balance`
+            : stmt.payInFull || stmt.minimumCents >= stmt.amountCents
             ? `pay ${money(stmt.amountCents)} by ${formatDate(stmt.dueDate)} to avoid interest`
             : `pay at least ${money(stmt.minimumCents)} by ${formatDate(stmt.dueDate)} (${money(stmt.amountCents)} avoids interest)`
         } (${stmt.daysLeft === 0 ? "due today" : `${stmt.daysLeft} days left`})`,

@@ -13,10 +13,11 @@ import {
   savingsGoals,
 } from "@/db/schema";
 import { latestBalances } from "@/core/networth";
-import { today } from "@/core/dates";
+import { today, type ISODate } from "@/core/dates";
 import { resolvePayStrategy } from "@/core/statements";
 
-export async function loadOverview(db: DB) {
+/** `now`: the date to work out Automatic pay settings for (today unless a plan is built for another date). */
+export async function loadOverview(db: DB, now: ISODate = today()) {
   const [accts, snaps, cards, products, promos, loanRows, retire, income, recurring, goals] = await Promise.all([
     db.select().from(accounts),
     db.select().from(balanceSnapshots),
@@ -30,7 +31,6 @@ export async function loadOverview(db: DB) {
     db.select().from(savingsGoals),
   ]);
   const latest = latestBalances(snaps);
-  const now = today();
   const productById = new Map(products.map((p) => [p.id, p]));
   const live = accts.filter((a) => !a.archived);
   const withBal = live.map((a) => ({ ...a, balanceCents: latest.get(a.id)?.balanceCents ?? 0, asOf: latest.get(a.id)?.asOf ?? null }));

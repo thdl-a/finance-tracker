@@ -2,7 +2,7 @@
 import { formatDate, monthsBetween } from "@/core/dates";
 import { deferredInterestCharge, deferredPromoMonths, paymentToPayOffBy, type Debt } from "@/core/payoff";
 import type { ISODate } from "@/core/dates";
-import { cardMinimumDue, estimateMinimumDue } from "@/core/statements";
+import { cardMinimumDue, estimateMinimumDue, nextDueDate, splitPaymentCents } from "@/core/statements";
 import type { Overview } from "./overview";
 
 export interface DebtItem extends Debt {
@@ -115,9 +115,13 @@ export function buildDebts(o: Pick<Overview, "cards" | "loans">, now: ISODate): 
     if (c.payStrategy === "statement_full" && segments.length === 0 && !wholeCard) continue;
     // The minimum charges each part its own rate (special rates included).
     const cardMin = cardMinimumDue({ ...c, payStrategy: c.payStrategy === "statement_full" ? "statement_full" : "minimum", balanceCents: bal, today: now });
+    // Automatic with part of the card at 0%: the regular part is paid in full each month (spending, not
+    // debt), and each 0% part gets its share before it ends.
+    const split = c.payStrategy === "split";
+    const firstDue = c.dueDay ? (nextDueDate({ ...c, balanceCents: bal }, now) ?? now) : now;
     // An extra paid every month goes on the regular purchases (or the first special-rate part when that's all there is).
     let extraLeft = c.extraPaymentUntil == null ? (c.extraPaymentCents ?? 0) : 0;
-    if (rest > 0) extraLeft = 0;
+    if (rest > 0 && c.payStrategy !== "split") extraLeft = 0;
     const cardNotes: string[] = [];
     if (!(c.statementBalanceCents && c.statementBalanceCents > 0) && !(c.minPaymentCents && c.minPaymentCents > 0)) {
       cardNotes.push("No statement balance yet; minimum estimated as 1% of the balance plus interest (at least $25).");
@@ -134,6 +138,7 @@ export function buildDebts(o: Pick<Overview, "cards" | "loans">, now: ISODate): 
       const months = p.endsOn ? Math.max(1, monthsBetween(now, p.endsOn)) : undefined;
       const notes = [...cardNotes];
       let minPaymentCents = share(amount);
+      if (split && p.endsOn) minPaymentCents = Math.max(minPaymentCents, splitPaymentCents({ promotions: [{ ...p, balanceCents: amount }], dueDay: c.dueDay }, 0, firstDue, now).installmentsCents);
       let deferredInterestCents: number | undefined;
       let afterPromoApr = c.apr;
       if (p.kind === "deferred_interest") {
@@ -170,7 +175,7 @@ export function buildDebts(o: Pick<Overview, "cards" | "loans">, now: ISODate): 
       });
     }
 
-    if (rest > 0) {
+    if (rest > 0 && !split) {
       const notes = [...cardNotes];
       if (restPromo.note) notes.push(restPromo.note);
       if (segments.length) notes.push(`Regular purchases (the rest of the card balance, ${money(bal)} minus the special-rate parts).`);

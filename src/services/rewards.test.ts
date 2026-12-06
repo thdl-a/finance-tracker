@@ -70,6 +70,22 @@ describe("rewards service", () => {
     expect((await db.select().from(cardPromotions)).length).toBe(before);
   });
 
+  it("marking a quarter adds the card's missing reminders, and refuses when there's no bonus", async () => {
+    const flex = await product("chase-freedom-flex");
+    const { result: card } = await addCreditCard(db, { cardProductId: flex.id, last4: "3333", balanceCents: 0, creditLimitCents: 500_000, apr: 0.25 });
+    // Lose the card's reminders for Q1 2027 (as when a card's type is changed after the quarter was entered).
+    const mine = (await db.select().from(cardPromotions)).filter((p) => p.creditCardId === card.id && p.startsOn === "2027-01-01");
+    expect(mine.length).toBeGreaterThan(0);
+    for (const p of mine) await db.delete(cardPromotions).where(eq(cardPromotions.id, p.id));
+
+    await setQuarterActivated(db, card.id, "2027-01-01", true, "2026-12-20");
+    const after = (await db.select().from(cardPromotions)).filter((p) => p.creditCardId === card.id && p.startsOn === "2027-01-01");
+    expect(after).toHaveLength(mine.length);
+    expect(after.every((p) => p.activated && p.activatedOn === "2026-12-20")).toBe(true);
+
+    await expect(setQuarterActivated(db, card.id, "2030-01-01", true)).rejects.toThrow(/no bonus/);
+  });
+
   it("rejects products without a rotating program", async () => {
     const dc = await product("citi-double-cash");
     await expect(addRotatingQuarter(db, { cardProductId: dc.id, year: 2027, quarter: 1, categories: ["gas"] })).rejects.toThrow(/rotating/);

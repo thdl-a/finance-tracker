@@ -8,7 +8,7 @@ import { containsWord, setAside } from "@/core/bills";
 import { addDays, addMonths, advance, formatDate, formatMonth, nextDayOfMonth, rollForward, today as todayFn, type Frequency, type ISODate } from "@/core/dates";
 import { formatMoney } from "@/core/money";
 import { buildPlan, DEFAULT_PLAN_SETTINGS, paycheckOn, regularNetOn, type PlanIncome, type PlanInput, type PlanScheduled, type PlanSettings, type PlanView } from "@/core/plan";
-import { cardMinimumDue, extraPaymentFor, nextStatementAfter, statementPayment } from "@/core/statements";
+import { cardMinimumDue, extraPaymentFor, nextStatementAfter, splitPaymentCents, statementPayment } from "@/core/statements";
 import { buildDebts } from "./debt";
 import { loadOverview } from "./overview";
 import { loadRetirement } from "./retirement";
@@ -225,7 +225,7 @@ const fmt = (c: number) => formatMoney(c);
 export async function loadPlanInput(db: DB, opts: { today?: ISODate; birthYear?: number | null } = {}): Promise<PlanInput> {
   const today = opts.today ?? todayFn();
   const [ov, settings, ret, adjustments, changes] = await Promise.all([
-    loadOverview(db),
+    loadOverview(db, today),
     loadPlanSettings(db),
     loadRetirement(db, fmt, today, { birthYear: opts.birthYear }),
     db.select().from(paycheckAdjustments),
@@ -262,13 +262,20 @@ export async function loadPlanInput(db: DB, opts: { today?: ISODate; birthYear?:
     const chargedHere = activeBills.some((b) => b.paidWithAccountId === c.accountId);
     if (bal <= 0 && !chargedHere) continue;
     const payInFull = c.payStrategy === "statement_full";
+    // Automatic with only part of the card at 0%: the regular part in full + each 0% part's share.
+    const split = c.payStrategy === "split";
     const autopay = c.autopay ? " (autopay)" : "";
     const min = cardMinimumDue({ ...c, balanceCents: bal, today });
-    // Extra paid on top: every month, or once (the payment due by `extraPaymentUntil`).
+    const splitOn = (bill: number, due: ISODate) => Math.min(bal, Math.max(min, splitPaymentCents(c, bill, due, today).totalCents));
+    // Later months: the regular part is new spending (counted in everyday spending); the 0% shares still come due.
+    const laterSplit = (due: ISODate) => Math.min(bal, splitPaymentCents(c, 0, due, today).installmentsCents);
+    // Extra paid on top: every month, or once (the payment due by `extraPaymentUntil`). Never more than is owed.
     const extraOn = (due: ISODate) => extraPaymentFor(c, due);
     const laterExtra = c.extraPaymentUntil == null ? (c.extraPaymentCents ?? 0) : 0;
     const withExtra = (amount: number | null, due: ISODate) => (amount == null ? null : Math.min(Math.max(bal, amount), amount + extraOn(due)));
+    const later = (due: ISODate) => (payInFull ? null : Math.min(Math.max(0, bal), (split ? laterSplit(due) : min) + laterExtra));
     const extraNote = (due: ISODate) => (extraOn(due) > 0 ? ` + ${formatMoney(extraOn(due))} extra` : "");
+    const splitDetail = "Regular balance in full + this month's share of the 0% balance";
     const sp = statementPayment({ ...c, balanceCents: bal, today });
     // A $0 statement: nothing due this cycle; what's on the card now is due after the next statement closes.
     if (c.statementBalanceCents === 0 && c.statementDate) {
@@ -278,13 +285,13 @@ export async function loadPlanInput(db: DB, opts: { today?: ISODate; birthYear?:
         kind: "card",
         next: next.dueDate,
         frequency: "monthly",
-        amountCents: withExtra(payInFull ? (bal > 0 ? bal : null) : bal > 0 ? min : null, next.dueDate),
+        amountCents: withExtra(bal <= 0 ? null : payInFull ? bal : split ? splitOn(bal, next.dueDate) : min, next.dueDate),
         estimated: bal > 0,
-        laterAmountCents: payInFull ? null : min + laterExtra,
+        laterAmountCents: later(next.dueDate),
         minimumCents: min,
         extraCents: extraOn(next.dueDate),
-        laterExtraCents: payInFull ? 0 : laterExtra,
-        detail: `${payInFull ? "About your current balance" : "Estimated minimum"}${extraNote(next.dueDate)}; last statement was $0, next one closes ${formatDate(next.closeDate, { year: false })}${autopay}`,
+        laterExtraCents: laterExtra,
+        detail: `${payInFull ? "About your current balance" : split ? `About: ${splitDetail.toLowerCase()}` : "Estimated minimum"}${extraNote(next.dueDate)}; last statement was $0, next one closes ${formatDate(next.closeDate, { year: false })}${autopay}`,
       });
       continue;
     }
@@ -295,14 +302,24 @@ export async function loadPlanInput(db: DB, opts: { today?: ISODate; birthYear?:
       kind: "card",
       next: due,
       frequency: "monthly",
-      amountCents: withExtra(sp ? (payInFull ? sp.amountCents : sp.minimumCents) : payInFull ? (bal > 0 ? bal : null) : min, due),
+      amountCents: withExtra(sp ? sp.plannedCents : payInFull ? (bal > 0 ? bal : null) : split ? splitOn(bal, due) : min, due),
       estimated: !sp && bal > 0,
-      laterAmountCents: payInFull ? null : min + laterExtra,
+      laterAmountCents: later(due),
       minimumCents: sp ? sp.minimumCents : min,
       extraCents: extraOn(due),
-      laterExtraCents: payInFull ? 0 : laterExtra,
+      laterExtraCents: laterExtra,
       detail:
-        (payInFull ? (sp ? "Statement balance" : "About your current balance (no statement entered yet)") : sp ? "Minimum due" : "Estimated minimum (no statement entered yet)") +
+        (payInFull
+          ? sp
+            ? "Statement balance"
+            : "About your current balance (no statement entered yet)"
+          : split
+            ? sp
+              ? splitDetail
+              : `${splitDetail} (estimated, no statement entered yet)`
+            : sp
+              ? "Minimum due"
+              : "Estimated minimum (no statement entered yet)") +
         extraNote(due) +
         autopay,
     });
@@ -411,7 +428,7 @@ export async function loadPlan(db: DB, view: PlanView, opts: { today?: ISODate; 
 
 /** Monthly amount to put aside for bills that don't come every month, and the next one due. */
 export async function loadSetAside(db: DB, today: ISODate = todayFn()) {
-  const ov = await loadOverview(db);
+  const ov = await loadOverview(db, today);
   return setAside(
     ov.recurring.filter((r) => r.active).map((r) => ({ name: r.name, amountCents: r.amountCents, frequency: r.frequency as Frequency, nextChargeOn: r.nextChargeOn })),
     today,

@@ -134,14 +134,20 @@ export function CardPanel({
             </>
           )}
         </Line>
-        {advice.map((a) => (
-          <div key={a.endsOn} className="py-1.5">
+        {advice.map((a, i) => (
+          <div key={`${i}-${a.endsOn}-${a.balanceCents}`} className="py-1.5">
             <dt className="sr-only">Payoff before the special rate ends</dt>
             <dd className={cx("rounded-lg border px-3 py-2 text-sm", a.onTrack ? CHIP.good : CHIP.warn)}>
             {a.onTrack ? "✓ On track: " : "Suggested: "}
-            pay <strong className="tabular-nums">{formatMoney(a.monthlyCents)}</strong> a month to clear{" "}
+            pay <strong className="tabular-nums">{formatMoney(a.monthlyCents)}</strong> a month on this card to clear{" "}
             <span className="tabular-nums">{formatMoney(a.balanceCents)}</span> before the {a.label.toLowerCase()} ends {formatDate(a.endsOn)} ({a.payments} payment
             {a.payments === 1 ? "" : "s"} left)
+            {a.regularCents > 0 && (
+              <>
+                {" "}
+                · payments go to the <span className="tabular-nums">{formatMoney(a.regularCents)}</span> at the regular rate first
+              </>
+            )}
             {!a.onTrack && pay && "dueDate" in pay && pay.amountCents != null && (
               <>
                 {" "}

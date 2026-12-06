@@ -6,6 +6,7 @@ import { eq } from "drizzle-orm";
 import { closeAllConnections, type DB } from "@/db/client";
 import { accounts, balanceSnapshots, creditCards, incomeSources, loans, recurringExpenses, retirementSettings, savingsGoals } from "@/db/schema";
 import { revertBatch } from "@/db/history";
+import { today as todayFn } from "@/core/dates";
 import { buildDebts } from "./debt";
 import { loadOverview } from "./overview";
 import { createProfile, openProfileDb } from "@/profiles";
@@ -18,6 +19,7 @@ import {
   addRetirementAccount,
   addSavingsGoal,
   updateAccount,
+  updateCardSettings,
   updateCreditCard,
   updateIncome,
   updateLoan,
@@ -264,7 +266,66 @@ describe("0% offers", () => {
     expect(debts.find((d) => d.name === "Monthly")?.extraPaymentCents).toBe(10_000);
     expect(debts.find((d) => d.name === "Once")?.extraPaymentCents).toBe(0);
     const once = (await db.select().from(creditCards)).find((c) => c.last4 === "2222")!;
-    expect(once.extraPaymentUntil).toBe(input.scheduled.find((x) => x.name === "Once")!.next);
+    expect(once.extraPaymentUntil! >= todayFn()).toBe(true);
+  });
+
+  it("a one-time extra: dated from today for a card entered 'as of' earlier, and a new date when re-entered after it passed", async () => {
+    const db = await freshDb();
+    const { result: card } = await addCreditCard(db, {
+      nickname: "Old",
+      last4: "4444",
+      balanceCents: 40_000,
+      creditLimitCents: 300_000,
+      apr: 0.2,
+      dueDay: 10,
+      asOf: "2026-01-15",
+      payStrategy: "minimum",
+      extraPaymentCents: 5_000,
+      extraRecurring: false,
+    });
+    let row = (await db.select().from(creditCards).where(eq(creditCards.id, card.id)))[0];
+    expect(row.extraPaymentUntil! >= todayFn()).toBe(true);
+    // That payment has passed; entering the same amount again is a new one-time extra.
+    await db.update(creditCards).set({ extraPaymentUntil: "2026-01-10" }).where(eq(creditCards.id, card.id));
+    await updateCardSettings(db, { cardId: card.id, dueDay: 10, payStrategy: "minimum", extraPaymentCents: 5_000, extraRecurring: false });
+    row = (await db.select().from(creditCards).where(eq(creditCards.id, card.id)))[0];
+    expect(row.extraPaymentUntil! >= todayFn()).toBe(true);
+  });
+
+  it("Automatic with part of a card at 0%: the regular part in full + the 0% part's share; only the 0% part is debt", async () => {
+    const db = await freshDb();
+    await addCreditCard(db, {
+      nickname: "Mixed",
+      last4: "5050",
+      balanceCents: 500_000,
+      statementBalanceCents: 500_000,
+      creditLimitCents: 1_000_000,
+      apr: 0.25,
+      statementDay: 15,
+      dueDay: 10,
+      asOf: "2026-11-15",
+      promotions: [{ kind: "deferred_interest", endsOn: "2027-05-10", balanceCents: 20_000, promoApr: 0, retroApr: 0.25, originalAmountCents: 20_000 }],
+    });
+    const input = await loadPlanInput(db, { today: TODAY });
+    // $4,800 regular + $200 over 6 payments ($33.34)
+    expect(input.scheduled[0]).toMatchObject({ name: "Mixed", amountCents: 483_334, laterAmountCents: 3_334 });
+    const debts = buildDebts(await loadOverview(db, TODAY), TODAY);
+    expect(debts.map((d) => d.name)).toEqual(["Mixed – deferred-interest financing"]);
+    expect(debts[0].minPaymentCents).toBeGreaterThanOrEqual(3_334);
+  });
+
+  it("a monthly extra on a pay-in-full card still goes out in later months, and never more than is owed", async () => {
+    const db = await freshDb();
+    await addCreditCard(db, { nickname: "Full", last4: "6060", balanceCents: 45_000, creditLimitCents: 300_000, apr: 0.25, dueDay: 20, payStrategy: "statement_full", extraPaymentCents: 5_000, asOf: "2026-12-01" });
+    await addCreditCard(db, { nickname: "Tiny", last4: "7070", balanceCents: 3_000, creditLimitCents: 300_000, apr: 0.25, dueDay: 20, payStrategy: "minimum", extraPaymentCents: 5_000, asOf: "2026-12-01" });
+    const input = await loadPlanInput(db, { today: TODAY });
+    expect(input.scheduled.find((x) => x.name === "Full")).toMatchObject({ amountCents: 45_000, laterAmountCents: null, laterExtraCents: 5_000 });
+    expect(input.scheduled.find((x) => x.name === "Tiny")).toMatchObject({ amountCents: 3_000, laterAmountCents: 3_000 });
+    await addIncome(db, { name: "Job", payFrequency: "biweekly", nextPayday: "2026-12-11", netPerPaycheckCents: 200_000 });
+    const plan = await loadPlan(db, "month", { today: TODAY });
+    const later = plan.periods.flatMap((p) => p.dues).filter((d) => d.name === "Full" && d.date > "2026-12-20");
+    expect(later.length).toBeGreaterThan(0);
+    expect(later.every((d) => d.amountCents === 5_000)).toBe(true);
   });
 
   it("with no statement entered, a pay-in-full card shows about its current balance", async () => {

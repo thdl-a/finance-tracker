@@ -20,7 +20,7 @@ import { buildAlerts } from "@/core/alerts";
 import { today as todayFn } from "@/core/dates";
 import { nextChargeDate, setAside } from "@/core/bills";
 import { budgetsNeedingAttention } from "@/core/budgets";
-import { cardMinimumDue, resolvePayStrategy, statementPayment } from "@/core/statements";
+import { cardMinimumDue, nextDueDate, resolvePayStrategy, splitPaymentCents, statementPayment } from "@/core/statements";
 import { loadBudgetStatuses } from "./budgets";
 import { vestingFor } from "./retirement";
 import { currentNetCents } from "./plan";
@@ -58,7 +58,11 @@ export async function loadDashboard(db: DB, today = todayFn()) {
       apr: c.apr,
       dueDay: c.dueDay,
       autopay: c.autopay,
-      minPaymentCents: cardMinimumDue({ ...c, payStrategy: c.strategy, balanceCents: bal(c.accountId), promotions: c.cardPromos, today }),
+      // What goes out each month toward the balance: the minimum, or (split) each 0% part's share.
+      minPaymentCents:
+        c.strategy === "split"
+          ? splitPaymentCents({ promotions: c.cardPromos, dueDay: c.dueDay }, 0, nextDueDate({ ...c, balanceCents: bal(c.accountId) }, today) ?? today, today).installmentsCents
+          : cardMinimumDue({ ...c, payStrategy: c.strategy, balanceCents: bal(c.accountId), promotions: c.cardPromos, today }),
       promotions: c.cardPromos,
       /** Paid on top every month (a one-time extra isn't part of the monthly picture). */
       monthlyExtraCents: c.extraPaymentUntil == null ? (c.extraPaymentCents ?? 0) : 0,

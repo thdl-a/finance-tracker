@@ -183,10 +183,21 @@ export async function setQuarterActivated(db: DB, creditCardId: number, startsOn
     .select()
     .from(cardPromotions)
     .where(and(eq(cardPromotions.creditCardId, creditCardId), eq(cardPromotions.kind, "activation"), eq(cardPromotions.startsOn, startsOn)));
-  if (rows.length === 0) throw new Error("This card has no bonus to turn on for that quarter. Check its categories under Rotating categories.");
+  // A card can be missing its reminder rows (e.g. its card type was changed after the quarter was
+  // entered): add them for the quarter's bonus categories.
+  const [card] = await db.select().from(creditCards).where(eq(creditCards.id, creditCardId));
+  const quarterRules = card?.cardProductId
+    ? await db
+        .select()
+        .from(rewardRules)
+        .where(and(eq(rewardRules.cardProductId, card.cardProductId), eq(rewardRules.kind, "rotating"), eq(rewardRules.startsOn, startsOn), eq(rewardRules.requiresActivation, true)))
+    : [];
+  const missing = quarterRules.filter((r) => !rows.some((p) => p.rewardRuleId === r.id));
+  if (rows.length === 0 && missing.length === 0) throw new Error("This card has no bonus to turn on for that quarter. Check its categories under Rotating categories.");
   const on = activated ? (activatedOn ?? today()) : null;
   return recordChanges(db, `${activated ? "Activated" : "Un-activated"} quarter starting ${startsOn}`, async (rec) => {
     for (const r of rows) await rec.update(cardPromotions, r.id, { activated, activatedOn: on });
+    for (const r of missing) await rec.insert(cardPromotions, activationReminder(creditCardId, r, activated, on));
   });
 }
 

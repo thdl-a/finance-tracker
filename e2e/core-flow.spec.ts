@@ -96,7 +96,7 @@ test("create profile → setup → plan and overview → update balance → undo
     await expect(groceriesRow).toContainText("5%");
   }
 
-  // Split balance: put part of the card on a 0% balance transfer; the payoff plan shows both parts.
+  // Split balance: put part of the card on a 0% balance transfer; the payoff plan shows that part.
   await page.getByText("Add a promotion or split balance").click();
   await page.getByLabel("Ends on month").selectOption("6");
   await page.getByLabel("Ends on day").selectOption("30");
@@ -106,5 +106,6 @@ test("create profile → setup → plan and overview → update balance → undo
   await expect(page.getByText(/of the .* card balance is on this special rate/)).toBeVisible();
   await page.goto("/debt");
   await expect(page.getByRole("main").getByText(/– balance transfer/).first()).toBeVisible();
-  await expect(page.getByRole("main").getByText(/– purchases/).first()).toBeVisible();
+  // Automatic pays the regular part in full when only part of the card is at 0%, so only the 0% part is debt.
+  await expect(page.getByRole("main").getByText(/– purchases/)).toHaveCount(0);
 });

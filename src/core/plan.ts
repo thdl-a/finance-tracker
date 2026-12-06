@@ -374,8 +374,14 @@ function withCardEstimates(dues: PlanDue[], bills: PlanBill[]): PlanDue[] {
     if (d.kind !== "card" || d.amountCents != null) return d;
     const subs = bills.filter((b) => b.onCard === d.name);
     const est = subs.reduce((s, b) => s + monthlyEquivalent(b.amountCents, b.frequency), 0);
-    if (est <= 0) return d;
-    return { ...d, amountCents: est, estimated: true, detail: `About the subscriptions on it (${subs.map((b) => b.name).join(", ")}); new spending on it is in Everyday spending` };
+    // An extra paid on top every month still goes out when the statement isn't known yet.
+    const extra = d.extraCents ?? 0;
+    if (est + extra <= 0) return d;
+    const parts = [
+      est > 0 ? `About the subscriptions on it (${subs.map((b) => b.name).join(", ")})` : null,
+      extra > 0 ? `${money(extra)} extra payment` : null,
+    ].filter(Boolean);
+    return { ...d, amountCents: est + extra, estimated: true, detail: `${parts.join(" + ")}; new spending on it is in Everyday spending` };
   });
 }
 

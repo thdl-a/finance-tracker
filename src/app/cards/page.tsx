@@ -282,7 +282,15 @@ function CardSettings({ card }: { card: RewardsData["views"][number]["card"] }) 
           Edit payment settings
           <span className="font-normal text-slate-500 dark:text-slate-400">
             {" "}
-            ({card.payStrategySetting === "auto" ? (card.payStrategy === "statement_full" ? "automatic: you pay the full statement balance" : "automatic: you pay the minimum while 0%") : card.payStrategy === "statement_full" ? "you pay the full statement balance" : "you pay the minimum"}
+            ({card.payStrategySetting === "auto"
+              ? card.payStrategy === "statement_full"
+                ? "automatic: you pay the full statement balance"
+                : card.payStrategy === "split"
+                  ? "automatic: the regular part in full + the 0% part on time"
+                  : "automatic: you pay the minimum while 0%"
+              : card.payStrategy === "statement_full"
+                ? "you pay the full statement balance"
+                : "you pay the minimum"}
             {card.dueDay ? `, due on day ${card.dueDay}` : ", no due day"})
           </span>
         </>

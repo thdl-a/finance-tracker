@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cardFactsFrom, cardFlags, dueSortKey, nextPayment, promoPayoffAdvice, specialRateLines, utilizationOf, type CardFacts } from "./card-panel";
+import { cardFactsFrom, cardFlags, dueSortKey, nextPayment, paymentToClearPromo, promoPayoffAdvice, specialRateLines, utilizationOf, type CardFacts } from "./card-panel";
 
 const TODAY = "2026-12-05";
 const base: CardFacts = { balanceCents: 124_000, creditLimitCents: 500_000, apr: 0.2499, dueDay: 18, annualFeeCents: 0, promotions: [] };
@@ -67,13 +67,48 @@ describe("card panel", () => {
     };
     expect(nextPayment(slate, TODAY)).toMatchObject({ amountCents: 12_511, dueDate: "2026-12-27", extraCents: 0 });
     // Dec 27, 2026 through Feb 27, 2028: 15 payments
-    expect(promoPayoffAdvice(slate, TODAY)).toEqual([{ label: "0% rate", balanceCents: 1_251_116, endsOn: "2028-03-02", payments: 15, monthlyCents: 83_408, onTrack: false }]);
+    expect(promoPayoffAdvice(slate, TODAY)).toEqual([{ label: "0% rate", balanceCents: 1_251_116, endsOn: "2028-03-02", payments: 15, monthlyCents: 83_408, regularCents: 0, onTrack: false }]);
     // With $710 extra a month it's on track.
     const extra = { ...slate, extraPaymentCents: 71_000 };
     expect(nextPayment(extra, TODAY)).toMatchObject({ amountCents: 83_511, extraCents: 71_000, detail: "minimum · includes $710.00 extra · $12,511.16 avoids interest" });
     expect(promoPayoffAdvice(extra, TODAY)[0].onTrack).toBe(true);
     // Paying in full: no advice needed.
     expect(promoPayoffAdvice({ ...slate, payStrategy: "statement_full" }, TODAY)).toEqual([]);
+  });
+
+  it("part of the card at 0%: the regular balance is paid first, so clearing the 0% part takes more", () => {
+    // $1,000 at the regular rate (0% APR here to keep the numbers round) + $600 at 0% over 4 payments: $400 a month.
+    expect(paymentToClearPromo(100_000, 0, 60_000, 0, 4)).toBe(40_000);
+    expect(paymentToClearPromo(0, 0.25, 60_000, 0, 4)).toBe(15_000);
+    const card: CardFacts = {
+      ...base,
+      balanceCents: 160_000,
+      apr: 0,
+      dueDay: 10,
+      payStrategy: "minimum",
+      extraPaymentCents: 13_000, // $25 minimum + $130 = $155: enough for $600 / 4, not with $1,000 paid first
+      promotions: [{ kind: "balance_transfer", endsOn: "2027-03-10", balanceCents: 60_000, promoApr: 0 }],
+    };
+    const [a] = promoPayoffAdvice(card, TODAY);
+    expect(a).toMatchObject({ payments: 4, regularCents: 100_000, monthlyCents: 40_000, onTrack: false });
+  });
+
+  it("split (Automatic with part at 0%): shows the regular part in full + the 0% share", () => {
+    const card: CardFacts = {
+      ...base,
+      balanceCents: 500_000,
+      apr: 0.25,
+      dueDay: 10,
+      statementDay: 15,
+      statementBalanceCents: 500_000,
+      statementDate: "2026-11-15",
+      payStrategy: "split",
+      payStrategySetting: "auto",
+      promotions: [{ kind: "deferred_interest", endsOn: "2027-05-10", balanceCents: 20_000, promoApr: 0 }],
+    };
+    expect(nextPayment(card, TODAY)).toMatchObject({ amountCents: 483_334, dueDate: "2026-12-10" });
+    expect(cardFlags(card, TODAY).map((f) => f.text)).toContain("Pays the regular part in full + the 0% part on time");
+    expect(promoPayoffAdvice(card, TODAY)[0]).toMatchObject({ onTrack: true });
   });
 
   it("uses the card's own fee, else the fee in its terms", () => {

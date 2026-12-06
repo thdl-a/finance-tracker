@@ -196,9 +196,14 @@ function extraPaymentFields(
 ): { extraPaymentCents: number | null; extraPaymentUntil: ISODate | null } {
   const extra = v.extraPaymentCents && v.extraPaymentCents > 0 ? v.extraPaymentCents : null;
   if (extra == null || v.extraRecurring) return { extraPaymentCents: extra, extraPaymentUntil: null };
-  if (prev?.extraPaymentUntil && prev.extraPaymentCents === extra) return { extraPaymentCents: extra, extraPaymentUntil: prev.extraPaymentUntil };
+  // From today at the earliest: a card entered "as of" an earlier date still pays its next bill from now on.
+  const from = asOf > today() ? asOf : today();
+  // Still waiting on the payment it was set for: keep that date. Once that's passed, entering it again is a new one.
+  if (prev?.extraPaymentUntil && prev.extraPaymentCents === extra && prev.extraPaymentUntil >= from) {
+    return { extraPaymentCents: extra, extraPaymentUntil: prev.extraPaymentUntil };
+  }
   // Without a due day, the next payment is within a month.
-  return { extraPaymentCents: extra, extraPaymentUntil: nextDueDate(card, asOf) ?? addDays(asOf, 31) };
+  return { extraPaymentCents: extra, extraPaymentUntil: nextDueDate(card, from) ?? addDays(from, 31) };
 }
 
 export const CardSettingsInput = z.object({

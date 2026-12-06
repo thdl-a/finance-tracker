@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cardMinimumDue, extraPaymentFor, monthlyInterestCents, nextStatementAfter, resolvePayStrategy, statementPayment } from "./statements";
+import { cardMinimumDue, extraPaymentFor, monthlyInterestCents, nextStatementAfter, paymentsUntil, resolvePayStrategy, splitPaymentCents, statementPayment } from "./statements";
 
 describe("after a $0 statement", () => {
   it("the next payment is due after the next statement closes", () => {
@@ -40,10 +40,32 @@ describe("minimum payment", () => {
     expect(resolvePayStrategy("auto", 0.25, [{ kind: "intro_apr", endsOn: "2027-01-01", promoApr: 0 }], today)).toBe("minimum");
     expect(resolvePayStrategy(null, 0.25, [{ kind: "intro_apr", endsOn: "2026-12-01", promoApr: 0 }], today)).toBe("statement_full"); // ended
     expect(resolvePayStrategy("auto", 0, [], today)).toBe("minimum");
-    expect(resolvePayStrategy("auto", 0.25, [{ kind: "deferred_interest", endsOn: "2027-06-01", balanceCents: 50_000, promoApr: 0 }], today)).toBe("minimum");
+    // Only part of the card at 0%: the regular part in full + the 0% part's share.
+    expect(resolvePayStrategy("auto", 0.25, [{ kind: "deferred_interest", endsOn: "2027-06-01", balanceCents: 50_000, promoApr: 0 }], today)).toBe("split");
     expect(resolvePayStrategy("auto", 0.25, [{ kind: "intro_apr", endsOn: "2027-06-01", balanceCents: 0, promoApr: 0 }], today)).toBe("statement_full"); // nothing left on it
     expect(resolvePayStrategy("minimum", 0.25, [], today)).toBe("minimum");
     expect(resolvePayStrategy("statement_full", 0, [], today)).toBe("statement_full");
+  });
+
+  it("split: the regular part of the bill in full, plus each 0% part spread over the payments left", () => {
+    const today = "2026-12-05";
+    const promos = [{ kind: "deferred_interest", endsOn: "2027-05-10", balanceCents: 20_000, promoApr: 0 }];
+    // Due Dec 10 … May 10: 6 payments → $33.34 a month toward the $200; the other $4,800 in full.
+    expect(paymentsUntil("2026-12-10", "2027-05-10", 10)).toBe(6);
+    expect(splitPaymentCents({ promotions: promos, dueDay: 10 }, 500_000, "2026-12-10", today)).toEqual({ totalCents: 483_334, regularCents: 480_000, installmentsCents: 3_334 });
+    const sp = statementPayment({
+      balanceCents: 500_000,
+      statementBalanceCents: 500_000,
+      statementDate: "2026-11-15",
+      dueDay: 10,
+      apr: 0.25,
+      payStrategy: "split",
+      promotions: promos,
+      today,
+    });
+    expect(sp).toMatchObject({ strategy: "split", plannedCents: 483_334, amountCents: 500_000, payInFull: false });
+    // Paying the regular part in full: no interest in the minimum.
+    expect(sp?.minimumCents).toBe(5_000);
   });
 
   it("an extra payment applies every month, or only up to the due date it was set for", () => {

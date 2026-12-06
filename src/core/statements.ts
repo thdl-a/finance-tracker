@@ -101,21 +101,62 @@ export function estimateMinimumDue(c: {
   return Math.min(stmt, Math.max(MIN_PAYMENT_FLOOR_CENTS, est));
 }
 
-/** How a card is paid each month. */
-export type PayStrategy = "statement_full" | "minimum";
-/** What the user picked: "auto" pays the minimum while a 0% rate runs, else the statement balance. */
-export type PaySetting = PayStrategy | "auto";
+/**
+ * How a card is paid each month. "split" (only ever chosen by Automatic): the regular-rate part of the
+ * statement in full, plus what clears each 0% part by its end date.
+ */
+export type PayStrategy = "statement_full" | "minimum" | "split";
+/** What the user picks: "auto" works it out from the card's rates. */
+export type PaySetting = "statement_full" | "minimum" | "auto";
 
-/** The pay strategy in effect today. Automatic (or not set): the minimum on 0%, the full statement otherwise. */
+/**
+ * The pay strategy in effect today. Automatic (or not set): the minimum when the whole card is at 0%;
+ * the regular part in full plus the 0% payoff amount when only part of it is; else the full statement.
+ */
 export function resolvePayStrategy(setting: PaySetting | null | undefined, apr: number, promos: readonly RatePromo[] | null | undefined, today: ISODate): PayStrategy {
   if (setting === "statement_full" || setting === "minimum") return setting;
-  const onZero = apr === 0 || liveRatePromos(promos, today).some((p) => promoRate(p) === 0);
-  return onZero ? "minimum" : "statement_full";
+  if (apr === 0) return "minimum";
+  const zero = liveRatePromos(promos, today).filter((p) => promoRate(p) === 0);
+  if (zero.length === 0) return "statement_full";
+  return zero.some((p) => p.balanceCents == null) ? "minimum" : "split";
+}
+
+/** Due dates from `firstDue` up to `endsOn`, one a month on `dueDay` (at least 1). */
+export function paymentsUntil(firstDue: ISODate, endsOn: ISODate, dueDay: number): number {
+  let d = firstDue;
+  let n = 0;
+  while (d <= endsOn && n < 600) {
+    n++;
+    d = nextDayOfMonth(addDays(d, 1), dueDay);
+  }
+  return Math.max(1, n);
+}
+
+/**
+ * The "split" payment on a bill of `billCents` due `dueDate`: the part not under a special rate in
+ * full, plus an even share of each special-rate part over the payments left before it ends.
+ */
+export function splitPaymentCents(
+  c: { promotions?: readonly RatePromo[] | null; dueDay?: number | null },
+  billCents: number,
+  dueDate: ISODate,
+  today: ISODate,
+): { totalCents: number; regularCents: number; installmentsCents: number } {
+  const parts = liveRatePromos(c.promotions, today).filter((p) => p.balanceCents != null);
+  let left = Math.max(0, billCents);
+  let installmentsCents = 0;
+  for (const p of parts) {
+    const bal = p.balanceCents!;
+    left = Math.max(0, left - bal);
+    const n = p.endsOn && c.dueDay ? paymentsUntil(dueDate, p.endsOn, c.dueDay) : 1;
+    installmentsCents += p.endsOn ? Math.ceil(bal / n) : 0;
+  }
+  return { totalCents: left + installmentsCents, regularCents: left, installmentsCents };
 }
 
 /** The strategy for a card that may still say "auto": resolved when today is known, else the minimum (the cautious guess). */
-function strategyOf(c: { payStrategy?: PaySetting | null; apr?: number; promotions?: readonly RatePromo[] | null; today?: ISODate }): PayStrategy {
-  if (c.payStrategy === "statement_full" || c.payStrategy === "minimum") return c.payStrategy;
+function strategyOf(c: { payStrategy?: PaySetting | PayStrategy | null; apr?: number; promotions?: readonly RatePromo[] | null; today?: ISODate }): PayStrategy {
+  if (c.payStrategy === "statement_full" || c.payStrategy === "minimum" || c.payStrategy === "split") return c.payStrategy;
   return c.today ? resolvePayStrategy(c.payStrategy, c.apr ?? 0, c.promotions, c.today) : "minimum";
 }
 
@@ -139,11 +180,11 @@ export function cardMinimumDue(c: {
   statementBalanceCents?: number | null;
   statementFeesCents?: number | null;
   minPaymentCents?: number | null;
-  payStrategy?: PaySetting | null;
+  payStrategy?: PaySetting | PayStrategy | null;
   promotions?: readonly RatePromo[] | null;
   today?: ISODate;
 }): number {
-  const chargesInterest = strategyOf(c) !== "statement_full";
+  const chargesInterest = strategyOf(c) === "minimum";
   const promo = { promotions: c.promotions, today: c.today };
   if (c.statementBalanceCents != null && c.statementBalanceCents > 0) {
     return estimateMinimumDue({ statementBalanceCents: c.statementBalanceCents, apr: c.apr, feesCents: c.statementFeesCents, chargesInterest, ...promo });
@@ -180,10 +221,10 @@ export function statementPayment(c: {
   dueDay?: number | null;
   balanceCents: number;
   apr?: number;
-  payStrategy?: PaySetting | null;
+  payStrategy?: PaySetting | PayStrategy | null;
   promotions?: readonly RatePromo[] | null;
   today: ISODate;
-}): { amountCents: number; minimumCents: number; payInFull: boolean; dueDate: ISODate; daysLeft: number } | null {
+}): { amountCents: number; minimumCents: number; payInFull: boolean; dueDate: ISODate; daysLeft: number; strategy: PayStrategy; plannedCents: number } | null {
   if (!c.statementBalanceCents || c.statementBalanceCents <= 0 || !c.statementDate || !c.dueDay || c.balanceCents <= 0) return null;
   const dueDate = statementDueDate(c.statementDate, c.dueDay);
   const daysLeft = daysBetween(c.today, dueDate);
@@ -197,10 +238,18 @@ export function statementPayment(c: {
       statementBalanceCents: c.statementBalanceCents,
       apr: c.apr ?? 0,
       feesCents: c.statementFeesCents,
-      chargesInterest: strategyOf(c) !== "statement_full",
+      chargesInterest: strategyOf(c) === "minimum",
       promotions: c.promotions,
       today: c.today,
     }),
   );
-  return { amountCents, minimumCents, payInFull: strategyOf(c) === "statement_full", dueDate, daysLeft };
+  const strategy = strategyOf(c);
+  // What this card's way of paying sends: the statement, the minimum, or the split amount (never less than the minimum).
+  const plannedCents =
+    strategy === "statement_full"
+      ? amountCents
+      : strategy === "minimum"
+        ? minimumCents
+        : Math.min(amountCents, Math.max(minimumCents, splitPaymentCents(c, amountCents, dueDate, c.today).totalCents));
+  return { amountCents, minimumCents, payInFull: strategy === "statement_full", dueDate, daysLeft, strategy, plannedCents };
 }

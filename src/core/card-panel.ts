@@ -3,10 +3,9 @@
  * due day…). Pure: give it the card's facts and today's date.
  */
 import { nextAnnualFee } from "./annual-fee";
-import { addDays, daysBetween, formatDate, formatMonth, monthsBetween, nextDayOfMonth, type ISODate } from "./dates";
+import { daysBetween, formatDate, formatMonth, monthsBetween, nextDayOfMonth, type ISODate } from "./dates";
 import { formatMoney } from "./money";
-import { paymentToPayOffBy } from "./payoff";
-import { cardMinimumDue, extraPaymentFor, liveRatePromos, nextDueDate, nextStatementAfter, statementPayment, type PaySetting, type PayStrategy } from "./statements";
+import { cardMinimumDue, extraPaymentFor, liveRatePromos, nextDueDate, nextStatementAfter, paymentsUntil, splitPaymentCents, statementPayment, type PaySetting, type PayStrategy } from "./statements";
 
 export interface CardFacts {
   balanceCents: number;
@@ -59,12 +58,12 @@ export function nextPayment(c: CardFacts, today: ISODate): NextPayment | { nothi
   const plus = (extra: number) => (extra > 0 ? ` · includes ${formatMoney(extra)} extra` : "");
   if (sp) {
     const extraCents = extraPaymentFor(c, sp.dueDate);
-    const avoid = sp.payInFull || sp.minimumCents >= sp.amountCents;
-    const base = avoid ? sp.amountCents : sp.minimumCents;
+    const base = sp.plannedCents;
     const amountCents = Math.min(Math.max(0, c.balanceCents), base + extraCents);
-    return avoid
-      ? { amountCents, dueDate: sp.dueDate, detail: `statement balance, avoids interest${plus(amountCents - base)}`, extraCents: amountCents - base }
-      : { amountCents, dueDate: sp.dueDate, detail: `minimum${plus(amountCents - base)} · ${formatMoney(sp.amountCents)} avoids interest`, extraCents: amountCents - base };
+    const added = amountCents - base;
+    if (base >= sp.amountCents) return { amountCents, dueDate: sp.dueDate, detail: `statement balance, avoids interest${plus(added)}`, extraCents: added };
+    if (sp.strategy === "split") return { amountCents, dueDate: sp.dueDate, detail: `regular balance in full + this month's share of the 0% balance${plus(added)}`, extraCents: added };
+    return { amountCents, dueDate: sp.dueDate, detail: `minimum${plus(added)} · ${formatMoney(sp.amountCents)} avoids interest`, extraCents: added };
   }
   if (c.balanceCents <= 0) return { nothingDue: "Nothing owed" };
   if (!c.dueDay) return null;
@@ -76,7 +75,13 @@ export function nextPayment(c: CardFacts, today: ISODate): NextPayment | { nothi
   const dueDate = nextDayOfMonth(today, c.dueDay);
   const extraCents = extraPaymentFor(c, dueDate);
   if (c.payStrategy === "statement_full") return { amountCents: null, dueDate, detail: `your statement balance${extraCents ? ` + ${formatMoney(extraCents)} extra` : ""}`, extraCents };
-  const base = Math.min(c.balanceCents, cardMinimumDue({ ...c, today }));
+  const min = Math.min(c.balanceCents, cardMinimumDue({ ...c, today }));
+  if (c.payStrategy === "split") {
+    const base = Math.min(c.balanceCents, Math.max(min, splitPaymentCents(c, c.balanceCents, dueDate, today).totalCents));
+    const amountCents = Math.min(c.balanceCents, base + extraCents);
+    return { amountCents, dueDate, detail: `estimated: regular balance in full + this month's share of the 0% balance${plus(amountCents - base)}`, extraCents: amountCents - base };
+  }
+  const base = min;
   const amountCents = Math.min(c.balanceCents, base + extraCents);
   return { amountCents, dueDate, detail: `estimated minimum${plus(amountCents - base)}`, extraCents: amountCents - base };
 }
@@ -90,44 +95,70 @@ export interface PayoffAdvice {
   payments: number;
   /** What to pay each month to clear it in time. */
   monthlyCents: number;
+  /** The regular-rate balance that gets paid first (counted in `monthlyCents`). */
+  regularCents: number;
   /** Whether the next payment (extra included) already covers it. */
   onTrack: boolean;
 }
 
-/** Due dates from the next one up to `endsOn` (at least 1). */
-function paymentsBefore(c: CardFacts, today: ISODate, endsOn: ISODate): number {
-  let d = nextDueDate(c, today);
-  if (!d || !c.dueDay) return Math.max(1, monthsBetween(today, endsOn));
-  let n = 0;
-  while (d <= endsOn && n < 600) {
-    n++;
-    d = nextDayOfMonth(addDays(d, 1), c.dueDay);
+/**
+ * The smallest steady monthly payment on the card that clears a special-rate part within `payments`
+ * payments, when anything above the minimum goes to the higher-rate balance first (as US issuers must
+ * apply it): the regular balance is paid down first, then the special-rate part.
+ */
+export function paymentToClearPromo(regularCents: number, regularApr: number, promoCents: number, promoApr: number, payments: number): number {
+  const clears = (pay: number) => {
+    let r = regularCents;
+    let p = promoCents;
+    for (let i = 0; i < payments; i++) {
+      r += Math.round((r * regularApr) / 12);
+      p += Math.round((p * promoApr) / 12);
+      const toRegular = Math.min(pay, r);
+      r -= toRegular;
+      p -= Math.min(pay - toRegular, p);
+    }
+    return p <= 0;
+  };
+  let lo = 0;
+  let hi = Math.ceil(regularCents * (1 + regularApr) + promoCents * (1 + promoApr)) + 1;
+  while (lo < hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (clears(mid)) hi = mid;
+    else lo = mid + 1;
   }
-  return Math.max(1, n);
+  return lo;
 }
 
 /**
- * For a card paid at the minimum while a special rate runs: what to pay each month to clear that
- * balance before the rate ends (the regular rate, or back-interest on store financing, starts after).
+ * For a card paid at less than the full balance while a special rate runs: what to pay on the card
+ * each month to clear that part before the rate ends (the regular rate, or back-interest on store
+ * financing, starts after). The regular-rate balance counts first, as the issuer applies payments.
  */
 export function promoPayoffAdvice(c: CardFacts, today: ISODate): PayoffAdvice[] {
   if (c.payStrategy === "statement_full" || c.balanceCents <= 0) return [];
   const pay = nextPayment(c, today);
   const paying = pay && "dueDate" in pay ? pay.amountCents : null;
-  return liveRatePromos(c.promotions, today)
+  const live = liveRatePromos(c.promotions, today);
+  const parts = live.filter((p) => p.balanceCents != null);
+  const partsTotal = Math.min(c.balanceCents, parts.reduce((s, p) => s + p.balanceCents!, 0));
+  const whole = live.some((p) => p.balanceCents == null);
+  const firstDue = nextDueDate(c, today);
+  return live
     .filter((p) => p.endsOn)
     .map((p) => {
       const balanceCents = Math.min(c.balanceCents, p.balanceCents ?? c.balanceCents);
-      const payments = paymentsBefore(c, today, p.endsOn!);
+      const payments = firstDue && c.dueDay ? paymentsUntil(firstDue, p.endsOn!, c.dueDay) : Math.max(1, monthsBetween(today, p.endsOn!));
       const rate = p.kind === "deferred_interest" ? 0 : (p.promoApr ?? 0);
-      const monthlyCents =
-        rate === 0 ? Math.ceil(balanceCents / payments) : (paymentToPayOffBy({ id: "promo", name: "promo", balanceCents, apr: rate, minPaymentCents: 0 }, payments) ?? balanceCents);
+      // The rest of the card at the regular rate (none when the whole card is on the special rate).
+      const regular = whole ? 0 : Math.max(0, c.balanceCents - partsTotal);
+      const monthlyCents = paymentToClearPromo(regular, c.apr, balanceCents, rate, payments);
       return {
         label: p.kind === "deferred_interest" ? "Store financing" : rate === 0 ? "0% rate" : "Special rate",
         balanceCents,
         endsOn: p.endsOn!,
         payments,
         monthlyCents,
+        regularCents: regular,
         onTrack: paying != null && paying >= monthlyCents,
       };
     })
@@ -162,6 +193,7 @@ export function cardFlags(c: CardFacts, today: ISODate): CardFlag[] {
   const auto = (c.payStrategySetting ?? "auto") === "auto";
   if (c.payStrategy === "statement_full") info.push({ text: "Pays in full", tone: "good" });
   else if (c.payStrategy === "minimum") info.push({ text: auto ? "Pays the minimum while 0%" : "Pays the minimum", tone: "neutral" });
+  else if (c.payStrategy === "split") info.push({ text: "Pays the regular part in full + the 0% part on time", tone: "good" });
   return [...urgent, ...info];
 }
 
