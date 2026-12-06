@@ -113,6 +113,20 @@
       "when": 1796510578981,
       "tag": "0015_phase3_inputs",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "6",
+      "when": 1796518170016,
+      "tag": "0016_card_extra_payment",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "6",
+      "when": 1796518170731,
+      "tag": "0017_drop_min_payment_rule",
+      "breakpoints": true
     }
   ]
 }

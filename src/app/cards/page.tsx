@@ -7,7 +7,7 @@ import { RotatingGrid } from "./rotating-grid";
 import { Promotions } from "./promotions";
 import { Button, ButtonLink, Card, Disclosure, Empty, PageHeader } from "@/components/ui";
 import { ActionForm } from "@/components/action-form";
-import { Field, MoneyField, SelectField, TextField } from "@/components/field";
+import { Field, MoneyField, TextField } from "@/components/field";
 import { updateCardSettingsAction } from "@/app/actions/setup";
 import { setRewardsBalanceAction } from "@/app/actions/credit";
 import { rewardsValueCents } from "@/core/credit";
@@ -16,6 +16,7 @@ import { formatDate, today as todayFn } from "@/core/dates";
 import { formatMoney, formatPct } from "@/core/money";
 import { PageSkeleton } from "@/components/page-skeleton";
 import { CardPanel } from "@/components/card-panel";
+import { PayFields } from "@/components/pay-fields";
 import { cardFactsFrom, dueSortKey } from "@/core/card-panel";
 
 export default function CardsPage() {
@@ -227,7 +228,7 @@ function CardSettings({ card }: { card: RewardsData["views"][number]["card"] }) 
           Edit payment settings
           <span className="font-normal text-slate-500 dark:text-slate-400">
             {" "}
-            ({card.payStrategy === "statement_full" ? "you pay the full statement balance" : card.payStrategy === "minimum" ? "you pay the minimum" : "not set"}
+            ({card.payStrategySetting === "auto" ? (card.payStrategy === "statement_full" ? "automatic: you pay the full statement balance" : "automatic: you pay the minimum while 0%") : card.payStrategy === "statement_full" ? "you pay the full statement balance" : "you pay the minimum"}
             {card.dueDay ? `, due on day ${card.dueDay}` : ", no due day"})
           </span>
         </>
@@ -235,12 +236,7 @@ function CardSettings({ card }: { card: RewardsData["views"][number]["card"] }) 
     >
       <ActionForm action={updateCardSettingsAction} className="grid gap-3 sm:grid-cols-3">
         <input type="hidden" name="cardId" value={card.id} />
-        <SelectField
-          label="I usually pay"
-          name="payStrategy"
-          defaultValue={card.payStrategy ?? ""}
-          options={[["", "Not set"], ["statement_full", "The full statement balance"], ["minimum", "The minimum payment"]]}
-        />
+        <PayFields card={card} />
         <TextField label="Day your statement closes" name="statementDay" type="number" min={1} max={31} defaultValue={card.statementDay ?? ""} />
         <TextField label="Payment due day" name="dueDay" type="number" min={1} max={31} defaultValue={card.dueDay ?? ""} />
         <MoneyField label="Fees on latest statement" name="statementFees" defaultValue={dollars(card.statementFeesCents)} hint="Late or annual fee; added to the minimum due" />

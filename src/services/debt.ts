@@ -113,7 +113,11 @@ export function buildDebts(o: Pick<Overview, "cards" | "loans">, now: ISODate): 
     const wholeCard = restPromo.promoMonths != null ? activePromo(c.promotions, now) : undefined;
     // Paid in full every month with nothing on a special rate that ends: spending, not debt.
     if (c.payStrategy === "statement_full" && segments.length === 0 && !wholeCard) continue;
-    const cardMin = cardMinimumDue({ ...c, balanceCents: bal, apr: restPromo.apr });
+    // The minimum charges each part its own rate (special rates included).
+    const cardMin = cardMinimumDue({ ...c, payStrategy: c.payStrategy === "statement_full" ? "statement_full" : "minimum", balanceCents: bal, today: now });
+    // An extra paid every month goes on the regular purchases (or the first special-rate part when that's all there is).
+    let extraLeft = c.extraPaymentUntil == null ? (c.extraPaymentCents ?? 0) : 0;
+    if (rest > 0) extraLeft = 0;
     const cardNotes: string[] = [];
     if (!(c.statementBalanceCents && c.statementBalanceCents > 0) && !(c.minPaymentCents && c.minPaymentCents > 0)) {
       cardNotes.push("No statement balance yet; minimum estimated as 1% of the balance plus interest (at least $25).");
@@ -124,6 +128,8 @@ export function buildDebts(o: Pick<Overview, "cards" | "loans">, now: ISODate): 
 
     for (const p of segments) {
       const amount = Math.round(p.balanceCents! * scale);
+      const segExtra = extraLeft;
+      extraLeft = 0;
       // A promo ending later this month still covers this month's payment.
       const months = p.endsOn ? Math.max(1, monthsBetween(now, p.endsOn)) : undefined;
       const notes = [...cardNotes];
@@ -154,7 +160,7 @@ export function buildDebts(o: Pick<Overview, "cards" | "loans">, now: ISODate): 
         afterPromoApr: months != null ? afterPromoApr : undefined,
         deferredInterestCents,
         minPaymentCents,
-        extraPaymentCents: 0,
+        extraPaymentCents: segExtra,
         notes,
         promoEndsOn: p.endsOn ?? null,
         dueDay: c.dueDay,
@@ -177,7 +183,7 @@ export function buildDebts(o: Pick<Overview, "cards" | "loans">, now: ISODate): 
         promoMonths: restPromo.promoMonths,
         afterPromoApr: restPromo.afterPromoApr,
         minPaymentCents: segments.length ? Math.max(0, cardMin - segments.reduce((s, p) => s + share(Math.round(p.balanceCents! * scale)), 0)) : cardMin,
-        extraPaymentCents: 0,
+        extraPaymentCents: c.extraPaymentUntil == null ? (c.extraPaymentCents ?? 0) : 0,
         notes,
         promoEndsOn: wholeCard?.endsOn ?? null,
         dueDay: c.dueDay,

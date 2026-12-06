@@ -15,7 +15,6 @@ import {
   creditCards,
   FEDERAL_LOAN_TYPES,
   FREQUENCIES,
-  MIN_PAYMENT_RULES,
   PAY_STRATEGIES,
   incomeSources,
   LOAN_TYPES,
@@ -26,9 +25,9 @@ import {
   savingsGoals,
   VESTING_SCHEDULES,
 } from "@/db/schema";
-import { today } from "@/core/dates";
+import { addDays, today, type ISODate } from "@/core/dates";
 import type { Recorder } from "@/db/history";
-import { statementCloseDate } from "@/core/statements";
+import { nextDueDate, statementCloseDate } from "@/core/statements";
 
 const cents = z.number().int();
 const nonNeg = cents.min(0);
@@ -120,8 +119,10 @@ export const CardInput = z.object({
   balanceCents: cents,
   statementBalanceCents: opt(cents),
   statementFeesCents: opt(nonNeg),
-  payStrategy: opt(z.enum(PAY_STRATEGIES)),
-  minPaymentRule: z.enum(MIN_PAYMENT_RULES).default("standard"),
+  payStrategy: z.enum(PAY_STRATEGIES).default("auto"),
+  /** Paid on top of the usual payment; every month, or just the next payment. */
+  extraPaymentCents: opt(nonNeg),
+  extraRecurring: z.boolean().default(true),
   asOf: isoDate.default(() => today()),
   creditLimitCents: nonNeg,
   apr: rate,
@@ -165,10 +166,10 @@ export async function addCreditCard(db: DB, input: CardInput) {
       annualFeeMonth: v.annualFeeMonth,
       annualFeeCents: v.annualFeeCents,
       statementBalanceCents: v.statementBalanceCents,
-      minPaymentRule: v.minPaymentRule,
       statementDate: v.statementBalanceCents == null ? null : statementCloseDate(v.asOf, v.statementDay),
       statementFeesCents: v.statementFeesCents,
       payStrategy: v.payStrategy,
+      ...extraPaymentFields(v, { ...v, statementDate: v.statementBalanceCents == null ? null : statementCloseDate(v.asOf, v.statementDay) }, v.asOf),
     });
     await rec.insert(balanceSnapshots, {
       accountId: a.id,
@@ -183,11 +184,30 @@ export async function addCreditCard(db: DB, input: CardInput) {
   return res;
 }
 
+/**
+ * The extra payment as stored: a one-time extra is pinned to the due date it's for (kept when the
+ * amount hasn't changed, so editing something else doesn't push it to a later month).
+ */
+function extraPaymentFields(
+  v: { extraPaymentCents?: number | null; extraRecurring: boolean },
+  card: Parameters<typeof nextDueDate>[0],
+  asOf: ISODate,
+  prev?: { extraPaymentCents: number | null; extraPaymentUntil: ISODate | null },
+): { extraPaymentCents: number | null; extraPaymentUntil: ISODate | null } {
+  const extra = v.extraPaymentCents && v.extraPaymentCents > 0 ? v.extraPaymentCents : null;
+  if (extra == null || v.extraRecurring) return { extraPaymentCents: extra, extraPaymentUntil: null };
+  if (prev?.extraPaymentUntil && prev.extraPaymentCents === extra) return { extraPaymentCents: extra, extraPaymentUntil: prev.extraPaymentUntil };
+  // Without a due day, the next payment is within a month.
+  return { extraPaymentCents: extra, extraPaymentUntil: nextDueDate(card, asOf) ?? addDays(asOf, 31) };
+}
+
 export const CardSettingsInput = z.object({
   cardId: z.number().int(),
   statementDay: opt(day),
   dueDay: opt(day),
-  payStrategy: opt(z.enum(PAY_STRATEGIES)),
+  payStrategy: z.enum(PAY_STRATEGIES).default("auto"),
+  extraPaymentCents: opt(nonNeg),
+  extraRecurring: z.boolean().default(true),
   statementFeesCents: opt(nonNeg),
   autopay: z.boolean().default(false),
 });
@@ -195,7 +215,7 @@ export type CardSettingsInput = z.input<typeof CardSettingsInput>;
 
 /** Change how a card is paid and when its statement closes / is due. */
 export async function updateCardSettings(db: DB, input: CardSettingsInput) {
-  const { cardId, ...v } = CardSettingsInput.parse(input);
+  const { cardId, extraPaymentCents, extraRecurring, ...v } = CardSettingsInput.parse(input);
   const [card] = await db.select().from(creditCards).where(eq(creditCards.id, cardId));
   if (!card) throw new Error("Card not found.");
   const [acct] = await db.select().from(accounts).where(eq(accounts.id, card.accountId));
@@ -205,7 +225,9 @@ export async function updateCardSettings(db: DB, input: CardSettingsInput) {
       card.statementBalanceCents != null && v.statementDay !== card.statementDay && card.statementDate
         ? statementCloseDate(card.statementDate, v.statementDay)
         : card.statementDate;
-    await rec.update(creditCards, cardId, { ...v, statementDate });
+    const [snap] = await db.select().from(balanceSnapshots).where(eq(balanceSnapshots.accountId, card.accountId)).orderBy(desc(balanceSnapshots.asOf), desc(balanceSnapshots.id)).limit(1);
+    const extra = extraPaymentFields({ extraPaymentCents, extraRecurring }, { ...card, ...v, statementDate, balanceCents: snap?.balanceCents ?? 0 }, today(), card);
+    await rec.update(creditCards, cardId, { ...v, statementDate, ...extra });
   });
 }
 
@@ -458,7 +480,7 @@ export async function updateCreditCard(db: DB, cardId: number, input: CardEditIn
       statementDate,
       statementFeesCents: v.statementFeesCents,
       payStrategy: v.payStrategy,
-      minPaymentRule: v.minPaymentRule,
+      ...extraPaymentFields(v, { ...v, statementDate }, v.asOf, card),
       openedOn: v.openedOn,
       annualFeeMonth: v.annualFeeMonth,
       annualFeeCents: v.annualFeeCents,

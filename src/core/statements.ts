@@ -39,22 +39,95 @@ export function nextStatementAfter(statementDate: ISODate, statementDay: number 
 /** Floor most issuers use for the minimum due (or the whole balance when it is smaller). */
 export const MIN_PAYMENT_FLOOR_CENTS = 2_500;
 
+/** A special rate on a card (0% purchases, balance transfer, store financing), as far as interest goes. */
+export interface RatePromo {
+  kind: string;
+  promoApr?: number | null;
+  /** The part of the balance it covers; null = the whole card. */
+  balanceCents?: number | null;
+  startsOn?: ISODate | null;
+  endsOn?: ISODate | null;
+  completed?: boolean | null;
+}
+
+const RATE_PROMOS = new Set(["intro_apr", "balance_transfer", "deferred_interest"]);
+
+/** Special rates in force today: started, not ended, not marked paid off, and covering something. */
+export function liveRatePromos<P extends RatePromo>(promos: readonly P[] | null | undefined, today: ISODate): P[] {
+  return (promos ?? []).filter(
+    (p) => RATE_PROMOS.has(p.kind) && !p.completed && (!p.startsOn || p.startsOn <= today) && (p.endsOn == null || p.endsOn >= today) && (p.balanceCents == null || p.balanceCents > 0),
+  );
+}
+
+/** The rate a special rate charges while it runs (store financing charges nothing until it ends). */
+const promoRate = (p: RatePromo) => (p.kind === "deferred_interest" ? 0 : (p.promoApr ?? 0));
+
 /**
- * Typical issuer minimum due: 1% of the statement balance, plus that month's interest, plus fees,
- * at least $25, never more than the statement. Someone who pays in full is charged no interest.
+ * A month's interest on `balanceCents`: the part on a special rate at that rate, the rest at the card's
+ * APR. Without `today`, special rates are ignored.
  */
-export function estimateMinimumDue(c: { statementBalanceCents: number; apr: number; feesCents?: number | null; chargesInterest?: boolean; rule?: MinPaymentRule | null }): number {
+export function monthlyInterestCents(balanceCents: number, apr: number, promos?: readonly RatePromo[] | null, today?: ISODate): number {
+  if (balanceCents <= 0) return 0;
+  const live = today ? liveRatePromos(promos, today) : [];
+  const whole = live.find((p) => p.balanceCents == null);
+  if (whole) return Math.round((balanceCents * promoRate(whole)) / 12);
+  let rest = balanceCents;
+  let interest = 0;
+  for (const p of live) {
+    const part = Math.min(rest, p.balanceCents ?? 0);
+    rest -= part;
+    interest += (part * promoRate(p)) / 12;
+  }
+  return Math.round(interest + (rest * apr) / 12);
+}
+
+/**
+ * The issuer's minimum due: 1% of the statement balance plus that month's interest and fees, or $25 if
+ * that's more, never more than the statement. Interest is what's actually charged: none when the last
+ * statement was paid in full, and only the special rate on balances under one.
+ */
+export function estimateMinimumDue(c: {
+  statementBalanceCents: number;
+  apr: number;
+  feesCents?: number | null;
+  chargesInterest?: boolean;
+  promotions?: readonly RatePromo[] | null;
+  today?: ISODate;
+}): number {
   const stmt = c.statementBalanceCents;
   if (stmt <= 0) return 0;
-  // Some issuers (e.g. Best Buy): $25 plus 1% of the balance.
-  if (c.rule === "floor_plus_1pct") return Math.min(stmt, MIN_PAYMENT_FLOOR_CENTS + Math.round(stmt * 0.01));
-  const interest = c.chargesInterest === false ? 0 : Math.round((stmt * c.apr) / 12);
+  const interest = c.chargesInterest === false ? 0 : monthlyInterestCents(stmt, c.apr, c.promotions, c.today);
   const est = Math.round(stmt * 0.01) + interest + (c.feesCents ?? 0);
   return Math.min(stmt, Math.max(MIN_PAYMENT_FLOOR_CENTS, est));
 }
 
+/** How a card is paid each month. */
 export type PayStrategy = "statement_full" | "minimum";
-export type MinPaymentRule = "standard" | "floor_plus_1pct";
+/** What the user picked: "auto" pays the minimum while a 0% rate runs, else the statement balance. */
+export type PaySetting = PayStrategy | "auto";
+
+/** The pay strategy in effect today. Automatic (or not set): the minimum on 0%, the full statement otherwise. */
+export function resolvePayStrategy(setting: PaySetting | null | undefined, apr: number, promos: readonly RatePromo[] | null | undefined, today: ISODate): PayStrategy {
+  if (setting === "statement_full" || setting === "minimum") return setting;
+  const onZero = apr === 0 || liveRatePromos(promos, today).some((p) => promoRate(p) === 0);
+  return onZero ? "minimum" : "statement_full";
+}
+
+/** The strategy for a card that may still say "auto": resolved when today is known, else the minimum (the cautious guess). */
+function strategyOf(c: { payStrategy?: PaySetting | null; apr?: number; promotions?: readonly RatePromo[] | null; today?: ISODate }): PayStrategy {
+  if (c.payStrategy === "statement_full" || c.payStrategy === "minimum") return c.payStrategy;
+  return c.today ? resolvePayStrategy(c.payStrategy, c.apr ?? 0, c.promotions, c.today) : "minimum";
+}
+
+/**
+ * The extra the user pays on top of the usual payment, for the payment due on `dueDate`: every month,
+ * or once (only up to the due date it was set for).
+ */
+export function extraPaymentFor(c: { extraPaymentCents?: number | null; extraPaymentUntil?: ISODate | null }, dueDate: ISODate): number {
+  const extra = c.extraPaymentCents ?? 0;
+  if (extra <= 0) return 0;
+  return c.extraPaymentUntil && dueDate > c.extraPaymentUntil ? 0 : extra;
+}
 
 /**
  * The card's minimum due. Worked out from the latest statement when there is one (so it follows each
@@ -66,18 +139,34 @@ export function cardMinimumDue(c: {
   statementBalanceCents?: number | null;
   statementFeesCents?: number | null;
   minPaymentCents?: number | null;
-  payStrategy?: PayStrategy | null;
-  minPaymentRule?: MinPaymentRule | null;
+  payStrategy?: PaySetting | null;
+  promotions?: readonly RatePromo[] | null;
+  today?: ISODate;
 }): number {
-  const chargesInterest = c.payStrategy !== "statement_full";
-  const rule = c.minPaymentRule;
+  const chargesInterest = strategyOf(c) !== "statement_full";
+  const promo = { promotions: c.promotions, today: c.today };
   if (c.statementBalanceCents != null && c.statementBalanceCents > 0) {
-    return estimateMinimumDue({ statementBalanceCents: c.statementBalanceCents, apr: c.apr, feesCents: c.statementFeesCents, chargesInterest, rule });
+    return estimateMinimumDue({ statementBalanceCents: c.statementBalanceCents, apr: c.apr, feesCents: c.statementFeesCents, chargesInterest, ...promo });
   }
-  // $25 + 1%: from the current balance when there's no statement (the card's own rule beats a typed-in figure).
-  if (rule === "floor_plus_1pct") return estimateMinimumDue({ statementBalanceCents: c.balanceCents, apr: c.apr, rule });
   if (c.minPaymentCents && c.minPaymentCents > 0) return Math.min(c.minPaymentCents, Math.max(0, c.balanceCents));
-  return estimateMinimumDue({ statementBalanceCents: c.balanceCents, apr: c.apr, chargesInterest });
+  return estimateMinimumDue({ statementBalanceCents: c.balanceCents, apr: c.apr, chargesInterest, ...promo });
+}
+
+/**
+ * The next payment's due date: the unpaid statement's, else the one after the next statement when the
+ * last was $0, else the next due day. null without a due day.
+ */
+export function nextDueDate(
+  c: { statementBalanceCents?: number | null; statementDate?: ISODate | null; statementDay?: number | null; dueDay?: number | null; balanceCents: number },
+  today: ISODate,
+): ISODate | null {
+  if (!c.dueDay) return null;
+  if (c.statementBalanceCents && c.statementBalanceCents > 0 && c.statementDate && c.balanceCents > 0) {
+    const due = statementDueDate(c.statementDate, c.dueDay);
+    if (due >= today) return due;
+  }
+  if (c.statementBalanceCents === 0 && c.statementDate) return nextStatementAfter(c.statementDate, c.statementDay, c.dueDay, today).dueDate;
+  return nextDayOfMonth(today, c.dueDay);
 }
 
 /**
@@ -91,8 +180,8 @@ export function statementPayment(c: {
   dueDay?: number | null;
   balanceCents: number;
   apr?: number;
-  payStrategy?: PayStrategy | null;
-  minPaymentRule?: MinPaymentRule | null;
+  payStrategy?: PaySetting | null;
+  promotions?: readonly RatePromo[] | null;
   today: ISODate;
 }): { amountCents: number; minimumCents: number; payInFull: boolean; dueDate: ISODate; daysLeft: number } | null {
   if (!c.statementBalanceCents || c.statementBalanceCents <= 0 || !c.statementDate || !c.dueDay || c.balanceCents <= 0) return null;
@@ -104,7 +193,14 @@ export function statementPayment(c: {
   const amountCents = Math.min(c.statementBalanceCents, c.balanceCents);
   const minimumCents = Math.min(
     amountCents,
-    estimateMinimumDue({ statementBalanceCents: c.statementBalanceCents, apr: c.apr ?? 0, feesCents: c.statementFeesCents, chargesInterest: c.payStrategy !== "statement_full", rule: c.minPaymentRule }),
+    estimateMinimumDue({
+      statementBalanceCents: c.statementBalanceCents,
+      apr: c.apr ?? 0,
+      feesCents: c.statementFeesCents,
+      chargesInterest: strategyOf(c) !== "statement_full",
+      promotions: c.promotions,
+      today: c.today,
+    }),
   );
-  return { amountCents, minimumCents, payInFull: c.payStrategy === "statement_full", dueDate, daysLeft };
+  return { amountCents, minimumCents, payInFull: strategyOf(c) === "statement_full", dueDate, daysLeft };
 }

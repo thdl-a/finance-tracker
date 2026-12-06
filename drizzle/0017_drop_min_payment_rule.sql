@@ -1,0 +1,1 @@
+ALTER TABLE `credit_cards` DROP COLUMN `min_payment_rule`;

@@ -13,6 +13,7 @@ import { DateField } from "@/components/date-field";
 import { FREQUENCY_OPTIONS, MONTH_OPTIONS, PAY_FREQUENCY_OPTIONS, MoneyField, PctField, SelectField, TextField } from "@/components/field";
 import { Card, Disclosure, Empty, Input } from "@/components/ui";
 import { CardPanel } from "@/components/card-panel";
+import { PayFields } from "@/components/pay-fields";
 import { cardFactsFrom, dueSortKey, nextPayment } from "@/core/card-panel";
 import { Button } from "@/components/ui";
 import { missingCommonBills, nextChargeDate } from "@/core/bills";
@@ -299,7 +300,7 @@ function CardForm({ card, o, focusField }: { card?: Overview["cards"][number]; o
   const productOptions = [["", "Not in the list / other"] as const, ...o.products.map((p) => [String(p.id), `${p.issuer} — ${p.name}`] as const)];
   // The account name is the nickname, or the card's name when there isn't one.
   const nickname = card && card.account.name !== card.product?.name && card.account.name !== "Credit card" ? card.account.name : "";
-  const hasStatement = Boolean(card && (card.statementBalanceCents != null || card.statementDay || card.statementFeesCents || card.autopay || card.payStrategy || card.minPaymentRule !== "standard"));
+  const hasStatement = Boolean(card && (card.statementBalanceCents != null || card.statementDay || card.statementFeesCents || card.autopay || card.payStrategySetting !== "auto" || card.extraPaymentCents));
   const hasDetails = Boolean(card && (card.openedOn || card.annualFeeMonth || card.annualFeeCents != null));
   const focus = (name: string) => (focusField === name ? { autoFocus: true } : {});
   return (
@@ -334,20 +335,7 @@ function CardForm({ card, o, focusField }: { card?: Overview["cards"][number]; o
             <MoneyField label="Statement balance" name="statementBalance" defaultValue={dollars(card?.statementBalanceCents)} hint="The total on your last statement — what to pay to avoid interest" />
             <TextField label="Day your statement closes" name="statementDay" type="number" min={1} max={31} defaultValue={card?.statementDay ?? ""} hint="1–31, printed on your statement" />
             <MoneyField label="Fees on last statement" name="statementFees" defaultValue={dollars(card?.statementFeesCents)} hint="Late or yearly fee on your last statement, if any" />
-            <SelectField
-              label="I usually pay"
-              name="payStrategy"
-              defaultValue={card ? (card.payStrategy ?? "minimum") : "statement_full"}
-              options={[["statement_full", "The full statement balance"], ["minimum", "The minimum payment"]]}
-              hint="We work out your minimum payment for you"
-            />
-            <SelectField
-              label="How the minimum payment is worked out"
-              name="minPaymentRule"
-              defaultValue={card?.minPaymentRule ?? "standard"}
-              options={[["standard", "Standard: 1% plus interest and fees, at least $25"], ["floor_plus_1pct", "$25 plus 1% of the balance (e.g. Best Buy)"]]}
-              hint="Check the 'Minimum payment' section of your card's terms"
-            />
+            <PayFields card={card} />
           </div>
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" name="autopay" defaultChecked={card?.autopay} className="h-4 w-4" />

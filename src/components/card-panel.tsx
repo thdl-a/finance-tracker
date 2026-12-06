@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { cardFlags, nextPayment, specialRateLines, utilizationOf, type CardFacts, type Tone } from "@/core/card-panel";
+import { cardFlags, nextPayment, promoPayoffAdvice, specialRateLines, utilizationOf, type CardFacts, type Tone } from "@/core/card-panel";
 import { formatDate, formatMonth, type ISODate } from "@/core/dates";
 import { formatMoney, formatPct } from "@/core/money";
 import { cardAge } from "@/core/annual-fee";
@@ -58,6 +58,7 @@ export function CardPanel({
   const pay = nextPayment(facts, today);
   const flags = cardFlags(facts, today);
   const specials = specialRateLines(facts, today);
+  const advice = promoPayoffAdvice(facts, today);
   const bar = util == null ? "" : util >= 0.5 ? "bg-rose-500" : util >= 0.3 ? "bg-amber-500" : "bg-blue-600 dark:bg-blue-500";
   const fee = facts.annualFeeCents;
   const feeMonth = facts.annualFeeMonth ?? (facts.openedOn ? Number(facts.openedOn.slice(5, 7)) : null);
@@ -127,12 +128,30 @@ export function CardPanel({
             <>
               {pay.amountCents != null ? <span className="tabular-nums">{formatMoney(pay.amountCents)}</span> : "Statement balance"} by {formatDate(pay.dueDate)}
               <span className="block text-xs font-normal text-slate-600 dark:text-slate-400">
-                {pay.amountCents != null ? pay.detail : "you pay in full"}
+                {pay.amountCents != null ? pay.detail : `you pay in full${pay.extraCents ? ` + ${formatMoney(pay.extraCents)} extra` : ""}`}
                 {facts.autopay ? " · autopay" : ""}
               </span>
             </>
           )}
         </Line>
+        {advice.map((a) => (
+          <div key={a.endsOn} className="py-1.5">
+            <dt className="sr-only">Payoff before the special rate ends</dt>
+            <dd className={cx("rounded-lg border px-3 py-2 text-sm", a.onTrack ? CHIP.good : CHIP.warn)}>
+            {a.onTrack ? "✓ On track: " : "Suggested: "}
+            pay <strong className="tabular-nums">{formatMoney(a.monthlyCents)}</strong> a month to clear{" "}
+            <span className="tabular-nums">{formatMoney(a.balanceCents)}</span> before the {a.label.toLowerCase()} ends {formatDate(a.endsOn)} ({a.payments} payment
+            {a.payments === 1 ? "" : "s"} left)
+            {!a.onTrack && pay && "dueDate" in pay && pay.amountCents != null && (
+              <>
+                {" "}
+                · that&apos;s <span className="tabular-nums">{formatMoney(a.monthlyCents - pay.amountCents)}</span> more than your next payment
+              </>
+            )}
+            .
+            </dd>
+          </div>
+        ))}
         <Line label="Interest rate">{formatPct(facts.apr)}</Line>
         {specials.map((s) => (
           <Line key={s} label="Special rate">

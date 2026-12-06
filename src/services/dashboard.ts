@@ -20,7 +20,7 @@ import { buildAlerts } from "@/core/alerts";
 import { today as todayFn } from "@/core/dates";
 import { nextChargeDate, setAside } from "@/core/bills";
 import { budgetsNeedingAttention } from "@/core/budgets";
-import { cardMinimumDue, statementPayment } from "@/core/statements";
+import { cardMinimumDue, resolvePayStrategy, statementPayment } from "@/core/statements";
 import { loadBudgetStatuses } from "./budgets";
 import { vestingFor } from "./retirement";
 import { currentNetCents } from "./plan";
@@ -47,6 +47,8 @@ export async function loadDashboard(db: DB, today = todayFn()) {
 
   const cardViews = cards
     .filter((c) => acctById.has(c.accountId))
+    .map((c) => ({ ...c, cardPromos: promos.filter((p) => p.creditCardId === c.id) }))
+    .map((c) => ({ ...c, strategy: resolvePayStrategy(c.payStrategy, c.apr, c.cardPromos, today) }))
     .map((c) => ({
       id: c.id,
       productId: c.cardProductId,
@@ -56,11 +58,14 @@ export async function loadDashboard(db: DB, today = todayFn()) {
       apr: c.apr,
       dueDay: c.dueDay,
       autopay: c.autopay,
-      minPaymentCents: cardMinimumDue({ ...c, balanceCents: bal(c.accountId) }),
+      minPaymentCents: cardMinimumDue({ ...c, payStrategy: c.strategy, balanceCents: bal(c.accountId), promotions: c.cardPromos, today }),
+      promotions: c.cardPromos,
+      /** Paid on top every month (a one-time extra isn't part of the monthly picture). */
+      monthlyExtraCents: c.extraPaymentUntil == null ? (c.extraPaymentCents ?? 0) : 0,
       statementBalanceCents: c.statementBalanceCents,
       statementDate: c.statementDate,
       statementFeesCents: c.statementFeesCents,
-      payStrategy: c.payStrategy,
+      payStrategy: c.strategy,
       annualFee: {
         feeCents: c.annualFeeCents ?? productById.get(c.cardProductId ?? -1)?.annualFeeCents ?? 0,
         feeMonth: c.annualFeeMonth,
@@ -76,7 +81,7 @@ export async function loadDashboard(db: DB, today = todayFn()) {
     .filter((l) => acctById.has(l.accountId) && bal(l.accountId) > 0)
     .reduce((s, l) => s + l.monthlyPaymentCents + l.extraPaymentCents, 0);
   // Cards paid in full each month only carry spending already counted elsewhere; minimum payers carry debt.
-  const cardMins = cardViews.reduce((s, c) => s + (c.balanceCents > 0 && c.payStrategy !== "statement_full" ? c.minPaymentCents : 0), 0);
+  const cardMins = cardViews.reduce((s, c) => s + (c.balanceCents > 0 && c.payStrategy !== "statement_full" ? Math.min(c.balanceCents, c.minPaymentCents + c.monthlyExtraCents) : 0), 0);
 
   const cashFlow = monthlyCashFlow({
     income: income

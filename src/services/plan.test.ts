@@ -6,6 +6,8 @@ import { eq } from "drizzle-orm";
 import { closeAllConnections, type DB } from "@/db/client";
 import { accounts, balanceSnapshots, creditCards, incomeSources, loans, recurringExpenses, retirementSettings, savingsGoals } from "@/db/schema";
 import { revertBatch } from "@/db/history";
+import { buildDebts } from "./debt";
+import { loadOverview } from "./overview";
 import { createProfile, openProfileDb } from "@/profiles";
 import {
   addAccount,
@@ -229,12 +231,40 @@ describe("0% offers", () => {
     expect(plan.periods[0].fixed.some((f) => f.key === "cards")).toBe(false);
   });
 
-  it("a card set to '$25 plus 1%' uses that minimum in the plan", async () => {
+  it("Automatic: the minimum while a 0% rate runs (no interest in it), the statement balance otherwise", async () => {
     const db = await freshDb();
-    await addCreditCard(db, { nickname: "Store", last4: "5555", balanceCents: 40_000, statementBalanceCents: 40_000, creditLimitCents: 300_000, apr: 0.2999, statementDay: 16, dueDay: 10, payStrategy: "minimum", minPaymentRule: "floor_plus_1pct", asOf: "2026-12-01" });
+    await addCreditCard(db, {
+      nickname: "Slate",
+      last4: "1424",
+      balanceCents: 1_251_116,
+      statementBalanceCents: 1_251_116,
+      creditLimitCents: 2_000_000,
+      apr: 0.2549,
+      statementDay: 2,
+      dueDay: 27,
+      asOf: "2026-12-02",
+      promotions: [{ kind: "intro_apr", endsOn: "2028-03-02", promoApr: 0 }],
+    });
+    await addCreditCard(db, { nickname: "Regular", last4: "2222", balanceCents: 40_000, statementBalanceCents: 40_000, creditLimitCents: 300_000, apr: 0.2999, statementDay: 16, dueDay: 10, asOf: "2026-12-01" });
     const input = await loadPlanInput(db, { today: TODAY });
-    expect(input.scheduled[0]).toMatchObject({ name: "Store", amountCents: 2_900, minimumCents: 2_900 });
-    expect(input.debts[0].minPaymentCents).toBe(2_900);
+    // 1% of $12,511.16 is more than $25, and nothing is charged at 0%.
+    expect(input.scheduled.find((x) => x.name === "Slate")).toMatchObject({ amountCents: 12_511, minimumCents: 12_511 });
+    expect(input.scheduled.find((x) => x.name === "Regular")).toMatchObject({ amountCents: 40_000, laterAmountCents: null });
+  });
+
+  it("an extra payment: every month, or just the next payment", async () => {
+    const db = await freshDb();
+    const base = { balanceCents: 40_000, statementBalanceCents: 40_000, creditLimitCents: 300_000, apr: 0, statementDay: 16, dueDay: 10, asOf: "2026-12-01", payStrategy: "minimum" as const };
+    await addCreditCard(db, { ...base, nickname: "Monthly", last4: "1111", extraPaymentCents: 10_000 });
+    await addCreditCard(db, { ...base, nickname: "Once", last4: "2222", extraPaymentCents: 10_000, extraRecurring: false });
+    const input = await loadPlanInput(db, { today: TODAY });
+    expect(input.scheduled.find((x) => x.name === "Monthly")).toMatchObject({ amountCents: 12_500, laterAmountCents: 12_500, minimumCents: 2_500 });
+    expect(input.scheduled.find((x) => x.name === "Once")).toMatchObject({ amountCents: 12_500, laterAmountCents: 2_500 });
+    const debts = buildDebts(await loadOverview(db), TODAY);
+    expect(debts.find((d) => d.name === "Monthly")?.extraPaymentCents).toBe(10_000);
+    expect(debts.find((d) => d.name === "Once")?.extraPaymentCents).toBe(0);
+    const once = (await db.select().from(creditCards)).find((c) => c.last4 === "2222")!;
+    expect(once.extraPaymentUntil).toBe(input.scheduled.find((x) => x.name === "Once")!.next);
   });
 
   it("with no statement entered, a pay-in-full card shows about its current balance", async () => {

@@ -93,6 +93,16 @@ const cardFeeFields = (fd: FormData) => ({
   annualFeeCents: money(fd, "annualFee"),
 });
 
+/** How the card is paid: the strategy and any extra on top (every month unless "Every month" is unticked). */
+function payFields(fd: FormData): { payStrategy: "auto" | "statement_full" | "minimum"; extraPaymentCents: number | null; extraRecurring: boolean } {
+  const strategy = s(fd, "payStrategy");
+  return {
+    payStrategy: strategy === "statement_full" || strategy === "minimum" ? strategy : "auto",
+    extraPaymentCents: money(fd, "extraPayment"),
+    extraRecurring: bool(fd, "extraRecurring"),
+  };
+}
+
 export async function addCardAction(_: ActionState, fd: FormData): Promise<ActionState> {
   const { db } = await requireProfile();
   const promoKind = s(fd, "promoKind");
@@ -107,8 +117,7 @@ export async function addCardAction(_: ActionState, fd: FormData): Promise<Actio
         balanceCents: money(fd, "balance") ?? 0,
         statementBalanceCents: money(fd, "statementBalance"),
         statementFeesCents: money(fd, "statementFees"),
-        payStrategy: (s(fd, "payStrategy") ?? null) as "minimum" | null,
-        minPaymentRule: s(fd, "minPaymentRule") === "floor_plus_1pct" ? "floor_plus_1pct" : "standard",
+        ...payFields(fd),
         creditLimitCents: required(money(fd, "limit"), "limit"),
         apr: required(pct(fd, "apr"), "apr"),
         statementDay: int(fd, "statementDay"),
@@ -126,8 +135,7 @@ export async function addCardAction(_: ActionState, fd: FormData): Promise<Actio
       balanceCents: money(fd, "balance") ?? 0,
       statementBalanceCents: money(fd, "statementBalance"),
       statementFeesCents: money(fd, "statementFees"),
-      payStrategy: (s(fd, "payStrategy") ?? null) as "minimum" | null,
-      minPaymentRule: s(fd, "minPaymentRule") === "floor_plus_1pct" ? "floor_plus_1pct" : "standard",
+      ...payFields(fd),
       creditLimitCents: required(money(fd, "limit"), "limit"),
       apr: required(pct(fd, "apr"), "apr"),
       statementDay: int(fd, "statementDay"),
@@ -160,7 +168,7 @@ export async function updateCardSettingsAction(_: ActionState, fd: FormData): Pr
       cardId: Number(fd.get("cardId")),
       statementDay: int(fd, "statementDay"),
       dueDay: int(fd, "dueDay"),
-      payStrategy: (s(fd, "payStrategy") ?? null) as "minimum" | null,
+      ...payFields(fd),
       statementFeesCents: money(fd, "statementFees"),
       autopay: bool(fd, "autopay"),
     }),

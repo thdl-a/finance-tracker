@@ -2,6 +2,7 @@
  * Cards & rewards: load the user's cards as engine inputs, best-card advice, rotating quarters,
  * activations and promotions. Writes go through change history.
  */
+import { resolvePayStrategy } from "@/core/statements";
 import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import type { DB } from "@/db/client";
@@ -49,7 +50,18 @@ export async function loadRewards(db: DB, today: ISODate) {
   const acctById = new Map(accts.filter((a) => !a.archived).map((a) => [a.id, a]));
   const productById = new Map(products.map((p) => [p.id, p]));
   const latest = latestBalances(snaps);
-  const mine = cards.filter((c) => acctById.has(c.accountId));
+  const mine = cards
+    .filter((c) => acctById.has(c.accountId))
+    .map((c) => ({
+      ...c,
+      payStrategySetting: c.payStrategy ?? "auto",
+      payStrategy: resolvePayStrategy(
+        c.payStrategy,
+        c.apr,
+        promos.filter((p) => p.creditCardId === c.id),
+        today,
+      ),
+    }));
 
   // Spending this year on each card (enough history for quarter/year caps and billing cycles).
   const yearStart = `${today.slice(0, 4)}-01-01`;

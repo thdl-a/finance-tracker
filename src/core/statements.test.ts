@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cardMinimumDue, nextStatementAfter, statementPayment } from "./statements";
+import { cardMinimumDue, extraPaymentFor, monthlyInterestCents, nextStatementAfter, resolvePayStrategy, statementPayment } from "./statements";
 
 describe("after a $0 statement", () => {
   it("the next payment is due after the next statement closes", () => {
@@ -10,13 +10,46 @@ describe("after a $0 statement", () => {
   });
 });
 
-describe("minimum payment rules", () => {
-  it("$25 plus 1% of the statement, or of the current balance with no statement", () => {
-    expect(cardMinimumDue({ balanceCents: 40_000, apr: 0, statementBalanceCents: 40_000, minPaymentRule: "floor_plus_1pct" })).toBe(2_900);
-    expect(cardMinimumDue({ balanceCents: 40_000, apr: 0, minPaymentCents: 2_500, minPaymentRule: "floor_plus_1pct" })).toBe(2_900);
-    expect(cardMinimumDue({ balanceCents: 2_000, apr: 0, minPaymentRule: "floor_plus_1pct" })).toBe(2_000); // never more than owed
-    // standard: 1% + interest, at least $25
+describe("minimum payment", () => {
+  it("1% of the statement plus interest and fees, or $25 if that's more, never more than the statement", () => {
+    // 1% of $400 = $4 → $25
     expect(cardMinimumDue({ balanceCents: 40_000, apr: 0, statementBalanceCents: 40_000 })).toBe(2_500);
-    expect(statementPayment({ balanceCents: 40_000, statementBalanceCents: 40_000, statementDate: "2026-11-16", dueDay: 10, apr: 0, minPaymentRule: "floor_plus_1pct", today: "2026-12-05" })?.minimumCents).toBe(2_900);
+    // $4,000 at 24%: 1% ($40) + a month's interest ($80) + a $40 late fee
+    expect(cardMinimumDue({ balanceCents: 400_000, apr: 0.24, statementBalanceCents: 400_000, statementFeesCents: 4_000, payStrategy: "minimum" })).toBe(16_000);
+    // paid in full last month: no interest charged
+    expect(cardMinimumDue({ balanceCents: 400_000, apr: 0.24, statementBalanceCents: 400_000, payStrategy: "statement_full" })).toBe(4_000);
+    expect(cardMinimumDue({ balanceCents: 2_000, apr: 0.2, statementBalanceCents: 2_000 })).toBe(2_000);
+  });
+
+  it("charges no interest on a balance under a 0% rate, and the regular rate on the rest", () => {
+    const today = "2026-12-05";
+    const whole = [{ kind: "intro_apr", endsOn: "2028-03-02", promoApr: 0 }];
+    // Chase Slate: $12,511.16 at 0% → 1% = $125.11
+    expect(cardMinimumDue({ balanceCents: 1_251_116, apr: 0.2549, statementBalanceCents: 1_251_116, payStrategy: "minimum", promotions: whole, today })).toBe(12_511);
+    // once the offer has ended, interest counts again
+    expect(cardMinimumDue({ balanceCents: 1_251_116, apr: 0.2549, statementBalanceCents: 1_251_116, payStrategy: "minimum", promotions: whole, today: "2028-03-03" })).toBe(12_511 + 26_576);
+    // $1,000 card, $600 of it at 0%: interest only on $400 at 24% ($8) + 1% ($10) → $25
+    expect(monthlyInterestCents(100_000, 0.24, [{ kind: "balance_transfer", balanceCents: 60_000, promoApr: 0, endsOn: "2027-06-01" }], today)).toBe(800);
+    expect(
+      statementPayment({ balanceCents: 1_251_116, statementBalanceCents: 1_251_116, statementDate: "2026-12-02", dueDay: 27, apr: 0.2549, payStrategy: "minimum", promotions: whole, today })?.minimumCents,
+    ).toBe(12_511);
+  });
+
+  it("Automatic pays the minimum while a 0% rate runs, else the full statement", () => {
+    const today = "2026-12-05";
+    expect(resolvePayStrategy("auto", 0.25, [{ kind: "intro_apr", endsOn: "2027-01-01", promoApr: 0 }], today)).toBe("minimum");
+    expect(resolvePayStrategy(null, 0.25, [{ kind: "intro_apr", endsOn: "2026-12-01", promoApr: 0 }], today)).toBe("statement_full"); // ended
+    expect(resolvePayStrategy("auto", 0, [], today)).toBe("minimum");
+    expect(resolvePayStrategy("auto", 0.25, [{ kind: "deferred_interest", endsOn: "2027-06-01", balanceCents: 50_000, promoApr: 0 }], today)).toBe("minimum");
+    expect(resolvePayStrategy("auto", 0.25, [{ kind: "intro_apr", endsOn: "2027-06-01", balanceCents: 0, promoApr: 0 }], today)).toBe("statement_full"); // nothing left on it
+    expect(resolvePayStrategy("minimum", 0.25, [], today)).toBe("minimum");
+    expect(resolvePayStrategy("statement_full", 0, [], today)).toBe("statement_full");
+  });
+
+  it("an extra payment applies every month, or only up to the due date it was set for", () => {
+    expect(extraPaymentFor({ extraPaymentCents: 5_000 }, "2027-05-01")).toBe(5_000);
+    expect(extraPaymentFor({ extraPaymentCents: 5_000, extraPaymentUntil: "2026-12-27" }, "2026-12-27")).toBe(5_000);
+    expect(extraPaymentFor({ extraPaymentCents: 5_000, extraPaymentUntil: "2026-12-27" }, "2027-01-27")).toBe(0);
+    expect(extraPaymentFor({ extraPaymentCents: null }, "2026-12-27")).toBe(0);
   });
 });

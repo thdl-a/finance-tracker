@@ -141,6 +141,9 @@ export interface PlanScheduled {
   /** The first amount is an estimate (no statement yet). */
   estimated?: boolean;
   detail?: string;
+  /** Cards: extra paid on top, included in `amountCents` (first payment) and `laterAmountCents` (later ones). */
+  extraCents?: number;
+  laterExtraCents?: number;
 }
 
 export interface PlanInput {
@@ -194,6 +197,8 @@ export interface PlanDue {
   /** Part of the amount that comes from money set aside in savings (0% payoffs). */
   fromSavingsCents?: number;
   minimumCents?: number | null;
+  /** Cards: extra paid on top, included in the amount. */
+  extraCents?: number;
 }
 
 export interface PlanPeriod {
@@ -305,6 +310,7 @@ export function duesBetween(items: PlanScheduled[], from: ISODate, to: ISODate):
           detail: it.detail,
           estimated: first ? it.estimated : it.laterAmountCents == null ? undefined : it.estimated || undefined,
           minimumCents: it.minimumCents,
+          extraCents: (first ? it.extraCents : it.laterExtraCents) || undefined,
         });
       d = advance(d, it.frequency);
       first = false;
@@ -352,8 +358,9 @@ function withPayoffs(dues: PlanDue[], debts: SimDebt[], from: ISODate, to: ISODa
         const note = `0% ends ${formatDate(d.promoEndsOn)} · to clear it by ${formatDate(d.zero.payoffBy)} you'd need ${money(m.monthlyToClear)} a month`;
         if (whole) {
           const minimum = Math.min(due.minimumCents ?? d.minPaymentCents, d.balanceCents);
-          due.amountCents = minimum;
-          due.detail = `Minimum ${money(minimum)} · ${note}`;
+          const extra = Math.min(due.extraCents ?? 0, d.balanceCents - minimum);
+          due.amountCents = minimum + extra;
+          due.detail = `Minimum ${money(minimum)}${extra > 0 ? ` + ${money(extra)} extra` : ""} · ${note}`;
         } else due.detail = `${due.detail ? `${due.detail} · ` : ""}${d.name}: ${note}`;
       }
     }

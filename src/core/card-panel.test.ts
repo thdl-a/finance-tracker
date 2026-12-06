@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cardFactsFrom, cardFlags, dueSortKey, nextPayment, specialRateLines, utilizationOf, type CardFacts } from "./card-panel";
+import { cardFactsFrom, cardFlags, dueSortKey, nextPayment, promoPayoffAdvice, specialRateLines, utilizationOf, type CardFacts } from "./card-panel";
 
 const TODAY = "2026-12-05";
 const base: CardFacts = { balanceCents: 124_000, creditLimitCents: 500_000, apr: 0.2499, dueDay: 18, annualFeeCents: 0, promotions: [] };
@@ -7,11 +7,11 @@ const base: CardFacts = { balanceCents: 124_000, creditLimitCents: 500_000, apr:
 describe("card panel", () => {
   it("next payment: the statement when there is one, else an estimate from the due day", () => {
     const stmt = { ...base, statementBalanceCents: 100_000, statementDate: "2026-11-20", payStrategy: "statement_full" as const };
-    expect(nextPayment(stmt, TODAY)).toEqual({ amountCents: 100_000, dueDate: "2026-12-18", detail: "statement balance, avoids interest" });
+    expect(nextPayment(stmt, TODAY)).toEqual({ amountCents: 100_000, dueDate: "2026-12-18", detail: "statement balance, avoids interest", extraCents: 0 });
     const min = nextPayment({ ...stmt, payStrategy: "minimum" }, TODAY);
     expect(min).toMatchObject({ dueDate: "2026-12-18", detail: "minimum · $1,000.00 avoids interest" });
     expect(nextPayment(base, TODAY)).toMatchObject({ dueDate: "2026-12-18", detail: "estimated minimum" });
-    expect(nextPayment({ ...base, payStrategy: "statement_full" }, TODAY)).toEqual({ amountCents: null, dueDate: "2026-12-18", detail: "your statement balance" });
+    expect(nextPayment({ ...base, payStrategy: "statement_full" }, TODAY)).toEqual({ amountCents: null, dueDate: "2026-12-18", detail: "your statement balance", extraCents: 0 });
     expect(nextPayment({ ...base, balanceCents: 0 }, TODAY)).toEqual({ nothingDue: "Nothing owed" });
     expect(nextPayment({ ...base, dueDay: null }, TODAY)).toBeNull();
     expect(nextPayment({ ...base, statementBalanceCents: 0, statementDate: "2026-11-20", statementDay: 20 }, TODAY)).toEqual({
@@ -25,7 +25,8 @@ describe("card panel", () => {
     expect(cardFlags({ ...base, dueDay: 10 }, TODAY)[0]).toEqual({ text: "Due in 5 days", tone: "warn" });
     // Autopay: no "due soon" nag.
     expect(cardFlags({ ...base, dueDay: 7, autopay: true, payStrategy: "statement_full" }, TODAY).map((f) => f.text)).toEqual(["Autopay on", "Pays in full"]);
-    expect(cardFlags({ ...base, minPaymentRule: "floor_plus_1pct", payStrategy: "minimum" }, TODAY).map((f) => f.text)).toEqual(["Pays the minimum", "Minimum: $25 + 1%"]);
+    expect(cardFlags({ ...base, payStrategy: "minimum", payStrategySetting: "minimum" }, TODAY).map((f) => f.text)).toEqual(["Pays the minimum"]);
+    expect(cardFlags({ ...base, payStrategy: "minimum", payStrategySetting: "auto" }, TODAY).map((f) => f.text)).toEqual(["Pays the minimum while 0%"]);
   });
 
   it("labels special rates ending within 60 days and a yearly fee within 45", () => {
@@ -49,6 +50,30 @@ describe("card panel", () => {
       dueSortKey({ ...base, dueDay: 8 }, TODAY),
     ].sort();
     expect(keys).toEqual(["02026-12-08", "02026-12-25", "1", "2"]);
+  });
+
+  it("on the minimum during a 0% rate: shows the minimum, and what to pay monthly to clear it in time", () => {
+    const slate: CardFacts = {
+      ...base,
+      balanceCents: 1_251_116,
+      creditLimitCents: 2_000_000,
+      apr: 0.2549,
+      dueDay: 27,
+      statementDay: 2,
+      statementBalanceCents: 1_251_116,
+      statementDate: "2026-12-02",
+      payStrategy: "minimum",
+      promotions: [{ kind: "intro_apr", endsOn: "2028-03-02", promoApr: 0 }],
+    };
+    expect(nextPayment(slate, TODAY)).toMatchObject({ amountCents: 12_511, dueDate: "2026-12-27", extraCents: 0 });
+    // Dec 27, 2026 through Feb 27, 2028: 15 payments
+    expect(promoPayoffAdvice(slate, TODAY)).toEqual([{ label: "0% rate", balanceCents: 1_251_116, endsOn: "2028-03-02", payments: 15, monthlyCents: 83_408, onTrack: false }]);
+    // With $710 extra a month it's on track.
+    const extra = { ...slate, extraPaymentCents: 71_000 };
+    expect(nextPayment(extra, TODAY)).toMatchObject({ amountCents: 83_511, extraCents: 71_000, detail: "minimum · includes $710.00 extra · $12,511.16 avoids interest" });
+    expect(promoPayoffAdvice(extra, TODAY)[0].onTrack).toBe(true);
+    // Paying in full: no advice needed.
+    expect(promoPayoffAdvice({ ...slate, payStrategy: "statement_full" }, TODAY)).toEqual([]);
   });
 
   it("uses the card's own fee, else the fee in its terms", () => {

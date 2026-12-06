@@ -156,9 +156,8 @@ export const rewardRules = sqliteTable("reward_rules", {
 
 // ---------------------------------------------------------------- user's cards
 
-export const PAY_STRATEGIES = ["statement_full", "minimum"] as const;
-/** How the issuer works out the minimum: standard = 1% + interest + fees, at least $25; floor_plus_1pct = $25 + 1% (e.g. Best Buy). */
-export const MIN_PAYMENT_RULES = ["standard", "floor_plus_1pct"] as const;
+/** auto: the minimum while a 0% rate runs, else the full statement balance. */
+export const PAY_STRATEGIES = ["auto", "statement_full", "minimum"] as const;
 
 export const creditCards = sqliteTable("credit_cards", {
   id: id(),
@@ -180,9 +179,12 @@ export const creditCards = sqliteTable("credit_cards", {
   statementDate: text("statement_date"),
   /** Fees (late, annual…) on the latest statement; part of the minimum due. Cleared when a new statement is entered. */
   statementFeesCents: integer("statement_fees_cents"),
-  /** How the user usually pays: the statement balance in full, or the minimum due. null = not set (treated as minimum). */
+  /** How the user usually pays: automatic, the statement balance in full, or the minimum due. null = automatic. */
   payStrategy: text("pay_strategy", { enum: PAY_STRATEGIES }),
-  minPaymentRule: text("min_payment_rule", { enum: MIN_PAYMENT_RULES }).notNull().default("standard"),
+  /** Paid on top of the usual payment. */
+  extraPaymentCents: integer("extra_payment_cents"),
+  /** A one-time extra: the due date it's for. null = every month. */
+  extraPaymentUntil: text("extra_payment_until"),
   /** Month (1–12) the yearly fee is charged. null = the month the card was opened. */
   annualFeeMonth: integer("annual_fee_month"),
   /** This card's yearly fee when it differs from the card's terms (or the card isn't in the list). null = use the terms. */
