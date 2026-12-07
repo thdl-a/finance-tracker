@@ -32,7 +32,8 @@ test("a bad plan setting keeps what you typed and explains the fix", async ({ pa
 test("bills and payments due open to show each item; a 0% offer shows its payoff plan and saves a set-aside", async ({ page }) => {
   await page.goto("/");
   const first = page.locator("section", { has: page.getByRole("heading", { name: /^Paycheck on / }) }).first();
-  // each paycheck lists only what's due before the next one, with its date
+  // each paycheck lists only what's due before the next one, with its date; the category totals are folded away
+  await first.getByText("By category").click();
   const toggles = first.getByText(/See all \d+ (bills?|cards?|loans?|debts?)/);
   await expect(toggles.first()).toBeVisible();
   for (const t of await toggles.all()) await t.click();
