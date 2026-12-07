@@ -6,7 +6,7 @@ test("your plan shows each paycheck in order, a month view, and saves its settin
   await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Per paycheck" })).toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("heading", { name: /^Paycheck on / }).first()).toBeVisible();
-  await expect(page.getByText("First, cover these").first()).toBeVisible();
+  await expect(page.getByText("Must pay", { exact: true }).first()).toBeVisible();
   await expect(page.getByRole("heading", { name: "How the plan decides" })).toBeVisible();
 
   await page.getByRole("link", { name: "Per month" }).click();

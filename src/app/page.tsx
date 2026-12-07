@@ -3,7 +3,7 @@ import { Suspense } from "react";
 import { requireProfile } from "@/server/profile-context";
 import { loadPlan, loadSetAside } from "@/services/plan";
 import { loadSetupProgress } from "@/services/setup-progress";
-import { formatDate } from "@/core/dates";
+import { addDays, formatDate } from "@/core/dates";
 import { formatMoney, formatPct } from "@/core/money";
 import { STARTER_EMERGENCY_MONTHS, type Plan, type PlanView } from "@/core/plan";
 import { ButtonLink, Card, cx, Disclosure, Empty, PageHeader } from "@/components/ui";
@@ -123,8 +123,10 @@ async function PlanContent({ searchParams }: { searchParams: PageProps<"/">["sea
                 <Disclosure
                   summary={
                     <span>
-                      {p.label} · {formatMoney(p.incomeCents)}
-                      {p.steps[0] && <span className="font-normal text-slate-600 dark:text-slate-400"> · first: {p.steps[0].label.toLowerCase()}</span>}
+                      {p.label} · {formatMoney(p.incomeCents)} in
+                      <span className={cx("font-normal tabular-nums", p.spareCents < 0 ? "text-rose-700 dark:text-rose-300" : "text-slate-600 dark:text-slate-400")}>
+                        {p.spareCents < 0 ? ` · ${formatMoney(-p.spareCents)} short` : ` · ${formatMoney(p.spareCents)} left over`}
+                      </span>
                     </span>
                   }
                 >
@@ -190,13 +192,13 @@ function BeforeNextPay({ plan }: { plan: Plan }) {
   if (!b.until) return null;
   const hasSomething = b.dues.length > 0 || b.moveToSavingsCents > 0;
   return (
-    <Card title={`Before your next paycheck (${formatDate(b.until)})`}>
+    <Card title={`Now – ${formatDate(addDays(b.until, -1), { year: false })}: paid from checking`}>
       {b.shortCents > 0 && (
         <p role="alert" className="mb-3 rounded-lg border border-rose-300 bg-rose-50 px-3 py-2 text-sm text-rose-900 dark:border-rose-800 dark:bg-rose-950 dark:text-rose-200">
           Checking has {formatMoney(b.checkingCents)} but {formatMoney(b.knownCents)} is due. Move {formatMoney(b.shortCents)} from savings, or pay the minimum on a card for now.
         </p>
       )}
-      <DuesList dues={b.dues} empty="Nothing with a due date before then." />
+      <DuesList dues={b.dues} empty="Nothing with a due date in this stretch." />
       {b.moveToSavingsCents > 0 && (
         <p className="mt-3 rounded-lg bg-green-50 px-3 py-2 text-sm text-green-900 dark:bg-green-950 dark:text-green-200">
           Checking has more than you need. Move <strong>{formatMoney(b.moveToSavingsCents)}</strong> to savings. That still leaves your {formatMoney(plan.cushion.targetCents)} cushion and what&apos;s due above.

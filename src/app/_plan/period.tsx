@@ -7,7 +7,7 @@ const KIND_LABEL: Record<PlanDue["kind"], string> = { card: "Card", loan: "Loan"
 const ITEM_NOUN: Record<string, [string, string]> = { bills: ["bill", "bills"], cards: ["card", "cards"], loans: ["loan", "loans"], minimums: ["debt", "debts"] };
 
 /** Dated payments: "Dec 15 · Chase Freedom · $820.00". */
-export function DuesList({ dues, empty }: { dues: PlanDue[]; empty?: string }) {
+export function DuesList({ dues, empty, checkingOnly }: { dues: PlanDue[]; empty?: string; /** Show only the part paid from checking (amount minus what comes from a savings set-aside). */ checkingOnly?: boolean }) {
   if (dues.length === 0) return <p className="text-sm text-slate-600 dark:text-slate-400">{empty ?? "Nothing with a due date in this stretch."}</p>;
   return (
     <ul className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -27,12 +27,13 @@ export function DuesList({ dues, empty }: { dues: PlanDue[]; empty?: string }) {
             ) : (
               <>
                 {d.estimated && <span className="text-sm font-normal text-slate-600 dark:text-slate-400">about </span>}
-                {formatMoney(d.amountCents)}
+                {formatMoney(checkingOnly ? d.amountCents - (d.fromSavingsCents ?? 0) : d.amountCents)}
               </>
             )}
           </span>
           {d.fromSavingsCents ? (
             <span className="basis-full text-sm text-slate-600 dark:text-slate-400">
+              {checkingOnly ? `Total ${formatMoney(d.amountCents ?? 0)}: ` : ""}
               {formatMoney(d.fromSavingsCents)} from your set-aside in savings, {formatMoney(Math.max(0, (d.amountCents ?? 0) - d.fromSavingsCents))} from checking.
             </span>
           ) : null}
@@ -84,8 +85,28 @@ function Line({ n, line, tone }: { n?: number; line: PlanLine | PlanStep; tone: 
   );
 }
 
+/** "Dec 11 – Dec 23": the days a period covers. */
+export function periodRange(p: { start: string; end: string }) {
+  return `${formatDate(p.start, { year: false })} – ${formatDate(addDays(p.end, -1), { year: false })}`;
+}
+
+/** Must-pay lines with no date: everything in p.fixed except the dated category lines, plus undated bill items. */
+function undatedMustPay(p: PlanPeriod) {
+  const rows: { key: string; label: string; detail?: string; amountCents: number }[] = [];
+  for (const f of p.fixed) {
+    if (f.key === "cards" || f.key === "loans") continue;
+    if (f.key === "bills") {
+      for (const [i, it] of (f.items ?? []).entries()) if (!it.detail?.startsWith("due ")) rows.push({ key: `bills-${i}`, label: it.label, detail: it.detail, amountCents: it.amountCents });
+      continue;
+    }
+    rows.push({ key: f.key, label: f.label, detail: f.detail, amountCents: f.amountCents });
+  }
+  return rows;
+}
+
 /** One paycheck (or month): money in, what's covered first, then where the rest goes, and what's due. */
 export function PeriodPlan({ p, view }: { p: PlanPeriod; view: "paycheck" | "month" }) {
+  const mustRows = undatedMustPay(p);
   const stepsTotal = p.steps.reduce((s, x) => s + x.amountCents, 0);
   const pctOf = (c: number) => (p.incomeCents > 0 ? Math.max(0, Math.min(100, (c / p.incomeCents) * 100)) : 0);
   return (
@@ -112,26 +133,43 @@ export function PeriodPlan({ p, view }: { p: PlanPeriod; view: "paycheck" | "mon
             <div className="bg-blue-600" style={{ width: `${pctOf(stepsTotal)}%` }} />
           </div>
         )}
-        <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-          {p.spareCents < 0
-            ? `${formatMoney(p.fixedCents)} is due before ${view === "paycheck" ? "your next paycheck" : "the end of the month"}, more than this brings in.`
-            : `${formatMoney(p.fixedCents)} covers what's due before ${view === "paycheck" ? "your next paycheck" : "the end of the month"} and everyday spending${p.spareCents > 0 ? `; ${formatMoney(p.spareCents)} goes toward the steps below.` : "."}`}
+        <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">Covers {periodRange(p)}</p>
+        <p className="mt-1 text-sm tabular-nums text-slate-700 dark:text-slate-300">
+          Pay in {formatMoney(p.incomeCents)} · Must pay {formatMoney(p.fixedCents)} ·{" "}
+          {p.spareCents < 0 ? <span className="font-medium text-rose-700 dark:text-rose-300">Short {formatMoney(-p.spareCents)}</span> : <>Left over {formatMoney(p.spareCents)}</>}
         </p>
       </div>
 
       {p.spareCents < 0 && (
         <p role="alert" className="rounded-lg border border-rose-300 bg-rose-50 px-3 py-2 text-sm text-rose-900 dark:border-rose-800 dark:bg-rose-950 dark:text-rose-200">
-          This {view === "paycheck" ? "paycheck" : "month"} is {formatMoney(-p.spareCents)} short of what&apos;s due. Cover it from your checking cushion, or move it from savings before the due date.
+          {periodRange(p)} is {formatMoney(-p.spareCents)} short of what&apos;s due. Cover it from your checking cushion, or move it from savings before the due date.
         </p>
       )}
 
       <div>
-        <h3 className="text-base font-semibold">First, cover these</h3>
-        <ol className="divide-y divide-slate-100 dark:divide-slate-800">
-          {p.fixed.map((f) => (
-            <Line key={f.key} line={f} tone="fixed" />
-          ))}
-        </ol>
+        <h3 className="text-base font-semibold">Must pay</h3>
+        <p className="mb-1 text-sm text-slate-600 dark:text-slate-400">Due {periodRange(p)}. Extra payments below can go with these.</p>
+        <DuesList dues={p.dues} empty="Nothing with a due date in this stretch." checkingOnly />
+        {mustRows.length > 0 && (
+          <ul className="divide-y divide-slate-100 border-t border-slate-100 dark:divide-slate-800 dark:border-slate-800">
+            {mustRows.map((r) => (
+              <li key={r.key} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 py-2">
+                <span className="min-w-0">
+                  <span className="font-medium">{r.label}</span>
+                  {r.detail && <span className="block text-sm text-slate-600 dark:text-slate-400">{r.detail}</span>}
+                </span>
+                <span className="tabular-nums font-medium">{formatMoney(r.amountCents)}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+        <Disclosure className="mt-2" summary="By category">
+          <ol className="divide-y divide-slate-100 dark:divide-slate-800">
+            {p.fixed.map((f) => (
+              <Line key={f.key} line={f} tone="fixed" />
+            ))}
+          </ol>
+        </Disclosure>
       </div>
 
       {p.steps.length > 0 && (
@@ -144,14 +182,6 @@ export function PeriodPlan({ p, view }: { p: PlanPeriod; view: "paycheck" | "mon
           </ol>
         </div>
       )}
-
-      <div>
-        <h3 className="text-base font-semibold">Pay by these dates</h3>
-        <p className="mb-1 text-sm text-slate-600 dark:text-slate-400">
-          Due before {view === "paycheck" ? "your next paycheck" : "the end of the month"} ({formatDate(p.start, { year: false })} – {formatDate(addDays(p.end, -1), { year: false })}). Extra payments above can go with these.
-        </p>
-        <DuesList dues={p.dues} />
-      </div>
     </div>
   );
 }
