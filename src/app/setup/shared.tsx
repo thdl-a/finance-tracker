@@ -1,10 +1,13 @@
+import Link from "next/link";
 import type { ReactNode } from "react";
 import { deleteRecordAction } from "@/app/actions/setup";
 import { Button, ButtonLink, Empty } from "@/components/ui";
 import { DeleteForm } from "@/components/undo-toast";
 import { FREQUENCY_OPTIONS } from "@/components/field";
 import { formatMoney, formatPct } from "@/core/money";
+import type { FieldKind } from "@/core/setup-fields";
 import type { Overview } from "@/services/overview";
+import type { SetupProgress } from "@/services/setup-progress";
 
 export const grid = "grid gap-3 sm:grid-cols-2 lg:grid-cols-3";
 export const FREQ_LABEL: Record<string, string> = Object.fromEntries(FREQUENCY_OPTIONS);
@@ -68,6 +71,8 @@ export interface ListItem {
   sub?: ReactNode;
   /** Edit and Delete buttons. */
   actions?: ReactNode;
+  /** Under the summary: what's still to add for it (RecordChips). */
+  chips?: ReactNode;
   /** When set, shown in place of the row: this item's edit form. */
   editing?: ReactNode;
 }
@@ -85,6 +90,7 @@ export function List({ items, empty }: { items: ListItem[]; empty: ReactNode }) 
               <div className="min-w-0 flex-1 basis-48">
                 <p className="font-medium">{i.main}</p>
                 {i.sub && <p className="text-sm text-slate-600 dark:text-slate-400">{i.sub}</p>}
+                {i.chips}
               </div>
               {i.actions && <div className="flex shrink-0 items-center gap-1">{i.actions}</div>}
             </div>
@@ -123,3 +129,43 @@ export const hint = "text-sm text-slate-600 dark:text-slate-400";
 
 /** `?edit=12` → 12; anything else → null. */
 export const numId = (v?: string) => (v && /^\d+$/.test(v) ? Number(v) : null);
+
+/**
+ * A record's fields still to add (amber, each opening its field) and skipped ones (grey), from setup
+ * progress. Shows the first few; Review lists them all.
+ */
+export function RecordChips({ progress, kind, id }: { progress?: SetupProgress; kind: FieldKind; id: number }) {
+  if (!progress) return null;
+  const later = progress.stillToAdd.filter((f) => f.kind === kind && f.id === id);
+  const skipped = progress.skippedFields.filter((f) => f.kind === kind && f.id === id);
+  if (later.length === 0 && skipped.length === 0) return null;
+  const shown = later.slice(0, 3);
+  const chip = "inline-flex items-center rounded-full border px-2 py-0.5 text-xs";
+  return (
+    <ul className="mt-1.5 flex flex-wrap items-center gap-1.5" aria-label="Still to add">
+      {shown.map((f) => (
+        <li key={f.field}>
+          <Link
+            href={f.href}
+            className={`${chip} border-amber-400 text-amber-900 underline-offset-2 hover:underline dark:border-amber-600 dark:text-amber-200`}
+          >
+            <span aria-hidden>+&nbsp;</span>
+            {f.label}
+          </Link>
+        </li>
+      ))}
+      {later.length > shown.length && (
+        <li>
+          <Link href="/setup?step=review" className="text-xs text-amber-900 underline underline-offset-2 dark:text-amber-200">
+            {later.length - shown.length} more
+          </Link>
+        </li>
+      )}
+      {skipped.map((f) => (
+        <li key={`s-${f.field}`} className={`${chip} border-slate-300 text-slate-600 dark:border-slate-700 dark:text-slate-400`}>
+          {f.label}: skipped
+        </li>
+      ))}
+    </ul>
+  );
+}

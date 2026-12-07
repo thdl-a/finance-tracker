@@ -32,6 +32,11 @@ export interface MissingValueNote {
 const list = (names: string[]) => (names.length <= 2 ? names.join(" and ") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
 const itThey = (names: string[], it: string, they: string) => (names.length === 1 ? it : they);
 
+const MUST_PAY_PREFIX = { loan: "Add the monthly payment for ", bill: "Add the amount for " } as const;
+
+/** A plan note about an amount left out of Must pay (a loan payment or bill amount not added yet). */
+export const isMustPayNote = (text: string) => text.startsWith(MUST_PAY_PREFIX.loan) || text.startsWith(MUST_PAY_PREFIX.bill);
+
 /** Plain-English notes about values still to add that change the plan, most important first. */
 export function missingValueNotes(input: {
   cards: { name: string; apr: number | null; creditLimitCents: number | null }[];
@@ -47,8 +52,8 @@ export function missingValueNotes(input: {
 
   const out: MissingValueNote[] = [];
   if (loanPayment.length)
-    out.push({ tone: "warning", text: `Add the monthly payment for ${list(loanPayment)}. Until then ${itThey(loanPayment, "it isn't", "they aren't")} in what you must pay.` });
-  if (billAmount.length) out.push({ tone: "warning", text: `Add the amount for ${list(billAmount)}. Until then ${itThey(billAmount, "it isn't", "they aren't")} counted.` });
+    out.push({ tone: "warning", text: `${MUST_PAY_PREFIX.loan}${list(loanPayment)}. Until then ${itThey(loanPayment, "it isn't", "they aren't")} in what you must pay.` });
+  if (billAmount.length) out.push({ tone: "warning", text: `${MUST_PAY_PREFIX.bill}${list(billAmount)}. Until then ${itThey(billAmount, "it isn't", "they aren't")} counted.` });
   if (cardApr.length) out.push({ tone: "info", text: `Estimate: no interest rate yet for ${list(cardApr)}, so the plan assumes ${(STAND_IN_CARD_APR * 100).toFixed(2)}%.` });
   if (loanRate.length) out.push({ tone: "info", text: `No interest rate yet for ${list(loanRate)}, so the plan doesn't put extra money toward ${itThey(loanRate, "it", "them")}.` });
   if (cardLimit.length) out.push({ tone: "info", text: `No credit limit yet for ${list(cardLimit)}, so ${itThey(cardLimit, "it's", "they're")} left out of how much of your credit you use.` });

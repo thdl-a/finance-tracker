@@ -10,6 +10,10 @@ test("create profile → setup → plan and overview → update balance → undo
   // A new profile goes straight to setup.
   await expect(page).toHaveURL(/\/setup/);
   await expect(page.getByRole("heading", { name: "Setup" })).toBeVisible();
+  // First visit: a welcome, then the steps.
+  await expect(page.getByRole("heading", { name: "Let's set up your plan" })).toBeVisible();
+  await page.getByRole("link", { name: "Start setup →" }).click();
+  await expect(page).toHaveURL(/step=accounts/);
 
   // Income: the wizard's first screen adds it, the next screens fill in the rest.
   await page.goto("/setup?step=income");

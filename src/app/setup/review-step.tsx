@@ -1,14 +1,15 @@
 import Link from "next/link";
-import { ButtonLink, Card } from "@/components/ui";
+import { setFieldSkippedAction } from "@/app/actions/setup";
+import { Button, ButtonLink, Card, Disclosure } from "@/components/ui";
 import { nextChargeDate } from "@/core/bills";
 import { formatDate, today } from "@/core/dates";
 import { formatMoney } from "@/core/money";
 import { requireProfile } from "@/server/profile-context";
 import { loadHousing } from "@/services/housing";
 import type { Overview } from "@/services/overview";
-import type { SetupProgress } from "@/services/setup-progress";
+import type { SetupProgress, StillToAdd } from "@/services/setup-progress";
 import { SETUP_STEPS, type DataStepId } from "@/services/setup-progress";
-import { ACCOUNT_TYPE_LABEL, EditLink, FREQ_LABEL, KIND_LABEL, LOAN_TYPE_LABEL, moneyOr, pctOr, stepHref } from "./shared";
+import { ACCOUNT_TYPE_LABEL, FREQ_LABEL, hint, KIND_LABEL, LOAN_TYPE_LABEL, moneyOr, pctOr, stepHref } from "./shared";
 
 interface ReviewItem {
   key: string;
@@ -21,12 +22,17 @@ interface ReviewItem {
 interface Gap {
   key: string;
   text: string;
+  /** Short name for "Add now: …". */
+  label: string;
   href: string;
 }
 
 const link = "font-medium text-blue-700 underline dark:text-blue-400";
 
-/** Everything entered, grouped by step, with Edit links and a list of what's missing for an accurate plan. */
+/**
+ * Review: what's still to add (plan-critical first, each opening its field), a short summary of every
+ * step, and a finish panel.
+ */
 export async function ReviewStep({ o, progress }: { o: Overview; progress: SetupProgress }) {
   const { db } = await requireProfile();
   const h = await loadHousing(db);
@@ -91,103 +97,169 @@ export async function ReviewStep({ o, progress }: { o: Overview; progress: Setup
     })),
   };
 
-  // What's missing, in plain words. Each links to where it's fixed.
+  // Things with no record to attach a field to. Everything else comes from the field registry (progress.stillToAdd).
   const gaps: Gap[] = [];
   if (!o.accounts.some((a) => a.type === "checking")) {
-    gaps.push({ key: "checking", text: "No checking account yet. The plan needs one to know where your paycheck lands and what to keep for bills.", href: stepHref("accounts") });
+    gaps.push({ key: "checking", label: "a checking account", text: "A checking account: where your paycheck lands and bills come from", href: stepHref("accounts") });
   }
   if (o.income.length === 0 && !skipped.has("income")) {
-    gaps.push({ key: "income", text: "No income yet. Your plan starts from your take-home pay.", href: stepHref("income") });
-  }
-  for (const i of o.income) {
-    if (!i.nextPayday) gaps.push({ key: `payday${i.id}`, text: `${i.name} has no next payday. The plan lines up with your paydays.`, href: stepHref("income", i.id) });
+    gaps.push({ key: "income", label: "your income", text: "Your income: the plan starts from your take-home pay", href: stepHref("income") });
   }
   if (!h && !skipped.has("housing")) {
-    gaps.push({ key: "housing", text: "No rent or mortgage yet. It's usually your biggest bill.", href: stepHref("housing") });
+    gaps.push({ key: "housing", label: "rent or mortgage", text: "Rent or mortgage: usually your biggest bill", href: stepHref("housing") });
   }
-  for (const c of o.cards) {
-    if (!c.dueDay) gaps.push({ key: `due${c.id}`, text: `${c.account.name} ••${c.last4} has no payment due day, so the plan can't say when to pay it.`, href: stepHref("cards", c.id) });
-  }
-  for (const r of o.recurring) {
-    const paidWith = o.accounts.find((a) => a.id === r.paidWithAccountId);
-    const dueDay = o.cards.find((c) => c.accountId === r.paidWithAccountId)?.dueDay;
-    // A card with no due day is flagged above; don't flag every bill on it too.
-    if (!nextChargeDate(r, dueDay, now) && !(paidWith?.type === "credit_card" && !dueDay)) {
-      gaps.push({
-        key: `bill${r.id}`,
-        text: `${r.name} has no next charge date${paidWith ? ` (paid from ${paidWith.name})` : ""}, so the plan can't tell when to set money aside.`,
-        href: stepHref("recurring", r.id),
-      });
-    }
-  }
+  const high = progress.stillToAdd.filter((f) => f.planImpact === "high");
+  const low = progress.stillToAdd.filter((f) => f.planImpact !== "high");
+  const needed = gaps.length + high.length;
 
   return (
     <div className="grid gap-6">
-      <Card title="What would make your plan more accurate">
-        {gaps.length === 0 ? (
-          <p className="text-base text-slate-700 dark:text-slate-300">Nothing is missing. You&apos;re ready to see your dashboard.</p>
+      <Card title="Still to add">
+        {needed + low.length === 0 ? (
+          <p className="text-base text-slate-700 dark:text-slate-300">Nothing left to add. Your plan has everything it needs.</p>
         ) : (
-          <ul className="grid gap-2">
-            {gaps.map((g) => (
-              <li key={g.key} className="flex flex-wrap items-baseline gap-x-2 text-base text-slate-800 dark:text-slate-200">
-                <span aria-hidden className="text-amber-600 dark:text-amber-400">
-                  !
-                </span>
-                <span className="min-w-0 flex-1 basis-60">{g.text}</span>
-                <Link href={g.href} className={link}>
-                  Fix this
-                </Link>
-              </li>
-            ))}
-          </ul>
+          <div className="grid gap-4">
+            {needed > 0 && (
+              <div>
+                <h3 className="text-base font-semibold">Needed for an accurate plan ({needed})</h3>
+                <p className={hint}>Until you add these, your plan uses safe estimates or leaves them out.</p>
+                <ul className="mt-2 divide-y divide-slate-200 dark:divide-slate-800">
+                  {gaps.map((g) => (
+                    <ToAddRow key={g.key} text={g.text} href={g.href} label={g.label} />
+                  ))}
+                  {high.map((f) => (
+                    <ToAddRow key={`${f.kind}-${f.id}-${f.field}`} text={`${f.name} — ${f.label}`} href={f.href} label={`${f.label} for ${f.name}`} />
+                  ))}
+                </ul>
+              </div>
+            )}
+            {low.length > 0 && (
+              <Disclosure summary={`${low.length} more detail${low.length === 1 ? "" : "s"} you can add any time`} open={needed === 0}>
+                <ul className="grid gap-2">
+                  {groupByRecord(low).map((g) => (
+                    <li key={g.key} className="text-base">
+                      <span className="font-medium">{g.name}:</span>{" "}
+                      {g.fields.map((f, n) => (
+                        <span key={f.field}>
+                          {n > 0 && <span aria-hidden> · </span>}
+                          <Link href={f.href} className={link} aria-label={`Add ${f.label} for ${g.name}`}>
+                            {f.label}
+                          </Link>
+                        </span>
+                      ))}
+                    </li>
+                  ))}
+                </ul>
+              </Disclosure>
+            )}
+          </div>
+        )}
+        {progress.skippedFields.length > 0 && (
+          <Disclosure summary={`Skipped as doesn't apply (${progress.skippedFields.length})`} className="mt-4">
+            <ul className="grid gap-1">
+              {progress.skippedFields.map((f) => (
+                <li key={`${f.kind}-${f.id}-${f.field}`} className="flex flex-wrap items-center gap-x-3 text-base">
+                  <span>
+                    {f.name} — {f.label}
+                  </span>
+                  <form action={setFieldSkippedAction}>
+                    <input type="hidden" name="kind" value={f.kind} />
+                    <input type="hidden" name="id" value={f.id} />
+                    <input type="hidden" name="field" value={f.field} />
+                    <input type="hidden" name="skip" value="0" />
+                    <Button variant="ghost" size="sm" aria-label={`Undo skip: ${f.label} for ${f.name}`}>
+                      Undo
+                    </Button>
+                  </form>
+                </li>
+              ))}
+            </ul>
+          </Disclosure>
         )}
       </Card>
 
-      {SETUP_STEPS.filter((s): s is Extract<typeof s, { id: DataStepId }> => s.id !== "review").map((s) => {
-        const items = groups[s.id];
-        const isSkipped = skipped.has(s.id);
-        return (
-          <Card
-            key={s.id}
-            title={s.title}
-            actions={
-              <ButtonLink variant="secondary" size="sm" href={stepHref(s.id)} aria-label={`Edit ${s.title}`}>
-                {items.length === 0 && !isSkipped ? "Add" : "Edit"}
-              </ButtonLink>
-            }
-          >
-            {items.length > 0 ? (
-              <ul className="divide-y divide-slate-200 dark:divide-slate-800">
-                {items.map((i) => (
-                  <li key={i.key} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2">
-                    <span className="min-w-0 flex-1 basis-60 text-base">{i.text}</span>
-                    {i.edit ? (
-                      <EditLink step={i.edit.step} editKey={i.edit.key} name={i.edit.name} />
-                    ) : (
-                      <ButtonLink variant="secondary" size="sm" href={i.href ?? stepHref(s.id)} aria-label={`Edit ${s.title}`}>
-                        Edit
-                      </ButtonLink>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            ) : isSkipped ? (
-              <p className="text-base text-slate-600 dark:text-slate-400">Doesn&apos;t apply</p>
-            ) : (
-              <p className="text-base text-slate-600 dark:text-slate-400">Nothing added yet.</p>
-            )}
-          </Card>
-        );
-      })}
+      <Card title="What you entered">
+        <ul className="divide-y divide-slate-200 dark:divide-slate-800">
+          {SETUP_STEPS.filter((s): s is Extract<typeof s, { id: DataStepId }> => s.id !== "review").map((s) => {
+            const items = groups[s.id];
+            const isSkipped = skipped.has(s.id);
+            const later = progress.laterCount[s.id];
+            return (
+              <li key={s.id} className="grid gap-2 py-3 sm:grid-cols-[11rem_minmax(0,1fr)_auto] sm:items-start sm:gap-4">
+                <h3 id={`review-${s.id}`} className="text-base font-semibold">
+                  {s.title}
+                </h3>
+                <div className="min-w-0">
+                  {items.length > 0 ? (
+                    <ul className="grid gap-1">
+                      {items.map((i) => (
+                        <li key={i.key} className="text-base">
+                          {i.text}
+                          {i.edit && (
+                            <>
+                              {" "}
+                              <Link href={`${stepHref(i.edit.step, i.edit.key)}#item-${i.edit.key}`} className={`${link} text-sm`} aria-label={`Edit ${i.edit.name}`}>
+                                Edit
+                              </Link>
+                            </>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="text-base text-slate-600 dark:text-slate-400">{isSkipped ? "Doesn't apply" : "Nothing added yet"}</p>
+                  )}
+                  {later > 0 && <p className="mt-1 text-sm text-amber-800 dark:text-amber-300">{later} to add later</p>}
+                </div>
+                <ButtonLink variant="secondary" size="sm" href={stepHref(s.id)} aria-label={`${items.length === 0 && !isSkipped ? "Add" : "Edit"} ${s.title}`} className="justify-self-start">
+                  {items.length === 0 && !isSkipped ? "Add" : "Edit"}
+                </ButtonLink>
+              </li>
+            );
+          })}
+        </ul>
+      </Card>
 
-      <div className="flex flex-col-reverse gap-3 border-t border-slate-200 pt-4 sm:flex-row sm:items-center sm:justify-between dark:border-slate-800">
-        <ButtonLink variant="secondary" href={stepHref("goals")}>
-          ← Back
-        </ButtonLink>
-        <ButtonLink size="lg" href="/" className="w-full sm:w-auto">
-          See my dashboard →
-        </ButtonLink>
-      </div>
+      <Card>
+        <h2 className="text-lg font-semibold">Your plan is ready</h2>
+        <p className="mt-1 text-base text-slate-700 dark:text-slate-300">
+          {needed > 0
+            ? `It uses estimates for ${needed} thing${needed === 1 ? "" : "s"} until you add ${needed === 1 ? "it" : "them"}. You can come back here any time from Setup.`
+            : "From now on, just keep your balances up to date on Update balances."}
+        </p>
+        <div className="mt-4 flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <ButtonLink variant="secondary" href={stepHref("goals")}>
+            ← Back
+          </ButtonLink>
+          <ButtonLink size="lg" href="/" className="w-full sm:w-auto">
+            See my dashboard →
+          </ButtonLink>
+        </div>
+      </Card>
     </div>
   );
+}
+
+/** One thing still to add, with "Add now". */
+function ToAddRow({ text, href, label }: { text: string; href: string; label: string }) {
+  return (
+    <li className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2">
+      <span className="min-w-0 flex-1 basis-60 text-base">{text}</span>
+      <ButtonLink variant="secondary" size="sm" href={href} aria-label={`Add now: ${label}`}>
+        Add now
+      </ButtonLink>
+    </li>
+  );
+}
+
+/** Still-to-add fields grouped by record, in their order. */
+function groupByRecord(fields: StillToAdd[]) {
+  const groups: { key: string; name: string; fields: StillToAdd[] }[] = [];
+  for (const f of fields) {
+    const key = `${f.kind}-${f.id}`;
+    const g = groups.find((x) => x.key === key);
+    if (g) g.fields.push(f);
+    else groups.push({ key, name: f.name, fields: [f] });
+  }
+  return groups;
 }

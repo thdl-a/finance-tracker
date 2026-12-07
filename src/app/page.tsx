@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { requireProfile } from "@/server/profile-context";
 import { loadPlan } from "@/services/plan";
 import { loadSetupProgress } from "@/services/setup-progress";
+import { isMustPayNote } from "@/core/stand-ins";
 import { addDays, formatDate } from "@/core/dates";
 import { formatMoney } from "@/core/money";
 import type { Plan, PlanView, RothOutlook } from "@/core/plan";
@@ -129,7 +130,12 @@ function Alerts({ plan, progress }: { plan: Plan & { rothOutlook: RothOutlook | 
   const noSpending = plan.spending.source !== "history" && plan.spending.source !== "override";
   const info = "rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-950 dark:border-blue-900 dark:bg-blue-950 dark:text-blue-100";
   const showSetup = !progress.complete && progress.nextStep;
-  if (!(b.until && b.shortCents > 0) && plan.flags.length === 0 && !roth && !showSetup && plan.notes.length === 0 && !noSpending) return null;
+  const toAdd = progress.stillToAdd.length;
+  // Missing amounts the plan leaves out of Must pay: worth more than a blue note.
+  const mustPayNotes = plan.notes.filter(isMustPayNote);
+  const notes = plan.notes.filter((n) => !isMustPayNote(n));
+  const notInMustPay = progress.stillToAdd.filter((f) => (f.kind === "loan" && f.field === "payment") || (f.kind === "recurring" && f.field === "amount"));
+  if (!(b.until && b.shortCents > 0) && plan.flags.length === 0 && !roth && !showSetup && !toAdd && plan.notes.length === 0 && !noSpending) return null;
   return (
     <div className="grid gap-3">
       {b.until && b.shortCents > 0 && (
@@ -175,9 +181,36 @@ function Alerts({ plan, progress }: { plan: Plan & { rothOutlook: RothOutlook | 
               Finish setup ({progress.doneCount}/{progress.totalCount})
             </span>{" "}
             — the more you add, the more accurate this plan is.
+            {toAdd > 0 && ` Plus ${toAdd} detail${toAdd === 1 ? "" : "s"} still to add.`}
           </p>
           <ButtonLink size="sm" href={`/setup?step=${progress.nextStep}`}>
             Continue setup
+          </ButtonLink>
+        </div>
+      )}
+      {mustPayNotes.length > 0 && (
+        <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100">
+          <div>
+            <p className="font-semibold">Not in Must pay yet</p>
+            {mustPayNotes.map((n) => (
+              <p key={n}>{n}</p>
+            ))}
+          </div>
+          <ButtonLink size="sm" variant="secondary" href={notInMustPay.length === 1 ? notInMustPay[0].href : "/setup?step=review"}>
+            {notInMustPay.length === 1 ? "Add it" : "Add them"}
+          </ButtonLink>
+        </div>
+      )}
+      {!showSetup && toAdd > 0 && (
+        <div className={cx(info, "flex flex-wrap items-center justify-between gap-3")}>
+          <p>
+            <span className="font-semibold">
+              {toAdd} detail{toAdd === 1 ? "" : "s"} still to add
+            </span>{" "}
+            — things you left for later in setup.
+          </p>
+          <ButtonLink size="sm" variant="secondary" href="/setup?step=review">
+            See what&apos;s left
           </ButtonLink>
         </div>
       )}
@@ -186,11 +219,11 @@ function Alerts({ plan, progress }: { plan: Plan & { rothOutlook: RothOutlook | 
           Everyday spending is $0 until you log some or set a figure. <Link className="underline" href="/expenses">Add spending</Link> or <Link className="underline" href="/plan-settings">set your own figure</Link>.
         </p>
       )}
-      {plan.notes.length > 0 && (
+      {notes.length > 0 && (
         <div className={info}>
           <p className="font-semibold">To make this plan more accurate</p>
           <ul className="mt-1 list-disc space-y-1 pl-5">
-            {plan.notes.map((n) => (
+            {notes.map((n) => (
               <li key={n}>{n}</li>
             ))}
           </ul>

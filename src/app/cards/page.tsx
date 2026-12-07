@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { skipKey } from "@/core/setup-fields";
+import { loadSkippedFields } from "@/services/setup";
 import { Suspense } from "react";
 import { requireProfile } from "@/server/profile-context";
 import { loadRewards, type RewardsData } from "@/services/rewards";
@@ -45,7 +47,7 @@ const label = (k: string) => CATEGORIES[k as CategoryKey] ?? merchantLabel(k);
 async function CardsContent() {
   const { db } = await requireProfile();
   const today = todayFn();
-  const [data, drafts] = await Promise.all([loadRewards(db, today), loadDrafts(db)]);
+  const [data, drafts, skipped] = await Promise.all([loadRewards(db, today), loadDrafts(db), loadSkippedFields(db)]);
   if (data.views.length === 0) {
     return (
       <Empty action={<ButtonLink href="/setup?step=cards">Add your cards</ButtonLink>}>
@@ -58,7 +60,7 @@ async function CardsContent() {
       <BestCards data={data} />
       <RotatingGrid data={data} drafts={drafts} lookupOk={lookupConfigured()} />
       <Promotions data={data} />
-      <YourCards data={data} />
+      <YourCards data={data} skipped={skipped} />
     </div>
   );
 }
@@ -101,7 +103,7 @@ function BestCards({ data }: { data: RewardsData }) {
   );
 }
 
-function YourCards({ data }: { data: RewardsData }) {
+function YourCards({ data, skipped }: { data: RewardsData; skipped: ReadonlySet<string> }) {
   const waiting = data.views.reduce((sum, v) => sum + (v.card.rewardsBalance != null ? rewardsValueCents(v.card.rewardsBalance, v.product?.centsPerPoint ?? 1) : 0), 0);
   return (
     <Card title="Your cards">
@@ -112,7 +114,7 @@ function YourCards({ data }: { data: RewardsData }) {
       )}
       <div className="grid gap-4 md:grid-cols-2">
         {[...data.views]
-          .map((v) => ({ v, facts: cardFactsFrom(v.card, v.product, v.balanceCents, v.promotions) }))
+          .map((v) => ({ v, facts: { ...cardFactsFrom(v.card, v.product, v.balanceCents, v.promotions), limitSkipped: skipped.has(skipKey("card", v.card.id, "limit")) } }))
           .sort((a, b) => dueSortKey(a.facts, data.today).localeCompare(dueSortKey(b.facts, data.today)))
           .map(({ v, facts }) => {
             const name = `${v.account.name} ••${v.card.last4}`;

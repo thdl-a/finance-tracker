@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { cardFactsFrom, cardFlags, utilizationOf } from "./card-panel";
 import { utilization } from "./networth";
 import { buildAlerts } from "./alerts";
-import { cardAprOf, loanRateOf, missingValueNotes, STAND_IN_CARD_APR } from "./stand-ins";
+import { cardAprOf, isMustPayNote, loanRateOf, missingValueNotes, STAND_IN_CARD_APR } from "./stand-ins";
 
 const TODAY = "2026-12-07";
 
@@ -87,5 +87,23 @@ describe("stand-ins for values added later", () => {
       recurring: [],
     } as never);
     expect(withLimit.some((a) => a.kind === "utilization")).toBe(true);
+  });
+});
+
+describe("notes about amounts left out of Must pay", () => {
+  it("are told apart from estimate notes", () => {
+    const notes = missingValueNotes({
+      cards: [{ name: "Card", apr: null, creditLimitCents: null }],
+      loans: [{ name: "Car loan", rate: 0.05, monthlyPaymentCents: null }],
+      bills: [{ name: "Water", amountCents: null }],
+    });
+    expect(notes.filter((n) => isMustPayNote(n.text)).map((n) => n.tone)).toEqual(["warning", "warning"]);
+    expect(notes.filter((n) => !isMustPayNote(n.text)).every((n) => n.tone === "info")).toBe(true);
+  });
+
+  it("a card whose limit was skipped has no 'add it' flag", () => {
+    const facts = cardFactsFrom({ creditLimitCents: null, apr: 0.2, dueDay: 5 } as never, null, 100, []);
+    expect(cardFlags(facts, "2026-12-07").map((f) => f.fixField)).toContain("limit");
+    expect(cardFlags({ ...facts, limitSkipped: true }, "2026-12-07").map((f) => f.fixField)).not.toContain("limit");
   });
 });

@@ -3,8 +3,12 @@ import { expect, test } from "@playwright/test";
 // Runs last (alphabetical): the profile already has income, a checking account, cards and bills.
 test("setup: edit an account's minimum balance, skip a step, review, then see the plan", async ({ page }) => {
   await page.goto("/setup?step=accounts");
-  await expect(page.getByText(/Step 1 of 9/)).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Savings goals" })).toHaveCount(0);
+  await expect(page.getByText("Step 1 of 9", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: "Bank accounts" })).toBeVisible();
+  // The step list marks where you are and what's done.
+  const steps = page.getByRole("navigation", { name: "Setup steps" });
+  await expect(steps.getByRole("link", { name: /Accounts/ })).toHaveAttribute("aria-current", "step");
+  await expect(steps.getByRole("link", { name: /Income.*\(done\)/ })).toBeVisible();
   await page.getByRole("link", { name: "Edit TD Checking" }).click();
   await expect(page).toHaveURL(/edit=/);
   await page.getByLabel("Minimum balance to avoid fees").fill("250");
@@ -17,29 +21,64 @@ test("setup: edit an account's minimum balance, skip a step, review, then see th
   await page.goto("/setup?step=loans");
   await page.getByRole("button", { name: "Skip, doesn't apply" }).click();
   await expect(page).toHaveURL(/step=retirement/);
+  await expect(steps.getByRole("link", { name: /Loans/ })).toContainText("skipped");
 
-  // Savings goals: their own step, after Bills.
-  await page.goto("/setup?step=recurring");
-  await expect(page.getByText(/Step 7 of 9/)).toBeVisible();
+  // Savings goals: their own step, after Bills. The target date doesn't apply to this one.
   await page.goto("/setup?step=goals");
-  await expect(page.getByText(/Step 8 of 9 · Savings goals/)).toBeVisible();
+  await expect(page.getByText("Step 8 of 9", { exact: true })).toBeVisible();
   await page.getByRole("textbox", { name: /^Goal/ }).fill("Vacation");
   await page.getByRole("textbox", { name: /^Target/ }).fill("3000");
+  await page.locator('[data-wizard-field="targetDate"]').getByRole("button", { name: "Skip", exact: true }).click();
   await page.getByRole("button", { name: "Add goal & continue" }).click();
   await expect(page.getByText("Vacation saved.")).toBeVisible();
 
+  // Review: what's still to add first, then a short summary of each step.
   await page.goto("/setup?step=review");
-  const goals = page.locator("section", { has: page.getByRole("heading", { name: "Savings goals" }) });
+  const toAdd = page.locator("section", { has: page.getByRole("heading", { name: /^Still to add/ }) });
+  await expect(toAdd.getByText("Water / trash — Amount")).toBeVisible();
+  // Skipped fields can be brought back.
+  await toAdd.getByText(/Skipped as doesn.t apply/).click();
+  await toAdd.getByRole("button", { name: "Undo skip: Target date for Vacation" }).click();
+  await expect(toAdd.getByRole("button", { name: "Undo skip: Target date for Vacation" })).toHaveCount(0);
+  await toAdd.getByText(/more details? you can add any time/).click();
+  await expect(toAdd.getByRole("link", { name: "Add Target date for Vacation" })).toBeVisible();
+
+  const goals = page.getByRole("listitem").filter({ has: page.getByRole("heading", { name: "Savings goals" }) });
   await expect(goals).toContainText("Vacation · $3,000.00");
   await goals.getByRole("link", { name: "Edit Vacation" }).click();
   await expect(page).toHaveURL(/step=goals&edit=\d+/);
   await page.goto("/setup?step=review");
-  const loans = page.locator("section", { has: page.getByRole("heading", { name: "Loans" }) });
+  const loans = page.getByRole("listitem").filter({ has: page.getByRole("heading", { name: "Loans" }) });
   await expect(loans).toContainText("Doesn't apply");
   await page.getByRole("link", { name: "See my dashboard →" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
   await page.goto("/plan-settings");
   await expect(page.getByText(/Checking cushion:/)).toBeVisible();
+});
+
+test("a bill without an amount: the dashboard says it's not in Must pay, and Add it fixes that", async ({ page }) => {
+  await page.goto("/");
+  const alert = page.getByRole("status").filter({ hasText: /Not in Must pay yet/ });
+  await expect(alert).toContainText("Add the amount for Water / trash.");
+  await alert.getByRole("link", { name: "Add it" }).click();
+  await expect(page).toHaveURL(/step=recurring&edit=\d+&field=amount/);
+  await expect(page.getByRole("textbox", { name: /^Amount/ })).toBeFocused();
+  await page.getByRole("textbox", { name: /^Amount/ }).fill("45");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByText("Bill or subscription saved.", { exact: false })).toBeVisible();
+  await page.goto("/setup?step=review");
+  await expect(page.getByText("Water / trash — Amount")).toHaveCount(0);
+  await page.goto("/");
+  await expect(page.getByText(/Add the amount for Water \/ trash/)).toHaveCount(0);
+});
+
+test("phone: the setup step list opens from the step name", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  await page.goto("/setup?step=cards");
+  const steps = page.getByRole("navigation", { name: "Setup steps" });
+  await steps.getByText("4 of 9 · Cards").click();
+  await steps.getByRole("link", { name: /Bills/ }).click();
+  await expect(page).toHaveURL(/step=recurring/);
 });
 
 test("phone: the menu button opens and closes the navigation", async ({ page }) => {

@@ -15,6 +15,8 @@ export interface CardFacts {
   /** The APR for the math: the card's own, or a stand-in when it isn't added yet (`aprEstimated`). */
   apr: number;
   aprEstimated?: boolean;
+  /** The limit was marked "doesn't apply" in setup (e.g. a charge card): no "add it" reminder. */
+  limitSkipped?: boolean;
   dueDay?: number | null;
   statementDay?: number | null;
   autopay?: boolean;
@@ -180,7 +182,7 @@ export function cardFlags(c: CardFacts, today: ISODate): CardFlag[] {
   const info: CardFlag[] = [];
   if (!c.dueDay) urgent.push({ text: "No due day — add it", tone: "bad", fixField: "dueDay" });
   if (c.aprEstimated) urgent.push({ text: "No interest rate yet — add it", tone: "warn", fixField: "apr" });
-  if (c.creditLimitCents == null) info.push({ text: "No credit limit yet — add it", tone: "neutral", fixField: "limit" });
+  if (c.creditLimitCents == null && !c.limitSkipped) info.push({ text: "No credit limit yet — add it", tone: "neutral", fixField: "limit" });
   const pay = nextPayment(c, today);
   if (pay && "dueDate" in pay && !c.autopay) {
     const days = daysBetween(today, pay.dueDate);

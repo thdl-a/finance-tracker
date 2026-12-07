@@ -22,6 +22,7 @@ import { CATEGORIES } from "@/core/categories";
 import { formatDate, today } from "@/core/dates";
 import { formatMoney, formatPct } from "@/core/money";
 import type { Overview } from "@/services/overview";
+import type { SetupProgress } from "@/services/setup-progress";
 import { skipCommonBillAction } from "./actions";
 import { Choice } from "./choice";
 import { UpcomingPaychecks } from "./paychecks";
@@ -46,6 +47,7 @@ import {
   pctOr,
   pctVal,
   stepHref,
+  RecordChips,
 } from "./shared";
 
 const LAG_LABEL: Record<number, string> = { 7: "1 week", 14: "2 weeks" };
@@ -68,7 +70,7 @@ export function nextLabel(r: Overview["recurring"][number], o: Overview) {
 }
 
 /** `add`: the setup wizard, shown in place of the step's own "Add" form (not while editing). */
-type StepProps = { o: Overview; edit?: string; add?: ReactNode };
+type StepProps = { o: Overview; edit?: string; add?: ReactNode; progress?: SetupProgress };
 
 // ---------------------------------------------------------------- income
 
@@ -172,51 +174,55 @@ function IncomeForm({ income, o }: { income?: Overview["income"][number]; o: Ove
   );
 }
 
-export function IncomeStep({ o, edit, add }: StepProps) {
+export function IncomeStep({ o, edit, add, progress }: StepProps) {
   const editId = numId(edit);
   const editing = o.income.find((i) => i.id === editId);
   return (
     <div className="grid gap-6">
-      <Card title="Your income">
-        <List
-          empty="Your take-home pay is where your plan starts. Find it on a recent pay stub as 'Net pay'."
-          items={o.income.map((i) => ({
-            key: i.id,
-            main: i.name,
-            sub: [
-              `${i.netPerPaycheckCents != null ? formatMoney(i.netPerPaycheckCents) : "—"} take-home${i.irregular ? " (amount varies)" : ""}, ${FREQ_LABEL[i.payFrequency]?.toLowerCase()}`,
-              i.grossAnnualCents ? `${formatMoney(i.grossAnnualCents)} a year before taxes` : null,
-              i.nextPayday ? `next payday ${formatDate(i.nextPayday)}` : null,
-              i.depositAccountId ? `deposited into ${o.accounts.find((a) => a.id === i.depositAccountId)?.name ?? "an account"}` : null,
-              i.payLagDays ? `each paycheck is ${LAG_LABEL[i.payLagDays] ?? `${i.payLagDays} days`} behind` : null,
-              i.startDate ? `started ${formatDate(i.startDate)}` : null,
-            ]
-              .filter(Boolean)
-              .join(" · "),
-            actions:
-              editing?.id === i.id ? undefined : (
-                <>
-                  <EditLink step="income" editKey={i.id} name={i.name} />
-                  <DeleteButton kind="income" id={i.id} label={`income ${i.name}`} />
-                </>
-              ),
-            editing:
-              editing?.id === i.id ? (
-                <>
-                  <EditingTitle>{i.name}</EditingTitle>
-                  <IncomeForm income={i} o={o} />
-                </>
-              ) : undefined,
-          }))}
-        />
-      </Card>
+      {!editing && add}
+      {(o.income.length > 0 || !add) && (
+        <Card title="Your income">
+          <List
+            empty="Your take-home pay is where your plan starts. Find it on a recent pay stub as 'Net pay'."
+            items={o.income.map((i) => ({
+              key: i.id,
+                chips: <RecordChips progress={progress} kind="income" id={i.id} />,
+              main: i.name,
+              sub: [
+                `${i.netPerPaycheckCents != null ? formatMoney(i.netPerPaycheckCents) : "—"} take-home${i.irregular ? " (amount varies)" : ""}, ${FREQ_LABEL[i.payFrequency]?.toLowerCase()}`,
+                i.grossAnnualCents ? `${formatMoney(i.grossAnnualCents)} a year before taxes` : null,
+                i.nextPayday ? `next payday ${formatDate(i.nextPayday)}` : null,
+                i.depositAccountId ? `deposited into ${o.accounts.find((a) => a.id === i.depositAccountId)?.name ?? "an account"}` : null,
+                i.payLagDays ? `each paycheck is ${LAG_LABEL[i.payLagDays] ?? `${i.payLagDays} days`} behind` : null,
+                i.startDate ? `started ${formatDate(i.startDate)}` : null,
+              ]
+                .filter(Boolean)
+                .join(" · "),
+              actions:
+                editing?.id === i.id ? undefined : (
+                  <>
+                    <EditLink step="income" editKey={i.id} name={i.name} />
+                    <DeleteButton kind="income" id={i.id} label={`income ${i.name}`} />
+                  </>
+                ),
+              editing:
+                editing?.id === i.id ? (
+                  <>
+                    <EditingTitle>{i.name}</EditingTitle>
+                    <IncomeForm income={i} o={o} />
+                  </>
+                ) : undefined,
+            }))}
+          />
+        </Card>
+      )}
       {!editing && o.income.some((i) => (i.netPerPaycheckCents ?? 0) > 0) && <UpcomingPaychecks income={o.income} />}
       {!editing &&
-        (add ?? (
+        !add && (
           <Card title="Add income">
             <IncomeForm o={o} />
           </Card>
-        ))}
+        )}
     </div>
   );
 }
@@ -250,52 +256,56 @@ function AccountForm({ account }: { account?: Overview["bankAccounts"][number] }
   );
 }
 
-export function AccountsStep({ o, edit, add }: StepProps) {
+export function AccountsStep({ o, edit, add, progress }: StepProps) {
   const accountEdit = numId(edit);
   const editingAccount = o.bankAccounts.find((a) => a.id === accountEdit);
   return (
     <div className="grid gap-6">
-      <Card title="Bank & other accounts">
-        <p className={`mb-4 ${hint}`}>
-          Your plan keeps about 1 month of expenses in checking and puts the rest in savings. Add your checking and savings accounts first — later steps let you pick from them.
-        </p>
-        <List
-          empty="Add the accounts where you keep money, like checking and savings. Use your banking app for the current balance."
-          items={o.bankAccounts.map((a) => ({
-            key: a.id,
-            main: a.name,
-            sub: [
-              ACCOUNT_TYPE_LABEL[a.type] ?? "Account",
-              a.institution,
-              formatMoney(a.balanceCents),
-              a.annualRate ? `${formatPct(a.annualRate)} a year` : null,
-              a.minBalanceCents ? `keep at least ${formatMoney(a.minBalanceCents)} to avoid fees` : null,
-            ]
-              .filter(Boolean)
-              .join(" · "),
-            actions:
-              editingAccount?.id === a.id ? undefined : (
-                <>
-                  <EditLink step="accounts" editKey={a.id} name={a.name} />
-                  <DeleteButton kind="account" id={a.id} label={`account ${a.name}`} />
-                </>
-              ),
-            editing:
-              editingAccount?.id === a.id ? (
-                <>
-                  <EditingTitle>{a.name}</EditingTitle>
-                  <AccountForm account={a} />
-                </>
-              ) : undefined,
-          }))}
-        />
-      </Card>
+      {!editingAccount && add}
+      {(o.bankAccounts.length > 0 || !add) && (
+        <Card title="Bank & other accounts">
+          <p className={`mb-4 ${hint}`}>
+            Your plan keeps about 1 month of expenses in checking and puts the rest in savings. Add your checking and savings accounts first — later steps let you pick from them.
+          </p>
+          <List
+            empty="Add the accounts where you keep money, like checking and savings. Use your banking app for the current balance."
+            items={o.bankAccounts.map((a) => ({
+              key: a.id,
+                chips: <RecordChips progress={progress} kind="account" id={a.id} />,
+              main: a.name,
+              sub: [
+                ACCOUNT_TYPE_LABEL[a.type] ?? "Account",
+                a.institution,
+                formatMoney(a.balanceCents),
+                a.annualRate ? `${formatPct(a.annualRate)} a year` : null,
+                a.minBalanceCents ? `keep at least ${formatMoney(a.minBalanceCents)} to avoid fees` : null,
+              ]
+                .filter(Boolean)
+                .join(" · "),
+              actions:
+                editingAccount?.id === a.id ? undefined : (
+                  <>
+                    <EditLink step="accounts" editKey={a.id} name={a.name} />
+                    <DeleteButton kind="account" id={a.id} label={`account ${a.name}`} />
+                  </>
+                ),
+              editing:
+                editingAccount?.id === a.id ? (
+                  <>
+                    <EditingTitle>{a.name}</EditingTitle>
+                    <AccountForm account={a} />
+                  </>
+                ) : undefined,
+            }))}
+          />
+        </Card>
+      )}
       {!editingAccount &&
-        (add ?? (
+        !add && (
           <Card title="Add account">
             <AccountForm />
           </Card>
-        ))}
+        )}
     </div>
   );
 }
@@ -414,7 +424,7 @@ function CardForm({ card, o, focusField }: { card?: Overview["cards"][number]; o
 /** A card's facts for its panel. */
 const factsOf = (c: Overview["cards"][number]) => cardFactsFrom(c, c.product, c.account.balanceCents, c.promotions);
 
-export function CardsStep({ o, edit, field, add }: StepProps & { field?: string }) {
+export function CardsStep({ o, edit, field, add, progress }: StepProps & { field?: string }) {
   const editId = numId(edit);
   const editing = o.cards.find((c) => c.id === editId);
   const now = today();
@@ -481,7 +491,7 @@ export function CardsStep({ o, edit, field, add }: StepProps & { field?: string 
                 name={name}
                 issuer={c.product?.issuer ?? c.account.institution}
                 network={c.product?.network}
-                facts={factsOf(c)}
+                facts={{ ...factsOf(c), limitSkipped: progress?.skippedFields.some((f) => f.kind === "card" && f.id === c.id && f.field === "limit") }}
                 today={now}
                 actions={<EditLink step="cards" editKey={c.id} name={name} />}
                 fixHref={(f) => `${stepHref("cards", c.id)}&field=${f}#${anchorId(c.id)}`}
@@ -526,42 +536,46 @@ function LoanForm({ loan }: { loan?: Overview["loans"][number] }) {
   );
 }
 
-export function LoansStep({ o, edit, add }: StepProps) {
+export function LoansStep({ o, edit, add, progress }: StepProps) {
   const editId = numId(edit);
   const editing = o.loans.find((l) => l.id === editId);
   return (
     <div className="grid gap-6">
-      <Card title="Your loans">
-        <List
-          empty="Use your loan company's website or statement. Add each loan separately — one company often holds several loans at different rates."
-          items={o.loans.map((l) => ({
-            key: l.id,
-            main: l.account.name,
-            sub: `${LOAN_TYPE_LABEL[l.loanType] ?? "Loan"}${l.federalLoanType ? ` (${FEDERAL_LABEL[l.federalLoanType] ?? "federal"})` : l.studentLoanKind === "private" ? " (private)" : ""}${l.account.institution ? ` · ${l.account.institution}` : ""} · ${formatMoney(l.account.balanceCents)} at ${pctOr(l.rate)} · ${l.monthlyPaymentCents == null ? "no payment yet" : `${formatMoney(l.monthlyPaymentCents)}/mo`}`,
-            actions:
-              editing?.id === l.id ? undefined : (
-                <>
-                  <EditLink step="loans" editKey={l.id} name={l.account.name} />
-                  <DeleteButton kind="account" id={l.accountId} label={`loan ${l.account.name}`} />
-                </>
-              ),
-            editing:
-              editing?.id === l.id ? (
-                <>
-                  <EditingTitle>{l.account.name}</EditingTitle>
-                  <LoanForm loan={l} />
-                </>
-              ) : undefined,
-          }))}
-        />
-      </Card>
+      {!editing && add}
+      {(o.loans.length > 0 || !add) && (
+        <Card title="Your loans">
+          <List
+            empty="Use your loan company's website or statement. Add each loan separately — one company often holds several loans at different rates."
+            items={o.loans.map((l) => ({
+              key: l.id,
+                chips: <RecordChips progress={progress} kind="loan" id={l.id} />,
+              main: l.account.name,
+              sub: `${LOAN_TYPE_LABEL[l.loanType] ?? "Loan"}${l.federalLoanType ? ` (${FEDERAL_LABEL[l.federalLoanType] ?? "federal"})` : l.studentLoanKind === "private" ? " (private)" : ""}${l.account.institution ? ` · ${l.account.institution}` : ""} · ${formatMoney(l.account.balanceCents)} at ${pctOr(l.rate)} · ${l.monthlyPaymentCents == null ? "no payment yet" : `${formatMoney(l.monthlyPaymentCents)}/mo`}`,
+              actions:
+                editing?.id === l.id ? undefined : (
+                  <>
+                    <EditLink step="loans" editKey={l.id} name={l.account.name} />
+                    <DeleteButton kind="account" id={l.accountId} label={`loan ${l.account.name}`} />
+                  </>
+                ),
+              editing:
+                editing?.id === l.id ? (
+                  <>
+                    <EditingTitle>{l.account.name}</EditingTitle>
+                    <LoanForm loan={l} />
+                  </>
+                ) : undefined,
+            }))}
+          />
+        </Card>
+      )}
       {!editing &&
-        (add ?? (
+        !add && (
           <Card title="Add loan">
             <p className={`mb-4 ${hint}`}>One company often holds several loans with different rates. Add each loan separately so payoff dates are accurate.</p>
             <LoanForm />
           </Card>
-        ))}
+        )}
     </div>
   );
 }
@@ -636,53 +650,57 @@ function RetirementForm({ kind, r }: { kind: RetirementKind; r?: Overview["retir
   );
 }
 
-export function RetirementStep({ o, edit, add }: StepProps) {
+export function RetirementStep({ o, edit, add, progress }: StepProps) {
   const editId = numId(edit);
   const editing = o.retirement.find((r) => r.accountId === editId);
   return (
     <div className="grid gap-6">
-      <Card title="Retirement accounts">
-        <List
-          empty="If your job offers a 401(k), or you have an IRA, add it here. No retirement account yet? That's OK — skip this step."
-          items={o.retirement.map((r) => ({
-            key: r.accountId,
-            main: r.account.name,
-            sub: [
-              r.account.type === "401k" ? "401(k)" : "Roth IRA",
-              r.account.institution,
-              formatMoney(r.account.balanceCents),
-              r.traditionalPct != null ? `${formatPct(r.traditionalPct)} before tax` : null,
-              r.rothPct != null ? `${formatPct(r.rothPct)} Roth` : null,
-              r.goalCents ? `goal ${formatMoney(r.goalCents)}${r.goalDate ? ` by ${formatDate(r.goalDate)}` : ""}` : null,
-              r.vestingSchedule === "immediate"
-                ? "employer money is yours right away"
-                : r.vestingSchedule && r.vestingYears
-                  ? `${r.vestingSchedule === "cliff" ? `${r.vestingYears}-year cliff` : `vests over ${r.vestingYears} years`}`
-                  : r.vestedPct != null
-                    ? `${formatPct(r.vestedPct)} of employer money is yours`
-                    : null,
-            ]
-              .filter(Boolean)
-              .join(" · "),
-            actions:
-              editing?.accountId === r.accountId ? undefined : (
-                <>
-                  <EditLink step="retirement" editKey={r.accountId} name={r.account.name} />
-                  <DeleteButton kind="account" id={r.accountId} label={`retirement account ${r.account.name}`} />
-                </>
-              ),
-            editing:
-              editing?.accountId === r.accountId ? (
-                <>
-                  <EditingTitle>{r.account.name}</EditingTitle>
-                  <RetirementForm kind={r.account.type === "401k" ? "401k" : "roth_ira"} r={r} />
-                </>
-              ) : undefined,
-          }))}
-        />
-      </Card>
+      {!editing && add}
+      {(o.retirement.length > 0 || !add) && (
+        <Card title="Retirement accounts">
+          <List
+            empty="If your job offers a 401(k), or you have an IRA, add it here. No retirement account yet? That's OK — skip this step."
+            items={o.retirement.map((r) => ({
+              key: r.accountId,
+                chips: <RecordChips progress={progress} kind="retirement" id={r.accountId} />,
+              main: r.account.name,
+              sub: [
+                r.account.type === "401k" ? "401(k)" : "Roth IRA",
+                r.account.institution,
+                formatMoney(r.account.balanceCents),
+                r.traditionalPct != null ? `${formatPct(r.traditionalPct)} before tax` : null,
+                r.rothPct != null ? `${formatPct(r.rothPct)} Roth` : null,
+                r.goalCents ? `goal ${formatMoney(r.goalCents)}${r.goalDate ? ` by ${formatDate(r.goalDate)}` : ""}` : null,
+                r.vestingSchedule === "immediate"
+                  ? "employer money is yours right away"
+                  : r.vestingSchedule && r.vestingYears
+                    ? `${r.vestingSchedule === "cliff" ? `${r.vestingYears}-year cliff` : `vests over ${r.vestingYears} years`}`
+                    : r.vestedPct != null
+                      ? `${formatPct(r.vestedPct)} of employer money is yours`
+                      : null,
+              ]
+                .filter(Boolean)
+                .join(" · "),
+              actions:
+                editing?.accountId === r.accountId ? undefined : (
+                  <>
+                    <EditLink step="retirement" editKey={r.accountId} name={r.account.name} />
+                    <DeleteButton kind="account" id={r.accountId} label={`retirement account ${r.account.name}`} />
+                  </>
+                ),
+              editing:
+                editing?.accountId === r.accountId ? (
+                  <>
+                    <EditingTitle>{r.account.name}</EditingTitle>
+                    <RetirementForm kind={r.account.type === "401k" ? "401k" : "roth_ira"} r={r} />
+                  </>
+                ) : undefined,
+            }))}
+          />
+        </Card>
+      )}
       {!editing &&
-        (add ?? (
+        !add && (
           <Card title="Add a retirement account">
             <Choice
               legend="What kind of account?"
@@ -692,7 +710,7 @@ export function RetirementStep({ o, edit, add }: StepProps) {
               ]}
             />
           </Card>
-        ))}
+        )}
     </div>
   );
 }
@@ -737,44 +755,48 @@ function RecurringForm({ item, o }: { item?: Overview["recurring"][number]; o: O
   );
 }
 
-export function RecurringStep({ o, edit, add, skippedBills }: StepProps & { skippedBills?: string[] }) {
+export function RecurringStep({ o, edit, add, progress, skippedBills }: StepProps & { skippedBills?: string[] }) {
   const editId = numId(edit);
   const editing = o.recurring.find((r) => r.id === editId);
   return (
     <div className="grid gap-6">
       {!editing && <BillsChecklist o={o} skipped={skippedBills} />}
-      <Card title="Bills & subscriptions">
-        <List
-          empty="Anything that charges you on a schedule: rent, phone, streaming, insurance."
-          items={o.recurring.map((r) => ({
-            key: r.id,
-            main: r.name,
-            sub: `${KIND_LABEL[r.kind] ?? "Bill"} · ${moneyOr(r.amountCents, "no amount yet,", r.currency)} ${FREQ_LABEL[r.frequency]?.toLowerCase()}${nextLabel(r, o)}${
-              r.paidWithAccountId ? ` · paid with ${o.accounts.find((a) => a.id === r.paidWithAccountId)?.name ?? "?"}` : ""
-            }`,
-            actions:
-              editing?.id === r.id ? undefined : (
-                <>
-                  <EditLink step="recurring" editKey={r.id} name={r.name} />
-                  <DeleteButton kind="recurring" id={r.id} label={`${KIND_LABEL[r.kind]?.toLowerCase() ?? "bill"} ${r.name}`} />
-                </>
-              ),
-            editing:
-              editing?.id === r.id ? (
-                <>
-                  <EditingTitle>{r.name}</EditingTitle>
-                  <RecurringForm item={r} o={o} />
-                </>
-              ) : undefined,
-          }))}
-        />
-      </Card>
+      {!editing && add}
+      {(o.recurring.length > 0 || !add) && (
+        <Card title="Bills & subscriptions">
+          <List
+            empty="Anything that charges you on a schedule: rent, phone, streaming, insurance."
+            items={o.recurring.map((r) => ({
+              key: r.id,
+                chips: <RecordChips progress={progress} kind="recurring" id={r.id} />,
+              main: r.name,
+              sub: `${KIND_LABEL[r.kind] ?? "Bill"} · ${moneyOr(r.amountCents, "no amount yet,", r.currency)} ${FREQ_LABEL[r.frequency]?.toLowerCase()}${nextLabel(r, o)}${
+                r.paidWithAccountId ? ` · paid with ${o.accounts.find((a) => a.id === r.paidWithAccountId)?.name ?? "?"}` : ""
+              }`,
+              actions:
+                editing?.id === r.id ? undefined : (
+                  <>
+                    <EditLink step="recurring" editKey={r.id} name={r.name} />
+                    <DeleteButton kind="recurring" id={r.id} label={`${KIND_LABEL[r.kind]?.toLowerCase() ?? "bill"} ${r.name}`} />
+                  </>
+                ),
+              editing:
+                editing?.id === r.id ? (
+                  <>
+                    <EditingTitle>{r.name}</EditingTitle>
+                    <RecurringForm item={r} o={o} />
+                  </>
+                ) : undefined,
+            }))}
+          />
+        </Card>
+      )}
       {!editing &&
-        (add ?? (
+        !add && (
           <Card title="Add a bill or subscription">
             <RecurringForm o={o} />
           </Card>
-        ))}
+        )}
     </div>
   );
 }
@@ -795,13 +817,14 @@ function BillsChecklist({ o, skipped = [] }: { o: Overview; skipped?: string[] }
           <p className={`mb-3 ${hint}`}>Common bills you haven&apos;t added yet. Health insurance only if it isn&apos;t already taken out of your pay.</p>
           <ul className="divide-y divide-slate-200 dark:divide-slate-800">
             {shown.map((b) => (
-              <li key={b.key} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-2">
-                <ActionForm action={addRecurringAction} resetOnSuccess className="flex min-w-0 flex-1 basis-80 flex-wrap items-center gap-2 text-sm">
+              <li key={b.key} className="flex flex-wrap items-center gap-x-2 gap-y-2 py-2.5 text-sm">
+                {/* `contents`: the form's pieces wrap in the row with "Doesn't apply", so a phone shows two lines, not four. */}
+                <ActionForm action={addRecurringAction} resetOnSuccess className="contents">
                   <input type="hidden" name="name" value={b.name} />
                   <input type="hidden" name="kind" value={b.kind} />
                   <input type="hidden" name="category" value={b.category} />
                   <input type="hidden" name="frequency" value={b.frequency} />
-                  <span className="min-w-0 flex-1 basis-32 truncate text-base" title={b.name}>
+                  <span className="min-w-0 basis-full truncate text-base sm:flex-1 sm:basis-40" title={b.name}>
                     {b.name}
                   </span>
                   <span className="relative">
@@ -882,41 +905,44 @@ function GoalForm({ goal, o }: { goal?: Overview["goals"][number]; o: Overview }
   );
 }
 
-export function GoalsStep({ o, edit, add }: StepProps) {
+export function GoalsStep({ o, edit, add, progress }: StepProps) {
   const editId = numId(edit);
   const editingGoal = o.goals.find((g) => g.id === editId);
   return (
     <div className="grid gap-6">
-      <Card title="Savings goals">
-        <List
-          empty="A savings goal gives your money a purpose, like a trip or a new car. Add one below."
-          items={o.goals.map((g) => ({
-            key: g.id,
-            main: g.name,
-            sub: `${moneyOr(g.targetCents, "No target yet")}${g.targetDate ? ` by ${formatDate(g.targetDate)}` : ""}`,
-            actions:
-              editingGoal?.id === g.id ? undefined : (
-                <>
-                  <EditLink step="goals" editKey={g.id} name={g.name} />
-                  <DeleteButton kind="goal" id={g.id} label={`goal ${g.name}`} />
-                </>
-              ),
-            editing:
-              editingGoal?.id === g.id ? (
-                <>
-                  <EditingTitle>{g.name}</EditingTitle>
-                  <GoalForm goal={g} o={o} />
-                </>
-              ) : undefined,
-          }))}
-        />
-        {!editingGoal && !add && (
-          <div className="mt-4">
-            <GoalForm o={o} />
-          </div>
-        )}
-      </Card>
       {!editingGoal && add}
+      {(o.goals.length > 0 || !add) && (
+        <Card title="Savings goals">
+          <List
+            empty="A savings goal gives your money a purpose, like a trip or a new car. Add one below."
+            items={o.goals.map((g) => ({
+              key: g.id,
+                chips: <RecordChips progress={progress} kind="goal" id={g.id} />,
+              main: g.name,
+              sub: `${moneyOr(g.targetCents, "No target yet")}${g.targetDate ? ` by ${formatDate(g.targetDate)}` : ""}`,
+              actions:
+                editingGoal?.id === g.id ? undefined : (
+                  <>
+                    <EditLink step="goals" editKey={g.id} name={g.name} />
+                    <DeleteButton kind="goal" id={g.id} label={`goal ${g.name}`} />
+                  </>
+                ),
+              editing:
+                editingGoal?.id === g.id ? (
+                  <>
+                    <EditingTitle>{g.name}</EditingTitle>
+                    <GoalForm goal={g} o={o} />
+                  </>
+                ) : undefined,
+            }))}
+          />
+          {!editingGoal && !add && (
+            <div className="mt-4">
+              <GoalForm o={o} />
+            </div>
+          )}
+        </Card>
+      )}
     </div>
   );
 }

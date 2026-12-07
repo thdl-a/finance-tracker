@@ -218,7 +218,8 @@ export async function seedDemo(): Promise<{ profileId: string; dataDir: string }
       balanceCents: usd(412.55),
       statementBalanceCents: usd(389.1),
       creditLimitCents: usd(9_500),
-      apr: 0.2049,
+      // Left for later, as setup allows: shows the estimated-rate note and a "Still to add" reminder.
+      apr: null,
       statementDay: 28,
       minPaymentCents: usd(25),
       dueDay: 23,
@@ -326,6 +327,8 @@ export async function seedDemo(): Promise<{ profileId: string; dataDir: string }
     { name: "Tunewave Music", kind: "subscription", amountCents: usd(10.99), frequency: "monthly", nextChargeOn: ahead(7), paidWithAccountId: double.accountId, category: "streaming" },
     { name: "Pulse Fitness", kind: "subscription", amountCents: usd(39), frequency: "monthly", nextChargeOn: ahead(30), paidWithAccountId: double.accountId, category: "health" },
     { name: "NimbusDrive Storage", kind: "subscription", amountCents: usd(2.99), frequency: "monthly", nextChargeOn: ahead(15), paidWithAccountId: double.accountId, category: "other" },
+    // Amount left for later: kept out of Must pay, with a reminder to add it.
+    { name: "Water & trash", kind: "bill", amountCents: null, frequency: "monthly", nextChargeOn: ahead(20), paidWithAccountId: checking.id, category: "utilities" },
     { name: "Metro Press Digital", kind: "subscription", amountCents: usd(144), frequency: "annual", nextChargeOn: ahead(88), paidWithAccountId: double.accountId, category: "entertainment" },
   ];
   for (const b of bills) await setup.addRecurring(db, b);
