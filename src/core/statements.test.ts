@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cardMinimumDue, extraPaymentFor, monthlyInterestCents, nextStatementAfter, paymentsUntil, resolvePayStrategy, splitPaymentCents, statementPayment } from "./statements";
+import { cardMinimumDue, extraPaymentFor, monthlyInterestCents, nextStatementAfter, paymentsUntil, resolvePayStrategy, splitPaymentCents, statementPayment, statementToEnter } from "./statements";
 
 describe("after a $0 statement", () => {
   it("the next payment is due after the next statement closes", () => {
@@ -73,5 +73,21 @@ describe("minimum payment", () => {
     expect(extraPaymentFor({ extraPaymentCents: 5_000, extraPaymentUntil: "2026-12-27" }, "2026-12-27")).toBe(5_000);
     expect(extraPaymentFor({ extraPaymentCents: 5_000, extraPaymentUntil: "2026-12-27" }, "2027-01-27")).toBe(0);
     expect(extraPaymentFor({ extraPaymentCents: null }, "2026-12-27")).toBe(0);
+  });
+});
+
+describe("statementToEnter", () => {
+  const card = (statementDate: string | null, statementDay: number | null = 14) => ({ statementDay, statementDate });
+
+  it("asks from the day after a statement closes until it's entered", () => {
+    expect(statementToEnter(card("2026-11-14"), "2026-12-14")).toBeNull();
+    expect(statementToEnter(card("2026-11-14"), "2026-12-15")).toBe("2026-12-14");
+    expect(statementToEnter(card("2026-12-14"), "2026-12-15")).toBeNull();
+    expect(statementToEnter(card(null), "2026-12-15")).toBe("2026-12-14");
+  });
+
+  it("uses the month's last day for a short month, and needs a statement day", () => {
+    expect(statementToEnter(card("2027-01-31", 31), "2027-03-01")).toBe("2027-02-28");
+    expect(statementToEnter(card(null, null), "2026-12-15")).toBeNull();
   });
 });

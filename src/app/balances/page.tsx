@@ -148,7 +148,8 @@ async function BalancesForm() {
                             type="hidden"
                             name={`origstmt_${a.id}`}
                             value={
-                              card.statementBalanceCents == null
+                              card.statementBalanceCents == null ||
+                              newStatementCycle(card)
                                 ? ""
                                 : dollars(card.statementBalanceCents)
                             }
@@ -161,9 +162,12 @@ async function BalancesForm() {
                           <Input
                             name={`stmt_${a.id}`}
                             aria-label={`${a.name} statement balance`}
-                            placeholder="optional"
+                            placeholder={
+                              newStatementCycle(card) ? "new statement" : "optional"
+                            }
                             defaultValue={
-                              card.statementBalanceCents == null
+                              card.statementBalanceCents == null ||
+                              newStatementCycle(card)
                                 ? ""
                                 : dollars(card.statementBalanceCents)
                             }
@@ -187,7 +191,7 @@ async function BalancesForm() {
   );
 }
 
-/** A statement has closed since the one on file, so re-entering the same amount still records the new cycle. */
+/** A statement has closed since the one on file: its box starts empty, and any amount typed (even the same) records it. */
 function newStatementCycle(card: {
   statementDay?: number | null;
   statementDate?: string | null;

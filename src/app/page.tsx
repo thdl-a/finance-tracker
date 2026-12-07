@@ -4,6 +4,9 @@ import { requireProfile } from "@/server/profile-context";
 import { loadPlan } from "@/services/plan";
 import { loadSetupProgress } from "@/services/setup-progress";
 import { isMustPayNote } from "@/core/stand-ins";
+import { today } from "@/core/dates";
+import { statementToEnter } from "@/core/statements";
+import { loadOverview } from "@/services/overview";
 import { addDays, formatDate } from "@/core/dates";
 import { formatMoney } from "@/core/money";
 import type { Plan, PlanView, RothOutlook } from "@/core/plan";
@@ -44,7 +47,13 @@ function ViewToggle({ view }: { view: PlanView }) {
 async function PlanContent({ searchParams }: { searchParams: PageProps<"/">["searchParams"] }) {
   const view: PlanView = (await searchParams).view === "month" ? "month" : "paycheck";
   const { profile, db } = await requireProfile();
-  const [plan, progress] = await Promise.all([loadPlan(db, view, { birthYear: profile.birthYear }), loadSetupProgress(db)]);
+  const [plan, overview] = await Promise.all([loadPlan(db, view, { birthYear: profile.birthYear }), loadOverview(db)]);
+  const progress = await loadSetupProgress(db, overview);
+  const now = today();
+  const closed = overview.cards.flatMap((c) => {
+    const on = statementToEnter(c, now);
+    return on ? [{ id: c.id, name: `${c.account.name} ••${c.last4}`, on }] : [];
+  });
 
   const header = (
     <PageHeader
@@ -77,7 +86,7 @@ async function PlanContent({ searchParams }: { searchParams: PageProps<"/">["sea
     <>
       {header}
       <div className="grid gap-6">
-        <Alerts plan={plan} progress={progress} />
+        <Alerts plan={plan} progress={progress} closed={closed} />
 
         <BeforeNextPay plan={plan} />
 
@@ -124,7 +133,7 @@ async function PlanContent({ searchParams }: { searchParams: PageProps<"/">["sea
 type Progress = Awaited<ReturnType<typeof loadSetupProgress>>;
 
 /** Page-level alerts, most urgent first: money short now (red), 0% ending soon (amber), then setup and accuracy notes (blue). */
-function Alerts({ plan, progress }: { plan: Plan & { rothOutlook: RothOutlook | null }; progress: Progress }) {
+function Alerts({ plan, progress, closed }: { plan: Plan & { rothOutlook: RothOutlook | null }; progress: Progress; closed: { id: number; name: string; on: string }[] }) {
   const roth = plan.rothOutlook;
   const b = plan.beforeNextPay;
   const noSpending = plan.spending.source !== "history" && plan.spending.source !== "override";
@@ -135,7 +144,7 @@ function Alerts({ plan, progress }: { plan: Plan & { rothOutlook: RothOutlook | 
   const mustPayNotes = plan.notes.filter(isMustPayNote);
   const notes = plan.notes.filter((n) => !isMustPayNote(n));
   const notInMustPay = progress.stillToAdd.filter((f) => (f.kind === "loan" && f.field === "payment") || (f.kind === "recurring" && f.field === "amount"));
-  if (!(b.until && b.shortCents > 0) && plan.flags.length === 0 && !roth && !showSetup && !toAdd && plan.notes.length === 0 && !noSpending) return null;
+  if (!(b.until && b.shortCents > 0) && plan.flags.length === 0 && !roth && !showSetup && !toAdd && plan.notes.length === 0 && !noSpending && closed.length === 0) return null;
   return (
     <div className="grid gap-3">
       {b.until && b.shortCents > 0 && (
@@ -186,6 +195,26 @@ function Alerts({ plan, progress }: { plan: Plan & { rothOutlook: RothOutlook | 
           <ButtonLink size="sm" href={`/setup?step=${progress.nextStep}`}>
             Continue setup
           </ButtonLink>
+        </div>
+      )}
+      {closed.length > 0 && (
+        <div role="status" className={cx(info, "flex flex-wrap items-center justify-between gap-3")}>
+          <div>
+            <p className="font-semibold">New card statement{closed.length === 1 ? "" : "s"} to enter</p>
+            {closed.map((c) => (
+              <p key={c.id}>
+                {c.name} closed {formatDate(c.on)}.
+              </p>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <Link className="underline" href="/import">
+              Import spending
+            </Link>
+            <ButtonLink size="sm" href="/balances">
+              Update balances
+            </ButtonLink>
+          </div>
         </div>
       )}
       {mustPayNotes.length > 0 && (

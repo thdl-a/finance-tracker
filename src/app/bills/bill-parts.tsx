@@ -1,0 +1,135 @@
+import type { ReactNode } from "react";
+import { addRecurringAction } from "@/app/actions/setup";
+import { pauseBillAction } from "@/app/setup/actions";
+import { ActionForm } from "@/components/action-form";
+import { DateField } from "@/components/date-field";
+import { FREQUENCY_OPTIONS, MoneyField, SelectField, TextField } from "@/components/field";
+import { Button, ButtonLink, Disclosure } from "@/components/ui";
+import { nextChargeDate } from "@/core/bills";
+import { CATEGORIES } from "@/core/categories";
+import { formatDate, today } from "@/core/dates";
+import type { Overview } from "@/services/overview";
+import type { SetupProgress } from "@/services/setup-progress";
+import { accountOptions, anchorId, DeleteButton, dollars, EditingTitle, FREQ_LABEL, grid, KIND_LABEL, List, moneyOr, RecordChips } from "@/app/setup/shared";
+
+type Bill = Overview["recurring"][number];
+const year = () => new Date().getFullYear();
+
+/** `base` with `?edit=<id>` (or `&edit=`) added. */
+const withEdit = (base: string, id: number) => `${base}${base.includes("?") ? "&" : "?"}edit=${id}#${anchorId(id)}`;
+
+/** " · next <date>", using the paying card's due date when the bill has no date of its own. */
+export function nextLabel(r: Bill, o: Overview) {
+  const dueDay = o.cards.find((c) => c.accountId === r.paidWithAccountId)?.dueDay;
+  const next = nextChargeDate(r, dueDay, today());
+  if (!next) return "";
+  return r.nextChargeOn ? ` · next ${formatDate(next)}` : ` · next ${formatDate(next)} (card due date)`;
+}
+
+/**
+ * Add or edit a bill. The everyday fields show; type, category and currency sit under "More options"
+ * (left on "Guess from name" when adding, so a new bill needs only the five fields). `base`: where Cancel
+ * and a saved edit go back to.
+ */
+export function BillForm({ item, o, base }: { item?: Bill; o: Overview; base: string }) {
+  const editing = !!item;
+  const guess = editing ? [] : ([["", "Guess from name"]] as const);
+  return (
+    <ActionForm action={addRecurringAction} resetOnSuccess={!editing} doneHref={editing ? base : undefined} className="grid gap-4">
+      {item && <input type="hidden" name="id" value={item.id} />}
+      <div className={grid}>
+        <TextField label="Name" name="name" required placeholder="Netflix, Phone, Gym…" defaultValue={item?.name} />
+        <MoneyField label="Amount" name="amount" defaultValue={dollars(item?.amountCents)} hint="For a bill that changes, a typical month" />
+        <SelectField label="How often" name="frequency" defaultValue={item?.frequency ?? "monthly"} options={[...FREQUENCY_OPTIONS]} />
+        <DateField
+          label="Next charge date"
+          name="nextChargeOn"
+          defaultValue={item?.nextChargeOn}
+          hint="Leave blank for spending on a card: we use the card's due date"
+          fromYear={year() - 1}
+          toYear={year() + 2}
+        />
+        <SelectField
+          label="Paid with"
+          name="paidWithAccountId"
+          defaultValue={item?.paidWithAccountId != null ? String(item.paidWithAccountId) : ""}
+          options={accountOptions(o)}
+          hint="The card or account it comes out of"
+        />
+      </div>
+      <Disclosure summary="More options" open={Boolean(item && item.currency !== "USD")}>
+        <div className={grid}>
+          <SelectField label="Type" name="kind" defaultValue={item?.kind ?? ""} options={[...guess, ["bill", "Bill"], ["subscription", "Subscription"]]} />
+          <SelectField label="Category" name="category" defaultValue={item?.category ?? ""} options={[...guess, ...(Object.entries(CATEGORIES) as [string, string][])]} />
+          <SelectField label="Currency" name="currency" defaultValue={item?.currency ?? "USD"} options={[["USD", "USD"], ["CAD", "CAD"], ["GBP", "GBP"], ["EUR", "EUR"]]} />
+        </div>
+      </Disclosure>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button>{editing ? "Save changes" : "Add bill"}</Button>
+        {editing && (
+          <ButtonLink variant="ghost" href={base}>
+            Cancel
+          </ButtonLink>
+        )}
+      </div>
+    </ActionForm>
+  );
+}
+
+function PauseButton({ bill }: { bill: Bill }) {
+  return (
+    <form action={pauseBillAction}>
+      <input type="hidden" name="id" value={bill.id} />
+      <input type="hidden" name="pause" value={bill.active ? "1" : "0"} />
+      <Button variant="ghost" size="sm" aria-label={`${bill.active ? "Pause" : "Resume"} ${bill.name}`}>
+        {bill.active ? "Pause" : "Resume"}
+      </Button>
+    </form>
+  );
+}
+
+/**
+ * Bills and subscriptions with Edit, Pause/Resume and Delete; the one being edited (`editId`) shows its
+ * form in place. Paused bills come last. `base`: the page's own address.
+ */
+export function BillList({ o, editId, base, progress, empty }: { o: Overview; editId: number | null; base: string; progress?: SetupProgress; empty: ReactNode }) {
+  const bills = [...o.recurring].sort((a, b) => Number(b.active) - Number(a.active));
+  return (
+    <List
+      empty={empty}
+      items={bills.map((r) => ({
+        key: r.id,
+        chips: r.active && progress ? <RecordChips progress={progress} kind="recurring" id={r.id} /> : undefined,
+        main: r.active ? (
+          r.name
+        ) : (
+          <>
+            {r.name} <span className="ml-1 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700 dark:bg-slate-800 dark:text-slate-300">Paused</span>
+          </>
+        ),
+        sub: r.active
+          ? `${KIND_LABEL[r.kind] ?? "Bill"} · ${moneyOr(r.amountCents, "no amount yet,", r.currency)} ${FREQ_LABEL[r.frequency]?.toLowerCase()}${nextLabel(r, o)}${
+              r.paidWithAccountId ? ` · paid with ${o.accounts.find((a) => a.id === r.paidWithAccountId)?.name ?? "?"}` : ""
+            }`
+          : `${moneyOr(r.amountCents, "no amount yet,", r.currency)} ${FREQ_LABEL[r.frequency]?.toLowerCase()} · not in your plan until you resume it`,
+        actions:
+          editId === r.id ? undefined : (
+            <>
+              <ButtonLink variant="secondary" size="sm" href={withEdit(base, r.id)} aria-label={`Edit ${r.name}`}>
+                Edit
+              </ButtonLink>
+              <PauseButton bill={r} />
+              <DeleteButton kind="recurring" id={r.id} label={`${KIND_LABEL[r.kind]?.toLowerCase() ?? "bill"} ${r.name}`} />
+            </>
+          ),
+        editing:
+          editId === r.id ? (
+            <>
+              <EditingTitle>{r.name}</EditingTitle>
+              <BillForm item={r} o={o} base={base} />
+            </>
+          ) : undefined,
+      }))}
+    />
+  );
+}

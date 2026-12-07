@@ -34,7 +34,7 @@ export default function ExpensesPage({ searchParams }: PageProps<"/expenses">) {
     <>
       <PageHeader
         title="Spending"
-        subtitle="Your spending for the month and where it went. Bills from Setup are already counted, so don't add them here."
+        subtitle="Your spending for the month and where it went. Bills on the Bills page are already counted, so don't add them here."
         actions={
           <ButtonLink href="/expenses#add-expense">Add expense</ButtonLink>
         }

@@ -163,3 +163,17 @@ describe("setup field registry", () => {
     expect(fieldsOf(missingFields("recurring", bill, new Set()))).toEqual(["nextChargeOn"]);
   });
 });
+
+describe("card open date reminder", () => {
+  const open = (c: FieldRecords["card"]) => missingFields("card", c, new Set()).some((f) => f.field === "openedOn");
+
+  it("is only listed for a card with a yearly fee (typed in, or from the card's terms)", () => {
+    const base = { openedOn: null, annualFeeCents: null, product: undefined };
+    expect(open(card(base))).toBe(false);
+    expect(open(card({ ...base, product: { annualFeeCents: 0 } as never }))).toBe(false);
+    expect(open(card({ ...base, product: { annualFeeCents: 15000 } as never }))).toBe(true);
+    expect(open(card({ ...base, annualFeeCents: 9500 }))).toBe(true);
+    // A waived fee typed as 0 beats the card's terms.
+    expect(open(card({ ...base, annualFeeCents: 0, product: { annualFeeCents: 15000 } as never }))).toBe(false);
+  });
+});

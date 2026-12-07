@@ -6,6 +6,7 @@ import { requireProfile } from "@/server/profile-context";
 import { COMMON_BILLS } from "@/core/bills";
 import { setCommonBillSkipped, setStepSkipped } from "@/services/plan";
 import { SETUP_STEPS } from "@/services/setup-progress";
+import { setRecurringActive } from "@/services/setup";
 
 /**
  * "Skip, doesn't apply" (skip = "1") or Undo (skip = "0") for a setup step. Skipping moves on to the
@@ -28,5 +29,14 @@ export async function skipCommonBillAction(fd: FormData) {
   if (!bill) return;
   const { db } = await requireProfile();
   await setCommonBillSkipped(db, bill.key, bill.name, fd.get("skip") !== "0");
+  revalidatePath("/", "layout");
+}
+
+/** Pause a bill (pause = "1") or start it again (pause = "0"). Fields: `id`, `pause`. */
+export async function pauseBillAction(fd: FormData) {
+  const id = Number(fd.get("id"));
+  if (!Number.isInteger(id)) return;
+  const { db } = await requireProfile();
+  await setRecurringActive(db, id, fd.get("pause") === "0");
   revalidatePath("/", "layout");
 }

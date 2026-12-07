@@ -9,7 +9,7 @@ import { creditCards, loans, recurringExpenses, savingsGoals, skippedFields } fr
 import { revertBatch } from "@/db/history";
 import { createProfile, openProfileDb } from "@/profiles";
 import { setStepSkipped } from "./plan";
-import { addCreditCard, addLoan, addRecurring, addSavingsGoal, deleteRecord, loadSkippedFields, setFieldSkipped, updateCreditCard, updateLoan, updateRecurring, updateSavingsGoal } from "./setup";
+import { addCreditCard, addLoan, addRecurring, addSavingsGoal, deleteRecord, loadSkippedFields, setFieldSkipped, setRecurringActive, updateCreditCard, updateLoan, updateRecurring, updateSavingsGoal } from "./setup";
 import { loadSetupProgress } from "./setup-progress";
 
 let dir: string;
@@ -62,13 +62,13 @@ describe("still to add, skip and undo", () => {
   it("lists a card's empty fields with links, high impact first", async () => {
     const { result: card } = await addCreditCard(db, { nickname: "Slate", last4: "5555", balanceCents: 10_000, creditLimitCents: null, apr: null });
     const items = await toAddFor("card", card.id);
-    expect(items.map((i) => i.field)).toEqual(["dueDay", "apr", "limit", "statementBalance", "statementDay", "openedOn"]);
+    expect(items.map((i) => i.field)).toEqual(["dueDay", "apr", "limit", "statementBalance", "statementDay"]); // no yearly fee, so no open date
     const apr = items.find((i) => i.field === "apr")!;
     expect(apr).toMatchObject({ name: "Slate ••5555", label: "Interest rate (APR)", step: "cards", planImpact: "high" });
     expect(apr.href).toBe(`/setup?step=cards&edit=${card.id}&field=apr#item-${card.id}`);
 
     const progress = await loadSetupProgress(db);
-    expect(progress.laterCount.cards).toBe(6);
+    expect(progress.laterCount.cards).toBe(5);
     expect(progress.laterCount.accounts).toBe(0);
     // High-impact items of every step come before any low one.
     const firstLow = progress.stillToAdd.findIndex((s) => s.planImpact === "low");
@@ -143,5 +143,23 @@ describe("still to add, skip and undo", () => {
     await setStepSkipped(db, "cards", false);
     expect((await loadSetupProgress(db)).laterCount.cards).toBeGreaterThan(0);
     await deleteRecord(db, "account", card.accountId, "card ••8888");
+  });
+});
+
+describe("pausing a bill", () => {
+  it("takes it out of Still to add and the plan, keeps its details, and can be undone", async () => {
+    const { result: bill } = await addRecurring(db, { name: "Pool pass", kind: "subscription", amountCents: null, frequency: "monthly" });
+    expect((await toAddFor("recurring", bill.id)).map((i) => i.field)).toContain("amount");
+
+    const paused = await setRecurringActive(db, bill.id, false);
+    expect(await toAddFor("recurring", bill.id)).toEqual([]);
+    const [row] = await db.select().from(recurringExpenses).where(eq(recurringExpenses.id, bill.id));
+    expect(row).toMatchObject({ active: false, name: "Pool pass", frequency: "monthly" });
+    // Pausing again changes nothing (no extra history entry).
+    expect(await setRecurringActive(db, bill.id, false)).toBeUndefined();
+
+    await revertBatch(db, paused!.batchId);
+    expect((await db.select().from(recurringExpenses).where(eq(recurringExpenses.id, bill.id)))[0].active).toBe(true);
+    await deleteRecord(db, "recurring", bill.id, "Pool pass");
   });
 });

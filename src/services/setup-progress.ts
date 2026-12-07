@@ -113,7 +113,8 @@ export async function loadSetupProgress(db: DB, o?: Awaited<ReturnType<typeof lo
     card: ov.cards,
     loan: ov.loans,
     retirement: ov.retirement,
-    recurring: ov.recurring,
+    // A paused bill isn't in the plan, so nothing about it is missing.
+    recurring: ov.recurring.filter((r) => r.active),
     goal: ov.goals,
   };
   const ctx: FieldContext = { cardAccountIds: new Set(ov.cards.map((c) => c.accountId)) };

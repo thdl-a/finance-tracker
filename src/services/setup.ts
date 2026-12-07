@@ -665,6 +665,13 @@ export async function updateRecurring(db: DB, id: number, input: RecurringInput)
   });
 }
 
+/** Pause a bill (left out of the plan and totals, kept with its details) or start it again. */
+export async function setRecurringActive(db: DB, id: number, active: boolean) {
+  const r = await getOrThrow(db.select().from(recurringExpenses).where(eq(recurringExpenses.id, id)), "bill");
+  if (r.active === active) return;
+  return recordChanges(db, `${active ? "Resumed" : "Paused"} ${r.kind}: ${r.name}`, (rec) => rec.update(recurringExpenses, id, { active }));
+}
+
 export async function updateSavingsGoal(db: DB, id: number, input: GoalInput) {
   const v = GoalInput.parse(input);
   await getOrThrow(db.select().from(savingsGoals).where(eq(savingsGoals.id, id)), "goal");

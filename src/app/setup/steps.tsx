@@ -11,14 +11,13 @@ import {
 } from "@/app/actions/setup";
 import { ActionForm } from "@/components/action-form";
 import { DateField } from "@/components/date-field";
-import { FREQUENCY_OPTIONS, MONTH_OPTIONS, PAY_FREQUENCY_OPTIONS, MoneyField, PctField, SelectField, TextField } from "@/components/field";
+import { MONTH_OPTIONS, PAY_FREQUENCY_OPTIONS, MoneyField, PctField, SelectField, TextField } from "@/components/field";
 import { Card, Disclosure, Empty, Input } from "@/components/ui";
 import { CardPanel } from "@/components/card-panel";
 import { PayFields } from "@/components/pay-fields";
 import { cardFactsFrom, dueSortKey, nextPayment } from "@/core/card-panel";
 import { Button } from "@/components/ui";
-import { missingCommonBills, nextChargeDate } from "@/core/bills";
-import { CATEGORIES } from "@/core/categories";
+import { missingCommonBills } from "@/core/bills";
 import { formatDate, today } from "@/core/dates";
 import { formatMoney, formatPct } from "@/core/money";
 import type { Overview } from "@/services/overview";
@@ -27,6 +26,7 @@ import { skipCommonBillAction } from "./actions";
 import { Choice } from "./choice";
 import { UpcomingPaychecks } from "./paychecks";
 import { LoanFields } from "./loan-fields";
+import { BillForm, BillList } from "@/app/bills/bill-parts";
 import {
   ACCOUNT_TYPE_LABEL,
   anchorId,
@@ -37,7 +37,6 @@ import {
   FREQ_LABEL,
   grid,
   hint,
-  KIND_LABEL,
   List,
   LOAN_TYPE_LABEL,
   accountOptions,
@@ -61,13 +60,7 @@ const FEDERAL_LABEL: Record<string, string> = {
 const year = () => new Date().getFullYear();
 
 
-/** " · next <date>", using the paying card's due date when the item has no date of its own. */
-export function nextLabel(r: Overview["recurring"][number], o: Overview) {
-  const dueDay = o.cards.find((c) => c.accountId === r.paidWithAccountId)?.dueDay;
-  const next = nextChargeDate(r, dueDay, today());
-  if (!next) return "";
-  return r.nextChargeOn ? ` · next ${formatDate(next)}` : ` · next ${formatDate(next)} (card due date)`;
-}
+export { nextLabel } from "@/app/bills/bill-parts";
 
 /** `add`: the setup wizard, shown in place of the step's own "Add" form (not while editing). */
 type StepProps = { o: Overview; edit?: string; add?: ReactNode; progress?: SetupProgress };
@@ -717,44 +710,6 @@ export function RetirementStep({ o, edit, add, progress }: StepProps) {
 
 // ---------------------------------------------------------------- bills & subscriptions
 
-function RecurringForm({ item, o }: { item?: Overview["recurring"][number]; o: Overview }) {
-  const editing = !!item;
-  const categoryOptions = Object.entries(CATEGORIES) as [string, string][];
-  return (
-    <ActionForm action={addRecurringAction} resetOnSuccess={!editing} doneHref={editing ? stepHref("recurring") : undefined} className="grid gap-4">
-      {item && <input type="hidden" name="id" value={item.id} />}
-      <div className={grid}>
-        <TextField label="Name" name="name" required placeholder="Netflix, Rent, Phone…" defaultValue={item?.name} />
-        <SelectField label="Type" name="kind" defaultValue={item?.kind ?? "subscription"} options={[["subscription", "Subscription"], ["bill", "Bill"]]} />
-        <MoneyField label="Amount" name="amount" defaultValue={dollars(item?.amountCents)} />
-        <SelectField label="How often" name="frequency" defaultValue={item?.frequency ?? "monthly"} options={[...FREQUENCY_OPTIONS]} />
-        <DateField
-          label="Next charge date"
-          name="nextChargeOn"
-          defaultValue={item?.nextChargeOn}
-          hint="Leave blank for gas or everyday spending on a card — we use the card's due date"
-          fromYear={year() - 1}
-          toYear={year() + 2}
-        />
-        <SelectField
-          label="Paid with"
-          name="paidWithAccountId"
-          defaultValue={item?.paidWithAccountId != null ? String(item.paidWithAccountId) : ""}
-          options={accountOptions(o)}
-          hint="The card or account it's paid from"
-        />
-      </div>
-      <Disclosure summary="More options" open={Boolean(item && (item.currency !== "USD" || item.category !== "streaming"))}>
-        <div className={grid}>
-          <SelectField label="Currency" name="currency" defaultValue={item?.currency ?? "USD"} options={[["USD", "USD"], ["CAD", "CAD"], ["GBP", "GBP"], ["EUR", "EUR"]]} />
-          <SelectField label="Category" name="category" defaultValue={item?.category ?? "streaming"} options={categoryOptions} />
-        </div>
-      </Disclosure>
-      <FormActions editing={editing} addLabel="Add" step="recurring" />
-    </ActionForm>
-  );
-}
-
 export function RecurringStep({ o, edit, add, progress, skippedBills }: StepProps & { skippedBills?: string[] }) {
   const editId = numId(edit);
   const editing = o.recurring.find((r) => r.id === editId);
@@ -764,39 +719,14 @@ export function RecurringStep({ o, edit, add, progress, skippedBills }: StepProp
       {!editing && add}
       {(o.recurring.length > 0 || !add) && (
         <Card title="Bills & subscriptions">
-          <List
-            empty="Anything that charges you on a schedule: rent, phone, streaming, insurance."
-            items={o.recurring.map((r) => ({
-              key: r.id,
-                chips: <RecordChips progress={progress} kind="recurring" id={r.id} />,
-              main: r.name,
-              sub: `${KIND_LABEL[r.kind] ?? "Bill"} · ${moneyOr(r.amountCents, "no amount yet,", r.currency)} ${FREQ_LABEL[r.frequency]?.toLowerCase()}${nextLabel(r, o)}${
-                r.paidWithAccountId ? ` · paid with ${o.accounts.find((a) => a.id === r.paidWithAccountId)?.name ?? "?"}` : ""
-              }`,
-              actions:
-                editing?.id === r.id ? undefined : (
-                  <>
-                    <EditLink step="recurring" editKey={r.id} name={r.name} />
-                    <DeleteButton kind="recurring" id={r.id} label={`${KIND_LABEL[r.kind]?.toLowerCase() ?? "bill"} ${r.name}`} />
-                  </>
-                ),
-              editing:
-                editing?.id === r.id ? (
-                  <>
-                    <EditingTitle>{r.name}</EditingTitle>
-                    <RecurringForm item={r} o={o} />
-                  </>
-                ) : undefined,
-            }))}
-          />
+          <BillList o={o} editId={editing?.id ?? null} base={stepHref("recurring")} progress={progress} empty="Anything that charges you on a schedule: rent, phone, streaming, insurance." />
         </Card>
       )}
-      {!editing &&
-        !add && (
-          <Card title="Add a bill or subscription">
-            <RecurringForm o={o} />
-          </Card>
-        )}
+      {!editing && !add && (
+        <Card title="Add a bill or subscription">
+          <BillForm o={o} base={stepHref("recurring")} />
+        </Card>
+      )}
     </div>
   );
 }
@@ -814,7 +744,7 @@ function BillsChecklist({ o, skipped = [] }: { o: Overview; skipped?: string[] }
     <Card title="Did you forget any of these?">
       {shown.length > 0 && (
         <>
-          <p className={`mb-3 ${hint}`}>Common bills you haven&apos;t added yet. Health insurance only if it isn&apos;t already taken out of your pay.</p>
+          <p className={`mb-3 ${hint}`}>Common bills you haven&apos;t added yet: the amount, and the day it&apos;s charged if you know it. Health insurance only if it isn&apos;t already taken out of your pay.</p>
           <ul className="divide-y divide-slate-200 dark:divide-slate-800">
             {shown.map((b) => (
               <li key={b.key} className="flex flex-wrap items-center gap-x-2 gap-y-2 py-2.5 text-sm">
@@ -831,6 +761,12 @@ function BillsChecklist({ o, skipped = [] }: { o: Overview; skipped?: string[] }
                     <span className="pointer-events-none absolute left-2 top-2 text-slate-500 dark:text-slate-400">$</span>
                     <Input name="amount" inputMode="decimal" placeholder="0.00" required aria-label={`${b.name} amount`} className="w-24 pl-5" />
                   </span>
+                  {/* When it's charged, so it doesn't land in Still to add: a day for monthly bills, a date for yearly ones. */}
+                  {b.frequency === "monthly" ? (
+                    <Input name="day" type="number" min={1} max={31} placeholder="Day" title="Day of the month it's charged" aria-label={`${b.name} day of the month it's charged`} className="w-20" />
+                  ) : (
+                    <Input name="nextChargeOn" type="date" title="Next charge date" aria-label={`${b.name} next charge date`} className="w-40" />
+                  )}
                   <Button variant="secondary" aria-label={`Add ${b.name}`}>
                     Add
                   </Button>

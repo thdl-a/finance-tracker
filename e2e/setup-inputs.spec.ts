@@ -159,14 +159,13 @@ test("a card's payment settings can be changed on the Cards page", async ({ page
 test("spending on a card without a date uses the card's due date", async ({ page }) => {
   await page.goto("/setup?step=recurring");
   await page.getByRole("link", { name: "＋ Yes, add another" }).click();
+  // A bill is one screen: name, amount, how often, date, paid with.
   await page.getByLabel("Name", { exact: true }).fill("Gas");
-  await page.getByText("Bill", { exact: true }).click();
   await page.getByRole("textbox", { name: /^Amount/ }).fill("150");
-  await page.getByRole("button", { name: "Add bill & continue" }).click();
-  await expect(page).toHaveURL(/step=recurring&item=\d+&screen=2/);
   const store = await page.locator('select[name="paidWithAccountId"] option', { hasText: "Store card" }).getAttribute("value");
   await page.locator('select[name="paidWithAccountId"]').selectOption(store!);
-  await next(page);
+  await page.getByRole("button", { name: "Add bill & continue" }).click();
+  await expect(page.getByText("Gas is saved.")).toBeVisible();
   await expect(page.locator("li").filter({ hasText: "Gas" }).filter({ hasText: "$150.00" })).toContainText("(card due date)");
 });
 

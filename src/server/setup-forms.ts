@@ -5,6 +5,8 @@
  * Fields that can be "added later" (a card's APR and limit, a loan's rate and payment, a bill's amount,
  * a goal's target) are optional: empty saves as null. Everything else keeps its rules.
  */
+import { guessBillCategory, guessBillKind } from "@/core/bills";
+import { nextDayOfMonth, today, type ISODate } from "@/core/dates";
 import { bool, FieldError, int, money, pct, required, s } from "./form-data";
 import type { AccountInput, CardInput, GoalInput, IncomeInput, LoanInput, RecurringInput, RetirementInput } from "@/services/setup";
 import type { HousingInput } from "@/services/housing";
@@ -141,16 +143,20 @@ export function retirementFromForm(fd: FormData): RetirementInput {
   };
 }
 
-export function recurringFromForm(fd: FormData): RecurringInput {
+/** Type and category are guessed from the name when the form doesn't ask; a day of the month (the bills checklist) gives the next charge date. */
+export function recurringFromForm(fd: FormData, now: ISODate = today()): RecurringInput {
+  const name = s(fd, "name") ?? "";
+  const category = s(fd, "category") ?? guessBillCategory(name);
+  const day = int(fd, "day");
   return {
-    name: s(fd, "name") ?? "",
-    kind: (s(fd, "kind") ?? "subscription") as "subscription",
+    name,
+    kind: (s(fd, "kind") ?? guessBillKind(category)) as "bill",
     amountCents: money(fd, "amount"),
     currency: (s(fd, "currency") ?? "USD") as "USD",
     frequency: (s(fd, "frequency") ?? "monthly") as "monthly",
-    nextChargeOn: s(fd, "nextChargeOn"),
+    nextChargeOn: s(fd, "nextChargeOn") ?? (day != null && day >= 1 && day <= 31 ? nextDayOfMonth(now, day) : null),
     paidWithAccountId: int(fd, "paidWithAccountId"),
-    category: s(fd, "category") ?? "other",
+    category,
   };
 }
 

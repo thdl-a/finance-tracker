@@ -16,6 +16,15 @@ export function statementCloseDate(asOf: ISODate, statementDay: number | null | 
   return asOf;
 }
 
+/**
+ * The close date of a statement that hasn't been entered yet, from the day after it closes; null when
+ * the one on file is current, or the card has no statement day.
+ */
+export function statementToEnter(c: { statementDay?: number | null; statementDate?: ISODate | null }, today: ISODate): ISODate | null {
+  const closed = statementCloseDate(addDays(today, -1), c.statementDay);
+  return closed && (!c.statementDate || c.statementDate < closed) ? closed : null;
+}
+
 /** Payment due date for a statement closed on `statementDate`: the first `dueDay` after it. */
 export function statementDueDate(statementDate: ISODate, dueDay: number): ISODate {
   return nextDayOfMonth(addDays(statementDate, 1), dueDay);

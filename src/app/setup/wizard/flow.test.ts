@@ -36,7 +36,8 @@ describe("setup wizard flow", () => {
         for (const screen of Object.keys(SCREENS[kind]).map(Number)) {
           const n = screenFields(kind, screen, sample as never, ctx).length;
           // The paycheck breakdown is one pay stub, read top to bottom.
-          if (kind === "income" && screen === 5) continue;
+          // The paycheck breakdown, and a bill's one screen, are better asked together.
+          if ((kind === "income" && screen === 5) || (kind === "recurring" && screen === 1)) continue;
           expect(n, `${kind} screen ${screen} for ${JSON.stringify(sample)}`).toBeLessThanOrEqual(4);
         }
       }

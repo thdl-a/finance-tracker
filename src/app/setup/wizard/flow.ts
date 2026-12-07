@@ -53,8 +53,6 @@ export const SCREENS: { [K in FieldKind]: Record<number, ScreenInfo> } = {
   },
   recurring: {
     1: { title: "The bill", need: "your last bill or receipt" },
-    2: { title: "When and how it's paid" },
-    3: { title: "More details" },
   },
   goal: {
     1: { title: "The goal" },

@@ -63,3 +63,26 @@ export function containsWord(text: string, term: string): boolean {
   const end = /[a-z0-9]$/.test(term) ? "(?![a-z0-9])" : "";
   return new RegExp(`${start}${esc}${end}`).test(text);
 }
+
+/** Words in a bill's name that give away its category. First match wins. */
+const CATEGORY_WORDS: [category: string, words: string[]][] = [
+  ["housing", ["rent", "mortgage", "hoa", "landlord"]],
+  ["insurance", ["insurance", "geico", "progressive", "allstate", "state farm", "premium"]],
+  ["phone", ["phone", "mobile", "cell", "internet", "wifi", "wi-fi", "broadband", "comcast", "xfinity", "verizon", "t-mobile", "at&t", "spectrum", "fiber"]],
+  ["utilities", ["electric", "power", "gas / heating", "heating", "water", "trash", "sewer", "garbage", "utility", "utilities"]],
+  ["streaming", ["netflix", "hulu", "disney", "spotify", "max", "hbo", "youtube", "apple tv", "apple music", "paramount", "peacock", "prime video", "music", "streaming", "audible", "sirius"]],
+  ["health", ["gym", "fitness", "ymca", "peloton", "planet fitness", "therapy", "pharmacy"]],
+  ["amazon", ["amazon prime", "amazon"]],
+];
+
+/** A bill's likely category from its name ("other" when nothing matches). Whole words only: "Maxwell" isn't "max". */
+export function guessBillCategory(name: string): string {
+  const words = (t: string) => ` ${t.toLowerCase().replace(/[^a-z0-9&]+/g, " ").trim()} `;
+  const n = words(name);
+  return CATEGORY_WORDS.find(([, list]) => list.some((w) => n.includes(words(w))))?.[0] ?? "other";
+}
+
+/** Streaming and memberships are subscriptions; the rest are bills. */
+export function guessBillKind(category: string): "bill" | "subscription" {
+  return category === "streaming" || category === "health" || category === "amazon" ? "subscription" : "bill";
+}

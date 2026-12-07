@@ -86,7 +86,7 @@ export async function ReviewStep({ o, progress }: { o: Overview; progress: Setup
       const next = nextChargeDate(r, dueDay, now);
       return {
         key: `b${r.id}`,
-        text: `${r.name} · ${KIND_LABEL[r.kind] ?? "Bill"} · ${moneyOr(r.amountCents, "no amount yet,", r.currency)} ${FREQ_LABEL[r.frequency]?.toLowerCase()}${next ? ` · next ${formatDate(next)}` : " · no date"}`,
+        text: `${r.name} · ${KIND_LABEL[r.kind] ?? "Bill"} · ${moneyOr(r.amountCents, "no amount yet,", r.currency)} ${FREQ_LABEL[r.frequency]?.toLowerCase()}${!r.active ? " · paused" : next ? ` · next ${formatDate(next)}` : " · no date"}`,
         edit: { step: "recurring" as const, key: r.id, name: r.name },
       };
     }),

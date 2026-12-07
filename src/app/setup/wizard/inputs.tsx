@@ -11,7 +11,6 @@ import { ChipField } from "@/components/chip-field";
 import { DateField } from "@/components/date-field";
 import { FREQUENCY_OPTIONS, MONTH_OPTIONS, PAY_FREQUENCY_OPTIONS, MoneyField, PctField, SelectField, TextField } from "@/components/field";
 import { PayFields } from "@/components/pay-fields";
-import { CATEGORIES } from "@/core/categories";
 import type { FieldKind, FieldRecords, SetupField } from "@/core/setup-fields";
 import type { FormValues } from "@/server/setup-form-values";
 import type { Overview } from "@/services/overview";
@@ -248,20 +247,14 @@ export function wizardInput<K extends FieldKind>(kind: K, f: SetupField<K>, v: F
     // ---------------------------------------------------------------- bills
     case "recurring.name":
       return text("Name", { required: true, placeholder: "Netflix, Phone, Gym…" });
-    case "recurring.kind":
-      return chips("Type", [["bill", "Bill"], ["subscription", "Subscription"]], "bill");
     case "recurring.amount":
       return money("Amount");
     case "recurring.frequency":
       return chips("How often", [...FREQUENCY_OPTIONS], "monthly");
     case "recurring.nextChargeOn":
-      return date("Next charge date", y - 1, y + 2);
+      return date("Next charge date", y - 1, y + 2, "Leave blank for spending on a card: we use the card's due date");
     case "recurring.paidWithAccountId":
       return select("Paid with", accountOptions(o), "The card or account it comes out of");
-    case "recurring.category":
-      return select("Category", Object.entries(CATEGORIES));
-    case "recurring.currency":
-      return chips("Currency", [["USD", "USD"], ["CAD", "CAD"], ["GBP", "GBP"], ["EUR", "EUR"]], "USD");
 
     // ---------------------------------------------------------------- goals
     case "goal.name":

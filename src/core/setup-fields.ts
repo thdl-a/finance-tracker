@@ -59,6 +59,8 @@ export interface SetupField<K extends FieldKind = FieldKind> {
   value: (r: FieldRecords[K]) => unknown;
   /** Only asked when this holds (e.g. student-loan questions for student loans). Always asked when absent. */
   appliesTo?: (r: FieldRecords[K], ctx: FieldContext) => boolean;
+  /** Narrows `remind`: still asked in the wizard, but only listed under Still to add when this holds. */
+  remindIf?: (r: FieldRecords[K]) => boolean;
 }
 
 /** Entry defaults: skippable, reminded, low impact. */
@@ -150,7 +152,7 @@ export const SETUP_FIELDS: { [K in FieldKind]: SetupField<K>[] } = {
     { field: "extraPayment", label: "Extra payment", screen: 4, ...optional, value: (c) => c.extraPaymentCents },
     // Add form only: special rates are edited on the Cards page.
     { field: "promoKind", label: "Special rate", screen: 5, ...optional, value: (c) => (c.promotions.length ? c.promotions[0].kind : null) },
-    { field: "openedOn", label: "Date opened", screen: 6, where: "Your card account's details", value: (c) => c.openedOn },
+    { field: "openedOn", label: "Date opened", screen: 6, where: "Your card account's details", value: (c) => c.openedOn, remindIf: (c) => (c.annualFeeCents ?? c.product?.annualFeeCents ?? 0) > 0 },
     { field: "annualFeeMonth", label: "Month of the yearly fee", screen: 6, ...optional, value: (c) => c.annualFeeMonth },
     { field: "annualFee", label: "Yearly fee", screen: 6, ...optional, where: "The card's terms", value: (c) => c.annualFeeCents },
   ]),
@@ -197,16 +199,15 @@ export const SETUP_FIELDS: { [K in FieldKind]: SetupField<K>[] } = {
     { field: "vestedPct", label: "Share that's yours now", screen: 5, ...optional, where: "Your 401(k) website", value: (r) => r.vestedPct, appliesTo: is401k },
   ]),
 
-  // The common-bills checklist comes before these at step level; screen 1 is a bill's own first screen.
+  // One screen per bill. Type and category are guessed from the name, and currency is USD; the edit form changes them.
   recurring: define("recurring", "recurring", [
     { field: "name", label: "Name", screen: 1, ...identity, value: (b) => b.name },
-    { field: "kind", label: "Type", screen: 1, ...identity, value: (b) => b.kind },
     { field: "amount", label: "Amount", screen: 1, skippable: false, planImpact: "high", where: "Your last bill or receipt", value: (b) => b.amountCents },
     { field: "frequency", label: "How often", screen: 1, ...identity, value: (b) => b.frequency },
     {
       field: "nextChargeOn",
       label: "Next charge date",
-      screen: 2,
+      screen: 1,
       skippable: false,
       planImpact: "high",
       where: "Your last bill or receipt",
@@ -214,9 +215,7 @@ export const SETUP_FIELDS: { [K in FieldKind]: SetupField<K>[] } = {
       // Monthly (or more often) spending on a card is paid with the card, by its due date.
       appliesTo: (b, ctx) => !(b.paidWithAccountId != null && ctx.cardAccountIds.has(b.paidWithAccountId) && !NON_MONTHLY.includes(b.frequency)),
     },
-    { field: "paidWithAccountId", label: "Paid with", screen: 2, value: (b) => b.paidWithAccountId },
-    { field: "category", label: "Category", screen: 3, ...optional, value: (b) => b.category },
-    { field: "currency", label: "Currency", screen: 3, ...optional, value: (b) => b.currency },
+    { field: "paidWithAccountId", label: "Paid with", screen: 1, value: (b) => b.paidWithAccountId },
   ]),
 
   goal: define("goal", "goals", [
@@ -285,5 +284,5 @@ export function applies<K extends FieldKind>(f: SetupField<K>, r: FieldRecords[K
  */
 export function missingFields<K extends FieldKind>(kind: K, r: FieldRecords[K], skipped: ReadonlySet<string>, ctx: FieldContext = NO_CONTEXT): SetupField<K>[] {
   const id = recordIdOf(kind, r);
-  return fieldsFor(kind).filter((f) => f.remind && applies(f, r, ctx) && !hasValue(f, r) && !skipped.has(skipKey(kind, id, f.field)));
+  return fieldsFor(kind).filter((f) => f.remind && (f.remindIf?.(r) ?? true) && applies(f, r, ctx) && !hasValue(f, r) && !skipped.has(skipKey(kind, id, f.field)));
 }

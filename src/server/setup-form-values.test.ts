@@ -255,3 +255,28 @@ describe("setup form values round-trip", () => {
     expect(await db.select().from(loans)).toEqual(loansBefore); // no second mortgage
   });
 });
+
+describe("a bill from a short form", () => {
+  const fd = (o: Record<string, string>) => {
+    const f = new FormData();
+    for (const [k, v] of Object.entries(o)) f.set(k, v);
+    return f;
+  };
+
+  it("guesses type and category from the name when they aren't asked", () => {
+    expect(recurringFromForm(fd({ name: "Netflix", amount: "15.49" }))).toMatchObject({ kind: "subscription", category: "streaming" });
+    expect(recurringFromForm(fd({ name: "Verizon phone", amount: "60" }))).toMatchObject({ kind: "bill", category: "phone" });
+    expect(recurringFromForm(fd({ name: "Car insurance", amount: "120" }))).toMatchObject({ kind: "bill", category: "insurance" });
+    expect(recurringFromForm(fd({ name: "Maxwell tutoring", amount: "80" }))).toMatchObject({ kind: "bill", category: "other" });
+    // What's picked wins.
+    expect(recurringFromForm(fd({ name: "Netflix", kind: "bill", category: "entertainment" }))).toMatchObject({ kind: "bill", category: "entertainment" });
+  });
+
+  it("turns a day of the month into the next charge date", () => {
+    expect(recurringFromForm(fd({ name: "Electric", day: "20" }), "2026-12-07").nextChargeOn).toBe("2026-12-20");
+    expect(recurringFromForm(fd({ name: "Electric", day: "3" }), "2026-12-07").nextChargeOn).toBe("2027-01-03");
+    expect(recurringFromForm(fd({ name: "Electric", day: "31" }), "2027-02-10").nextChargeOn).toBe("2027-02-28");
+    expect(recurringFromForm(fd({ name: "Electric", day: "40" }), "2026-12-07").nextChargeOn).toBeNull();
+    expect(recurringFromForm(fd({ name: "Car registration", nextChargeOn: "2027-05-01" }), "2026-12-07").nextChargeOn).toBe("2027-05-01");
+  });
+});

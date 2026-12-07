@@ -4,9 +4,10 @@ import { expect, test } from "@playwright/test";
 test("bills checklist adds a missing bill and hides it", async ({ page }) => {
   await page.goto("/setup?step=recurring");
   await page.getByLabel("Electric amount").fill("90");
+  await page.getByLabel("Electric day of the month it's charged").fill("15");
   await page.getByRole("button", { name: "Add Electric" }).click();
-  // The suggestion disappears once saved, so there is no inline message to wait for.
-  await expect(page.getByRole("listitem").filter({ hasText: "Bill · $90.00 monthly" })).toBeVisible();
+  // The suggestion disappears once saved, so there is no inline message to wait for. The day gives its next date.
+  await expect(page.getByRole("listitem").filter({ hasText: "Bill · $90.00 monthly" })).toContainText(/next \w{3} 15, \d{4}/);
   await expect(page.getByLabel("Electric amount")).toHaveCount(0);
 
   // A yearly bill feeds the plan's set-aside line.
@@ -25,6 +26,34 @@ test("bills checklist adds a missing bill and hides it", async ({ page }) => {
 
   await page.goto("/plan-settings");
   await expect(page.getByText(/Save \$10\.00 a month for yearly and quarterly bills/)).toBeVisible();
+});
+
+test("bills page: add a bill in one form, edit it, pause it and resume it", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("link", { name: "Bills", exact: true }).first().click();
+  await expect(page).toHaveURL(/\/bills$/);
+  const add = page.locator("#add-bill");
+  await add.getByLabel("Name", { exact: true }).fill("Spotify");
+  await add.getByRole("textbox", { name: /^Amount/ }).fill("11.99");
+  await add.getByRole("button", { name: "Add bill" }).click();
+  // Type and category come from the name.
+  const row = page.getByRole("listitem").filter({ has: page.getByRole("link", { name: "Edit Spotify" }) });
+  await expect(row).toContainText("Subscription · $11.99 monthly");
+
+  await row.getByRole("link", { name: "Edit Spotify" }).click();
+  await expect(page).toHaveURL(/\/bills\?edit=\d+/);
+  await expect(page.getByLabel("Category")).toHaveValue("streaming");
+  await page.getByRole("textbox", { name: /^Amount/ }).fill("12.99");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page).toHaveURL(/\/bills$/);
+  await expect(row).toContainText("$12.99 monthly");
+
+  await row.getByRole("button", { name: "Pause Spotify" }).click();
+  const paused = page.getByRole("listitem").filter({ has: page.getByRole("button", { name: "Resume Spotify" }) });
+  await expect(paused).toContainText("Paused");
+  await expect(paused).toContainText("not in your plan until you resume it");
+  await paused.getByRole("button", { name: "Resume Spotify" }).click();
+  await expect(row).toContainText("Subscription · $12.99 monthly");
 });
 
 test("set a category budget and see progress on Spending", async ({ page }) => {
