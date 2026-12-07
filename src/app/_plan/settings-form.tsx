@@ -18,6 +18,13 @@ export function PlanSettingsForm({ settings, estimateText }: { settings: PlanSet
           defaultValue={num(settings.expectedReturn * 100)}
           hint="Debts charging more than this are paid off before you invest more. Investments can go down; paying off debt is a sure saving."
         />
+        <PctField
+          label="Interest your savings account pays"
+          name="savingsRate"
+          step="0.01"
+          defaultValue={num(settings.savingsRate * 100)}
+          hint="The APY of your high-yield savings. Debts charging this or less only get their minimum: your money earns more in savings."
+        />
         <Field label="Months of expenses to keep in checking" hint="Your cushion. The bank's minimum balance is used if it's higher.">
           <Input name="cushionMonths" type="number" step="0.5" min="0" max="12" inputMode="decimal" defaultValue={num(settings.cushionMonths)} className="w-full" />
         </Field>

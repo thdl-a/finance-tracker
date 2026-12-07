@@ -5,7 +5,7 @@ import { loadPlan, loadSetAside } from "@/services/plan";
 import { loadSetupProgress } from "@/services/setup-progress";
 import { formatDate } from "@/core/dates";
 import { formatMoney, formatPct } from "@/core/money";
-import type { Plan, PlanView } from "@/core/plan";
+import { STARTER_EMERGENCY_MONTHS, type Plan, type PlanView } from "@/core/plan";
 import { ButtonLink, Card, cx, Disclosure, Empty, PageHeader } from "@/components/ui";
 import { PageSkeleton } from "@/components/page-skeleton";
 import { DuesList, PeriodPlan } from "./_plan/period";
@@ -213,13 +213,11 @@ function HowItDecides({ plan }: { plan: Plan }) {
   const debts = (list: Plan["highRateDebts"]) => list.map((d) => `${d.name} (${formatPct(d.apr)})`).join(", ");
   return (
     <Card title="How the plan decides">
-      <ol className="list-decimal space-y-2 pl-5 text-sm text-slate-700 dark:text-slate-300">
-        <li>
-          <strong>Bills, everyday spending and minimum payments</strong> always come first, so nothing is late. Store financing that charges back-interest gets paid off before its deadline.
-        </li>
-        <li>
-          <strong>0% offers</strong> (purchases or balance transfers) get just their minimum. A monthly set-aside goes to savings, kept apart from your emergency fund, so the whole balance can be paid off a month before the offer ends. You get a heads-up 3 months ahead.
-        </li>
+      <p className="text-sm text-slate-700 dark:text-slate-300">
+        <strong>Must-pay first</strong>, so nothing is late: bills, everyday spending, every minimum payment, a 0% balance on its payoff date (less what you&apos;ve set aside), and store financing that charges back-interest, cleared before its deadline. Only these count when a paycheck is short.
+      </p>
+      <p className="mt-3 text-sm font-medium text-slate-900 dark:text-slate-100">What&apos;s left goes down this list:</p>
+      <ol className="mt-1 list-decimal space-y-2 pl-5 text-sm text-slate-700 dark:text-slate-300">
         <li>
           <strong>Your 401(k) employer match</strong>: free money, usually a 50–100% return.
         </li>
@@ -228,27 +226,40 @@ function HowItDecides({ plan }: { plan: Plan }) {
           {plan.cushion.fromMinimum ? `, raised to your bank's ${formatMoney(plan.cushion.minBalanceCents)} minimum` : ""} = {formatMoney(plan.cushion.targetCents)}. You have {formatMoney(plan.cushion.balanceCents)}.
         </li>
         <li>
-          <strong>Emergency fund in savings</strong>: {months(s.emergencyMonths)} of expenses = {formatMoney(plan.emergency.targetCents)}. You have {formatMoney(plan.emergency.balanceCents)}. Then your own savings goals.
+          <strong>Starter emergency fund</strong>: the first {months(Math.min(STARTER_EMERGENCY_MONTHS, s.emergencyMonths))} of expenses in savings.
         </li>
         <li>
           <strong>Debts charging more than {formatPct(s.expectedReturn)}</strong> (what investing is expected to earn), highest rate first
           {plan.highRateDebts.length ? `: ${debts(plan.highRateDebts)}` : ": none right now"}.
         </li>
         <li>
-          <strong>Roth IRA</strong>, up to the yearly limit.
+          <strong>A Roth IRA year that&apos;s running out</strong>: when its deadline is under 6 months away and it&apos;s behind schedule, it gets everything until it&apos;s full.
+        </li>
+        <li>
+          <strong>The rest of the emergency fund</strong>: {months(s.emergencyMonths)} of expenses = {formatMoney(plan.emergency.targetCents)}. You have {formatMoney(plan.emergency.balanceCents)}.
+        </li>
+        <li>
+          <strong>0% offers</strong>: a set-aside in savings, kept apart from your emergency fund, so the whole balance can be paid off a month before the offer ends. Only the minimum goes to the card until then. A skipped set-aside makes the later ones bigger. You get a heads-up 3 months ahead.
+        </li>
+        <li>
+          <strong>Your own savings goals.</strong>
+        </li>
+        <li>
+          <strong>Roth IRA</strong>, spread evenly from Apr 16 to each year&apos;s Apr 15 deadline.
         </li>
         <li>
           <strong>More 401(k)</strong>, up to the yearly limit (set at work).
         </li>
         <li>
-          <strong>Debts charging {formatPct(s.expectedReturn)} or less</strong>
-          {plan.lowRateDebts.length ? `: ${debts(plan.lowRateDebts)}` : ": none right now"}. Investing is expected to earn more than they cost, so they get only their minimum until the steps above are done.
+          <strong>Debts charging {formatPct(s.savingsRate)}–{formatPct(s.expectedReturn)}</strong>
+          {plan.lowRateDebts.length ? `: ${debts(plan.lowRateDebts)}` : ": none right now"}. Investing is expected to earn more than they cost, so extra goes here only after investing.
         </li>
         <li>
-          <strong>Anything left</strong> goes to extra savings.
+          <strong>Anything left</strong> goes to savings.
+          {plan.cheapDebts.length > 0 && ` ${debts(plan.cheapDebts)} ${plan.cheapDebts.length === 1 ? "charges" : "charge"} no more than your savings pays (${formatPct(s.savingsRate)}), so ${plan.cheapDebts.length === 1 ? "it gets" : "they get"} only the minimum.`}
         </li>
       </ol>
-      <p className="mt-3 text-sm text-slate-600 dark:text-slate-400">Change the expected growth, cushion or emergency fund in Plan settings. This is a guide, not financial advice.</p>
+      <p className="mt-3 text-sm text-slate-600 dark:text-slate-400">Change the expected growth, savings rate, cushion or emergency fund in Plan settings. This is a guide, not financial advice.</p>
     </Card>
   );
 }

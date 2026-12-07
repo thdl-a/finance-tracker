@@ -6,20 +6,27 @@ import { requireProfile } from "@/server/profile-context";
 import { removeIncomeChange, removePaycheckAdjustment, savePlanSettings, setIncomeChange, setPaycheckAdjustment, setPromoSetAside } from "@/services/plan";
 import type { ActionState } from "./setup";
 
-/** Plan settings: expected return (%), cushion and emergency-fund months, optional own spending figure. */
+/** Plan settings: expected return (%), savings rate (%), cushion and emergency-fund months, optional own spending figure. */
 export async function savePlanSettingsAction(_: ActionState, fd: FormData): Promise<ActionState> {
   const { db } = await requireProfile();
   try {
     const months = (k: string) => {
       const v = s(fd, k);
       const n = v === null ? NaN : Number(v);
-      if (!Number.isFinite(n)) throw new FieldError(k === "cushionMonths" ? "Months to keep in checking: enter a number, like 1.5." : "Emergency fund months: enter a number, like 3.", k);
+      if (!Number.isFinite(n)) throw new FieldError(k === "cushionMonths" ? "Months to keep in checking: enter a number, like 1." : "Emergency fund months: enter a number, like 3.", k);
       return n;
+    };
+    const savingsRate = () => {
+      const v = required(pct(fd, "savingsRate"), "savingsRate");
+      const growth = pct(fd, "expectedReturn");
+      if (growth != null && v > growth) throw new FieldError("Savings interest: enter no more than your expected investment growth.", "savingsRate");
+      return v;
     };
     await savePlanSettings(db, {
       expectedReturn: required(pct(fd, "expectedReturn"), "expectedReturn"),
       cushionMonths: months("cushionMonths"),
       emergencyMonths: months("emergencyMonths"),
+      savingsRate: savingsRate(),
       spendingMonthlyCents: money(fd, "spendingMonthly"),
     });
   } catch (err) {

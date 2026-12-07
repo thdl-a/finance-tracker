@@ -71,6 +71,7 @@ const LABELS: Record<string, string> = {
   netCents: "Take-home this payday",
   minBalanceCents: "Minimum balance to avoid fees",
   cushionMonths: "Months of expenses to keep in checking",
+  savingsRate: "Interest your savings account pays",
   emergencyMonths: "Months of expenses in your emergency fund",
   spendingMonthly: "Everyday spending per month",
   spendingMonthlyCents: "Everyday spending per month",
@@ -132,7 +133,7 @@ const LABELS: Record<string, string> = {
   checkedOn: "Date checked",
 };
 
-const RATE_KEYS = new Set(["expectedReturn", "apr", "rate", "promoApr", "retroApr", "annualRate", "apy", "traditionalPct", "rothPct", "matchUpToPct", "expectedReturn", "vestedPct"]);
+const RATE_KEYS = new Set(["expectedReturn", "apr", "rate", "promoApr", "retroApr", "annualRate", "apy", "traditionalPct", "rothPct", "matchUpToPct", "expectedReturn", "vestedPct", "savingsRate"]);
 const DAY_KEYS = new Set(["statementDay", "dueDay"]);
 
 const label = (key: string) => LABELS[key] ?? key.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/Cents$/, "").replace(/^./, (c) => c.toUpperCase());

@@ -114,7 +114,7 @@ describe("editing records", () => {
 describe("plan settings and setup skips", () => {
   it("defaults, saves and undoes plan settings", async () => {
     const db = await freshDb();
-    expect(await loadPlanSettings(db)).toEqual({ expectedReturn: 0.075, cushionMonths: 1, emergencyMonths: 3, spendingMonthlyCents: null });
+    expect(await loadPlanSettings(db)).toEqual({ expectedReturn: 0.075, cushionMonths: 1, emergencyMonths: 3, savingsRate: 0.04, spendingMonthlyCents: null });
     const { batchId } = await savePlanSettings(db, { expectedReturn: 0.06, cushionMonths: 2, emergencyMonths: 6, spendingMonthlyCents: 80_000 });
     expect(await loadPlanSettings(db)).toMatchObject({ expectedReturn: 0.06, spendingMonthlyCents: 80_000 });
     await savePlanSettings(db, { expectedReturn: 0.07, cushionMonths: 2, emergencyMonths: 6, spendingMonthlyCents: null });

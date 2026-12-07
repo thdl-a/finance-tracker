@@ -1,20 +1,23 @@
 /**
  * "Your plan": where each paycheck (or month) goes, in priority order. Pure; the loader is services/plan.ts.
  *
- * Each period's take-home pay first covers its share of fixed costs (bills, everyday spending, debt
- * minimums, store financing that must be cleared by a deadline). What is left ("spare")
- * goes down this list until it runs out:
+ * Each period's take-home pay first covers what must be paid (bills, everyday spending, debt
+ * minimums, a 0% balance on its payoff date, store financing that must be cleared by a deadline).
+ * Only these count toward a shortfall. What is left ("spare") goes down this list until it runs out:
  *
- *  (0% offers on purchases or balance transfers get only their minimum, plus a monthly set-aside in
- *  savings so the whole balance can be paid off a month before the offer ends; then it's a must-pay.)
- *  2. The full 401(k) employer match (an instant 50–100% return).
- *  3. Checking cushion: the larger of N months of expenses and the bank's fee-free minimum.
- *  4. Emergency fund in savings (M months of expenses), then your own savings goals.
- *  5. Debts charging more than the expected investment return, highest rate first.
- *  6. Roth IRA, up to the yearly limit (an older tax year first while it is still open).
- *  7. More 401(k), up to the yearly limit.
- *  8. Debts charging less than the expected return, highest rate first.
- *  9. Anything left: extra savings.
+ *  1. The full 401(k) employer match (an instant 50–100% return).
+ *  2. Checking cushion: the larger of N months of expenses and the bank's fee-free minimum.
+ *  3. Starter emergency fund: the first month of expenses in savings.
+ *  4. Debts charging more than the expected investment return, highest rate first.
+ *  5. A Roth IRA year that's behind schedule with its deadline under 6 months away: all of it.
+ *  6. The rest of the emergency fund (M months of expenses).
+ *  7. 0% offers: the monthly set-aside in savings, so the whole balance can be paid off a month
+ *     before the offer ends. Optional; a skipped one raises the later set-asides.
+ *  8. Your own savings goals.
+ *  9. Roth IRA, spread evenly over the 12 months before each year's deadline (Apr 16 – Apr 15).
+ *  10. More 401(k), up to the yearly limit.
+ *  11. Debts charging more than savings pays but no more than the expected return.
+ *  12. Anything left: extra savings. Debts charging no more than savings pays only get their minimum.
  *
  * Fixed costs scale with each paycheck's share of monthly take-home pay, so a year of paychecks covers
  * a year of costs. Debts are simulated forward (interest, minimums, extra payments), so a debt paid
@@ -32,6 +35,8 @@ export interface PlanSettings {
   cushionMonths: number;
   /** Months of expenses to build in savings. */
   emergencyMonths: number;
+  /** Yearly interest your savings account pays; debts charging this or less never get extra payments. */
+  savingsRate: number;
   /** Your own monthly everyday-spending figure; null = estimate it. */
   spendingMonthlyCents: number | null;
 }
@@ -40,8 +45,14 @@ export const DEFAULT_PLAN_SETTINGS: PlanSettings = {
   expectedReturn: 0.075,
   cushionMonths: 1,
   emergencyMonths: 3,
+  savingsRate: 0.04,
   spendingMonthlyCents: null,
 };
+
+/** The first part of the emergency fund, built before debts and the Roth; the rest comes later. */
+export const STARTER_EMERGENCY_MONTHS = 1;
+/** A Roth year that's behind schedule jumps ahead once its deadline is this close. */
+const ROTH_CATCH_UP_DAYS = 183;
 
 export type PlanView = "paycheck" | "month";
 
@@ -182,7 +193,7 @@ export interface PlanLine {
   /** What makes up this line (bills, minimums), each at its full amount. */
   items?: { label: string; amountCents: number; detail?: string }[];
 }
-export type StepKind = "match" | "cushion" | "emergency" | "goal" | "debt_high" | "roth" | "k401" | "debt_low" | "extra";
+export type StepKind = "match" | "cushion" | "emergency" | "goal" | "debt_high" | "roth" | "setaside" | "k401" | "debt_low" | "extra";
 export interface PlanStep extends PlanLine {
   kind: StepKind;
   /** Done through payroll at work, not by moving money from this paycheck. */
@@ -238,6 +249,8 @@ export interface Plan {
   /** Debts the plan pays extra on before investing, and those it pays after. */
   highRateDebts: { name: string; apr: number }[];
   lowRateDebts: { name: string; apr: number }[];
+  /** Debts charging no more than savings pays: only ever their minimum. */
+  cheapDebts: { name: string; apr: number }[];
   notes: string[];
 }
 
@@ -569,6 +582,7 @@ export function buildPlan(input: PlanInput, view: PlanView, count = 6): Plan {
   // Money set aside for 0% payoffs sits in savings but isn't part of the emergency fund.
   const savingsForEmergency = Math.max(0, input.savings.balanceCents - totalSetAside);
   let emergencyGap = Math.max(0, emergencyTarget - savingsForEmergency - moveToSavingsCents);
+  const starterTarget = Math.min(emergencyTarget, Math.round(STARTER_EMERGENCY_MONTHS * monthlyExpensesCents));
   const cushion = { targetCents: cushionTarget, balanceCents: checkingCents, gapCents: cushionGap, fromMinimum: checkingMin > cushionByMonths, minBalanceCents: checkingMin };
   const emergency = { targetCents: emergencyTarget, balanceCents: savingsForEmergency + moveToSavingsCents, gapCents: emergencyGap };
 
@@ -578,7 +592,7 @@ export function buildPlan(input: PlanInput, view: PlanView, count = 6): Plan {
     notes.push(`Your emergency fund goal is covered by the plan's emergency fund step (${settings.emergencyMonths} months of expenses), so it isn't counted twice.`);
   }
 
-  // Roth room by tax year; later years open on Jan 1 at the yearly limit.
+  // Roth room by tax year; a later year's room is the yearly limit, spread from Apr 16 to its Apr 15 deadline (step 9).
   const rothRooms = new Map<number, { deadline: ISODate; left: number }>();
   for (const r of input.roth?.rooms ?? []) rothRooms.set(r.taxYear, { deadline: r.deadline, left: Math.max(0, r.roomLeftCents) });
 
@@ -655,8 +669,10 @@ export function buildPlan(input: PlanInput, view: PlanView, count = 6): Plan {
           detail: `On top of the minimum, so it's gone in time (${money(d.deadlineMonthlyCents)} a month in all). Otherwise about ${money(d.deferredInterestCents ?? 0)} of back-interest is added at once.`,
         });
     }
-    // 0% offers: until the payoff (which is in the card payment above), set money aside each paycheck.
+    // 0% offers: the payoff itself is in the card payment above (a must-pay). The monthly set-aside
+    // until then is optional, so it's a step below; whatever is skipped raises the later set-asides.
     const setAsideNow = new Map<string, number>(); // added to the set-aside at the end of the period
+    const setAsideWants: { d: SimDebt; amt: number }[] = [];
     for (const d of live.filter((x) => x.zero && !x.zero.paidOff)) {
       const z = d.zero!;
       if (z.payoffBy < r.end) {
@@ -665,15 +681,7 @@ export function buildPlan(input: PlanInput, view: PlanView, count = 6): Plan {
       }
       const m = setAsideMonthly(d.balanceCents, z.saved, d.minPaymentCents, r.start, z.payoffBy, d.recurringExtraCents);
       const amt = Math.round(m.setAside * f);
-      if (amt > 0) {
-        fixed.push({
-          key: `setaside-${d.id}`,
-          label: `Set aside for ${d.name} payoff`,
-          amountCents: amt,
-          detail: `Keep it in savings (separate from your emergency fund) so the ${money(d.balanceCents)} balance can be paid off by ${formatDate(z.payoffBy)}, a month before the 0% ends. Pay just the minimum until then.`,
-        });
-        setAsideNow.set(d.id, amt);
-      }
+      if (amt > 0) setAsideWants.push({ d, amt });
     }
     const fixedCents = fixed.reduce((s, x) => s + x.amountCents, 0);
     const spareCents = incomeCents - fixedCents;
@@ -696,7 +704,7 @@ export function buildPlan(input: PlanInput, view: PlanView, count = 6): Plan {
       }
     };
 
-    // 2. Employer match.
+    // 1. Employer match.
     if (input.match && input.match.monthlyCostCents > 0) {
       const want = input.match.monthlyCostCents * f;
       const x = take(want);
@@ -712,60 +720,104 @@ export function buildPlan(input: PlanInput, view: PlanView, count = 6): Plan {
         });
       }
     }
-    // 3. Checking cushion.
+    // 2. Checking cushion.
     if (cushionGap > 0) {
       const x = take(cushionGap);
       cushionGap -= x;
       if (x > 0) steps.push({ key: "cushion", kind: "cushion", label: "Leave in checking (cushion)", amountCents: x, detail: cushionGap > 0 ? `${money(cushionGap)} more to reach ${money(cushionTarget)}.` : `Reaches your ${money(cushionTarget)} cushion.` });
     }
-    // 4. Emergency fund.
-    if (emergencyGap > 0) {
-      const x = take(emergencyGap);
+    // 3. Starter emergency fund: the first month of expenses, before debts and the Roth.
+    const starterGap = Math.max(0, starterTarget - (emergencyTarget - emergencyGap));
+    if (starterGap > 0) {
+      const x = take(starterGap);
       emergencyGap -= x;
-      if (x > 0) steps.push({ key: "emergency", kind: "emergency", label: "Move to savings (emergency fund)", amountCents: x, detail: emergencyGap > 0 ? `${money(emergencyGap)} more to reach ${money(emergencyTarget)}.` : `Reaches your ${money(emergencyTarget)} emergency fund.` });
+      if (x > 0)
+        steps.push({
+          key: "emergency-starter",
+          kind: "emergency",
+          label: "Move to savings (starter emergency fund)",
+          amountCents: x,
+          detail:
+            x < starterGap
+              ? `${money(starterGap - x)} more to reach ${money(starterTarget)}.`
+              : `Reaches ${money(starterTarget)}.${starterTarget < emergencyTarget ? ` The rest of your ${money(emergencyTarget)} emergency fund comes later in this list.` : ""}`,
+        });
     }
-    // 4b. Your own savings goals (the monthly amount you set).
-    for (const g of goals) {
-      const x = take(g.monthlyCents * f);
-      if (x > 0) steps.push({ key: `goal-${g.name}`, kind: "goal", label: `Savings goal: ${g.name}`, amountCents: x, detail: `${money(g.monthlyCents)} a month, as you set it.` });
-    }
-    // 5. Debts costing more than investing earns.
+    // 4. Debts costing more than investing earns.
     const extraable = live.filter((d) => !d.noExtra && !d.deferred && !(d.zero && !d.zero.paidOff)).sort((a, b) => aprOn(b, r.start) - aprOn(a, r.start) || a.balanceCents - b.balanceCents);
     for (const d of extraable.filter((x) => aprOn(x, r.start) > settings.expectedReturn)) {
       if (extraPaid.has(d.id)) continue;
       payDebt(d, "debt_high", `Extra on ${d.name}`, `${pct(aprOn(d, r.start))} interest is more than the ${pct(settings.expectedReturn)} investing is expected to earn.`);
     }
-    // 6. Roth IRA.
-    if (input.roth && !input.roth.blockedReason) {
-      const year = Number(r.start.slice(0, 4));
-      if (!rothRooms.has(year) && input.roth.yearlyLimitCents != null) rothRooms.set(year, { deadline: `${year + 1}-04-15`, left: input.roth.yearlyLimitCents });
-      for (const [taxYear, room] of [...rothRooms.entries()].sort(([a], [b]) => a - b)) {
-        if (room.left <= 0 || room.deadline < r.start) continue;
-        const x = take(room.left);
-        room.left -= x;
-        if (x > 0) {
-          steps.push({
-            key: `roth-${taxYear}`,
-            kind: "roth",
-            label: input.roth.accountName ? `Put in your Roth IRA (${taxYear})` : `Open a Roth IRA and put in (${taxYear})`,
-            amountCents: x,
-            detail: `${taxYear < year ? `Counts toward ${taxYear} until ${formatDate(room.deadline)}. ` : ""}${money(room.left)} of room left for ${taxYear}.`,
-          });
-        }
-      }
+    // Roth IRA rooms open in this period, oldest tax year first.
+    const roth = input.roth && !input.roth.blockedReason ? input.roth : null;
+    const year = Number(r.start.slice(0, 4));
+    if (roth && !rothRooms.has(year) && roth.yearlyLimitCents != null) rothRooms.set(year, { deadline: `${year + 1}-04-15`, left: roth.yearlyLimitCents });
+    const openRooms = roth ? [...rothRooms.entries()].filter(([, room]) => room.deadline >= r.start).sort(([a], [b]) => a - b) : [];
+    const rothStep = (taxYear: number, room: { deadline: ISODate; left: number }, x: number, why: string) =>
+      steps.push({
+        key: `roth-${taxYear}`,
+        kind: "roth",
+        label: roth!.accountName ? `Put in your Roth IRA (${taxYear})` : `Open a Roth IRA and put in (${taxYear})`,
+        amountCents: x,
+        detail: `${taxYear < year ? `Choose tax year ${taxYear} when you deposit it; it counts until ${formatDate(room.deadline)}. ` : ""}${why} ${money(room.left)} of room left for ${taxYear}.`,
+      });
+    // 5. A Roth year behind an even 12-month schedule, with its deadline under 6 months away: all of it.
+    for (const [taxYear, room] of openRooms) {
+      const daysLeft = daysBetween(r.start, room.deadline);
+      const limit = roth!.yearlyLimitCents;
+      if (limit == null || room.left <= 0 || daysLeft > ROTH_CATCH_UP_DAYS) continue; // no limit known: can't tell if it's behind
+      const onSchedule = (limit * daysLeft) / 365; // what would be left on an even Apr 16 – Apr 15 spread
+      if (room.left <= onSchedule + Math.max(2_500, limit * 0.01)) continue;
+      const x = take(room.left);
+      room.left -= x;
+      if (x > 0) rothStep(taxYear, room, x, `Room for ${taxYear} closes ${formatDate(room.deadline)}, so it comes before the rest of your emergency fund.`);
     }
-    // 7. More 401(k).
+    // 6. The rest of the emergency fund.
+    if (emergencyGap > 0) {
+      const x = take(emergencyGap);
+      emergencyGap -= x;
+      if (x > 0) steps.push({ key: "emergency", kind: "emergency", label: "Move to savings (emergency fund)", amountCents: x, detail: emergencyGap > 0 ? `${money(emergencyGap)} more to reach ${money(emergencyTarget)}.` : `Reaches your ${money(emergencyTarget)} emergency fund.` });
+    }
+    // 7. 0% offers: the set-aside for the payoff, on schedule. What's skipped is made up later.
+    for (const { d, amt } of setAsideWants) {
+      const x = take(amt);
+      if (x <= 0) continue;
+      setAsideNow.set(d.id, x);
+      steps.push({
+        key: `setaside-${d.id}`,
+        kind: "setaside",
+        label: `Set aside for ${d.name} payoff`,
+        amountCents: x,
+        detail: `${x < amt ? `${money(amt - x)} less than the ${money(amt)} on schedule; later paychecks make it up. ` : ""}Keep it in savings, apart from your emergency fund, so the ${money(d.balanceCents)} balance can be paid off by ${formatDate(d.zero!.payoffBy)}, a month before the 0% ends. Pay just the minimum until then.`,
+      });
+    }
+    // 8. Your own savings goals (the monthly amount you set).
+    for (const g of goals) {
+      const x = take(g.monthlyCents * f);
+      if (x > 0) steps.push({ key: `goal-${g.name}`, kind: "goal", label: `Savings goal: ${g.name}`, amountCents: x, detail: `${money(g.monthlyCents)} a month, as you set it.` });
+    }
+    // 9. Roth IRA, spread evenly from Apr 16 to each year's Apr 15 deadline.
+    for (const [taxYear, room] of openRooms) {
+      const opens = addDays(addMonths(room.deadline, -12), 1);
+      if (room.left <= 0 || r.start < opens) continue;
+      const share = r.end > room.deadline ? 1 : Math.min(1, daysBetween(r.start, r.end) / Math.max(1, daysBetween(r.start, room.deadline)));
+      const x = take(Math.ceil(room.left * share));
+      room.left -= x;
+      if (x > 0) rothStep(taxYear, room, x, `Spread evenly from ${formatDate(opens, { year: false })} to ${formatDate(room.deadline)}.`);
+    }
+    // 10. More 401(k).
     if (input.k401 && input.k401.extraMonthlyRoomCents > 0) {
       const x = take(input.k401.extraMonthlyRoomCents * f);
       if (x > 0) steps.push({ key: "k401", kind: "k401", payroll: true, label: "Raise your 401(k) a bit more", amountCents: x, detail: "Change it with your employer so it comes out of your pay. Until then, keep this in savings." });
     }
-    // 8. Low-rate debts.
-    for (const d of extraable.filter((x) => aprOn(x, r.start) <= settings.expectedReturn)) {
+    // 11. Debts costing more than savings pays but less than investing earns. Cheaper ones get only their minimum.
+    for (const d of extraable.filter((x) => aprOn(x, r.start) <= settings.expectedReturn && aprOn(x, r.start) > settings.savingsRate)) {
       if (extraPaid.has(d.id)) continue;
       payDebt(d, "debt_low", `Extra on ${d.name}`, `${pct(aprOn(d, r.start))} interest is less than investing is expected to earn, so this comes after investing.`);
     }
-    // 9. The rest.
-    if (spare > 0) steps.push({ key: "extra", kind: "extra", label: "Extra savings", amountCents: take(spare), detail: "Everything above is covered. Save it, or spend some on something you've planned." });
+    // 12. The rest.
+    if (spare > 0) steps.push({ key: "extra", kind: "extra", label: "Extra savings", amountCents: take(spare), detail: "Everything above is covered. Keep it in savings, or spend some on something you've planned." });
 
     // Move debts forward through the period: paid on payday, then interest on what's left.
     const months = Math.max(0, daysBetween(r.start, r.end)) / AVG_DAYS_PER_MONTH;
@@ -809,8 +861,10 @@ export function buildPlan(input: PlanInput, view: PlanView, count = 6): Plan {
   if (input.savings.count === 0 && emergencyTarget > 0) notes.push("Add a savings account (a high-yield savings account earns the most) for your emergency fund.");
   if (input.roth?.blockedReason) notes.push(input.roth.blockedReason);
 
-  const byApr = (list: SimDebt[]) => list.map((d) => ({ name: d.name, apr: d.apr })).sort((a, b) => b.apr - a.apr);
-  const original = input.debts.filter((d) => d.balanceCents > 0 && !d.noExtra) as SimDebt[];
+  const byApr = (list: SimDebt[]) => list.map((d) => ({ name: d.name, apr: aprOn(d, today) })).sort((a, b) => b.apr - a.apr);
+  // 0% offers (set-aside and payoff) and running store financing (cleared by its deadline) have their own rules, so they aren't listed by rate.
+  const ownRule = (d: PlanDebt) => !!d.promoEndsOn && d.promoEndsOn >= today && (isZeroOffer(d) || d.deferredInterestCents != null);
+  const original = input.debts.filter((d) => d.balanceCents > 0 && !d.noExtra && !ownRule(d)) as SimDebt[];
   return {
     view,
     settings,
@@ -824,8 +878,9 @@ export function buildPlan(input: PlanInput, view: PlanView, count = 6): Plan {
     zeroOffers,
     flags,
     periods,
-    highRateDebts: byApr(original.filter((d) => d.apr > settings.expectedReturn)),
-    lowRateDebts: byApr(original.filter((d) => d.apr <= settings.expectedReturn)),
+    highRateDebts: byApr(original.filter((d) => aprOn(d, today) > settings.expectedReturn)),
+    lowRateDebts: byApr(original.filter((d) => aprOn(d, today) > settings.savingsRate && aprOn(d, today) <= settings.expectedReturn)),
+    cheapDebts: byApr(original.filter((d) => aprOn(d, today) <= settings.savingsRate && aprOn(d, today) <= settings.expectedReturn)),
     notes,
   };
 }

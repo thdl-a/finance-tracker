@@ -76,7 +76,7 @@ describe("buildPlan", () => {
     expect(rich.beforeNextPay.moveToSavingsCents).toBe(800_000);
   });
 
-  it("follows the priority order: match, cushion, emergency fund, costly debt, Roth, more 401(k), cheap debt, savings", () => {
+  it("follows the priority order: match, cushion, costly debt, rest of the emergency fund, Roth, more 401(k), cheaper debt", () => {
     const plan = buildPlan(
       base({
         // expenses 2,125/mo (with minimums) → cushion 2,125 and emergency 6,375; each $50 short
@@ -93,7 +93,7 @@ describe("buildPlan", () => {
       "paycheck",
     );
     const first = plan.periods[0];
-    expect(first.steps.map((s) => s.kind)).toEqual(["match", "cushion", "emergency", "debt_high", "roth", "k401", "debt_low"]);
+    expect(first.steps.map((s) => s.kind)).toEqual(["match", "cushion", "debt_high", "emergency", "roth", "k401", "debt_low"]);
     expect(first.fixedCents + stepTotal(first)).toBe(200_000);
     // the card's extra pays off what's left after its minimum share
     const card = first.steps.find((s) => s.kind === "debt_high")!;
@@ -145,16 +145,21 @@ describe("buildPlan", () => {
     expect(plan.periods[0].steps).toEqual([]);
   });
 
-  it("skips the Roth with a reason when income is over the limit, and opens next year's room in January", () => {
+  it("skips the Roth with a reason when income is over the limit, and spreads next year's room from Apr 16", () => {
     const blocked = buildPlan(base({ roth: { accountName: "Roth", rooms: [], yearlyLimitCents: 0, blockedReason: "Over the limit" } }), "paycheck");
     expect(blocked.periods.flatMap((p) => p.steps).some((s) => s.kind === "roth")).toBe(false);
     expect(blocked.notes).toContain("Over the limit");
     const open = buildPlan(
       base({ checking: { balanceCents: 1_000_000, minBalanceCents: 0, count: 1 }, roth: { accountName: "Roth", rooms: [{ taxYear: 2026, deadline: "2027-04-15", roomLeftCents: 0 }], yearlyLimitCents: 750_000 } }),
-      "paycheck",
+      "month",
+      7,
     );
-    expect(open.periods[0].steps.some((s) => s.kind === "roth")).toBe(false);
-    expect(open.periods[2].steps.find((s) => s.kind === "roth")?.label).toBe("Put in your Roth IRA (2027)");
+    // Dec–Apr: 2026 is full and 2027's spread starts Apr 16, 2027.
+    expect(open.periods.slice(0, 5).flatMap((p) => p.steps).some((s) => s.kind === "roth")).toBe(false);
+    const may = open.periods[5].steps.find((s) => s.kind === "roth")!;
+    expect(may.label).toBe("Put in your Roth IRA (2027)");
+    expect(may.amountCents).toBe(Math.ceil((750_000 * 31) / 350)); // May's 31 days of the 350 left to Apr 15, 2028
+    expect(open.periods[6].steps.find((s) => s.kind === "roth")!.amountCents).toBeLessThan(70_000);
   });
 
   it("with no pay entered, there are no periods and a note says what to add", () => {

@@ -21,6 +21,7 @@ export const PlanSettingsInput = z.object({
   expectedReturn: z.number().min(0).max(0.3),
   cushionMonths: z.number().min(0).max(12),
   emergencyMonths: z.number().min(0).max(24),
+  savingsRate: z.number().min(0).max(0.2).default(DEFAULT_PLAN_SETTINGS.savingsRate),
   spendingMonthlyCents: z.number().int().min(0).nullable(),
 });
 

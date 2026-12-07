@@ -68,16 +68,16 @@ describe("0% offers in the plan", () => {
     expect(plan.flags[0]).toBe("Card 0% ends Feb 28, 2027: $1,000.00 left. Plan to pay it off by Jan 15, 2027.");
 
     const dec = plan.periods[0];
-    expect(dec.fixed.find((f) => f.key === "setaside-c1")!.label).toBe("Set aside for Card payoff");
+    expect(dec.steps.find((f) => f.key === "setaside-c1")!.label).toBe("Set aside for Card payoff");
     expect(dec.fixed.find((f) => f.key === "cards")!.items![0]).toMatchObject({ label: "Card", amountCents: 2_500 });
     expect(dec.fixed.find((f) => f.key === "cards")!.items![0].detail).toContain("you'd need $500.00 a month");
     expect(dec.dues.find((d) => d.name === "Card")).toMatchObject({ amountCents: 2_500 });
     expect(dec.dues.find((d) => d.name === "Card")!.detail).toContain("you'd need $500.00 a month");
     // no extra payments on it while the 0% lasts
-    expect(dec.steps.some((s) => s.key.endsWith("c1"))).toBe(false);
+    expect(dec.steps.some((s) => s.kind.startsWith("debt_") && s.key.endsWith("c1"))).toBe(false);
 
     const jan = plan.periods[1];
-    const saved = dec.fixed.find((f) => f.key === "setaside-c1")!.amountCents;
+    const saved = dec.steps.find((f) => f.key === "setaside-c1")!.amountCents;
     const payoff = jan.fixed.find((f) => f.key === "cards")!.items![0];
     expect(payoff.amountCents).toBeGreaterThan(100_000 - 2_500 - saved - 300); // the rest after December's minimum and the set-aside
     expect(payoff.amountCents).toBeLessThanOrEqual(100_000 - saved);
@@ -192,7 +192,7 @@ describe("items with no due date", () => {
     const sched = due({ next: "2026-12-11", amountCents: 8_169, laterAmountCents: 8_169, minimumCents: 2_500, extraCents: 5_669, laterExtraCents: 5_669 });
     const plan = buildPlan(base(debt, { scheduled: [sched] }), "paycheck");
     const month = Math.ceil(57_177 / 7);
-    expect(plan.periods[0].fixed.some((f) => f.key === "setaside-c1")).toBe(false);
+    expect(plan.periods[0].steps.some((f) => f.key === "setaside-c1")).toBe(false);
     expect(plan.zeroOffers[0]).toMatchObject({ monthlyToClearCents: month, setAsideMonthlyCents: 0 });
     expect(plan.periods[0].dues.find((d) => d.name === "Card")?.detail).toContain(`you'd need $${(month / 100).toFixed(2)} a month`);
   });
@@ -202,5 +202,79 @@ describe("items with no due date", () => {
     const sched = due({ next: "2026-12-11", amountCents: 5_500, laterAmountCents: 5_500, minimumCents: 2_500, extraCents: 3_000, laterExtraCents: 3_000 });
     const plan = buildPlan(base(debt, { scheduled: [sched] }), "paycheck");
     expect(plan.zeroOffers[0].setAsideMonthlyCents).toBe(Math.ceil((57_177 - 5_500 * 7) / 7));
+  });
+});
+
+describe("priority order: set-asides, the Roth deadline and cheap debt", () => {
+  const roth = (left: number) => ({ accountName: "Roth", rooms: [{ taxYear: 2026, deadline: "2027-04-15", roomLeftCents: left }], yearlyLimitCents: 750_000 });
+
+  it("a 0% set-aside isn't a must-pay: a short paycheck isn't short because of it, and later ones catch up", () => {
+    const debt = card({ balanceCents: 1_200_000, minPaymentCents: 3_500, promoEndsOn: "2027-12-31" });
+    const withRent = (rent: number) =>
+      buildPlan(
+        base(debt, {
+          bills: [{ name: "Rent", amountCents: rent, frequency: "monthly" }],
+          checking: { balanceCents: 1_000_000, minBalanceCents: 0, count: 1 },
+          savings: { balanceCents: 2_000_000, minBalanceCents: 0, count: 1 },
+        }),
+        "paycheck",
+      );
+    const plan = withRent(350_000);
+    const [first, second] = plan.periods;
+    expect(first.fixed.some((f) => f.key === "setaside-c1")).toBe(false);
+    expect(first.spareCents).toBeGreaterThan(0);
+    const step = first.steps.find((s) => s.key === "setaside-c1")!;
+    expect(step.kind).toBe("setaside");
+    expect(step.amountCents).toBe(first.spareCents); // all that's left, short of the schedule
+    expect(step.detail).toContain("later paychecks make it up");
+    const onSchedule = (d?: string) => Math.round(Number(/the \$([\d,.]+) on schedule/.exec(d ?? "")![1].replace(/,/g, "")) * 100);
+    // Next paycheck asks for more than it would have if nothing had been skipped.
+    const fullySaved = withRent(150_000).periods[1].steps.find((s) => s.key === "setaside-c1")!.amountCents;
+    expect(onSchedule(second.steps.find((s) => s.key === "setaside-c1")!.detail)).toBeGreaterThan(fullySaved);
+  });
+
+  it("starter fund, costly debt, a Roth year running out, the rest of the fund, then 0% set-asides; debt under the savings rate gets no extra", () => {
+    const debts: PlanDebt[] = [
+      card({ balanceCents: 300_000, minPaymentCents: 3_000, promoEndsOn: "2027-12-31" }),
+      { id: "hi", name: "High", balanceCents: 20_000, apr: 0.25, minPaymentCents: 2_500 },
+      { id: "car", name: "Car loan", balanceCents: 500_000, apr: 0.03, minPaymentCents: 10_000 },
+    ];
+    // expenses 1,500 + 500 + minimums 155 = 2,155/mo; checking holds exactly the cushion, savings is empty
+    const input = (over: Partial<PlanInput> = {}) =>
+      base(debts[0], {
+        income: [{ name: "Job", netPerPaycheckCents: 1_500_000, payFrequency: "biweekly", nextPayday: "2026-12-11" }],
+        debts,
+        scheduled: [due({ amountCents: 3_000, laterAmountCents: 3_000, minimumCents: 3_000 })],
+        checking: { balanceCents: 215_500, minBalanceCents: 0, count: 1 },
+        savings: { balanceCents: 0, minBalanceCents: 0, count: 1 },
+        roth: roth(300_000), // behind an even spread (~$2,568 left by Dec 11) with the deadline 4 months out
+        ...over,
+      });
+    const plan = buildPlan(input(), "paycheck");
+    const first = plan.periods[0];
+    expect(first.steps.map((s) => s.key)).toEqual(["emergency-starter", "debt_high-hi", "roth-2026", "emergency", "setaside-c1", "extra"]);
+    expect(first.steps[0].amountCents).toBe(215_500);
+    expect(first.steps.find((s) => s.key === "roth-2026")!.amountCents).toBe(300_000);
+    expect(first.steps.find((s) => s.key === "emergency")!.amountCents).toBe(3 * 215_500 - 215_500);
+    expect(plan.cheapDebts.map((d) => d.name)).toEqual(["Car loan"]);
+    expect(plan.lowRateDebts).toEqual([]);
+    expect(plan.highRateDebts.map((d) => d.name)).toEqual(["High"]); // the 0% card has its own rule
+
+    // A Roth year on schedule, or with its deadline far off, isn't rushed ahead of the emergency fund.
+    const onTrack = buildPlan(input({ roth: roth(200_000) }), "paycheck").periods[0];
+    expect(onTrack.steps.map((s) => s.key).indexOf("roth-2026")).toBeGreaterThan(onTrack.steps.map((s) => s.key).indexOf("setaside-c1"));
+
+    // Store financing still running is cleared by its deadline, not listed as a cheap debt.
+    const store: PlanDebt = { id: "st", name: "Store", balanceCents: 120_000, apr: 0, minPaymentCents: 2_000, promoEndsOn: "2027-06-30", deferredInterestCents: 30_000 };
+    const withStore = buildPlan(input({ debts: [...debts, store] }), "paycheck");
+    expect(withStore.cheapDebts.map((d) => d.name)).toEqual(["Car loan"]);
+    // With no yearly limit known, a Roth year isn't guessed to be behind.
+    const noLimit = buildPlan(input({ roth: { ...roth(300_000), yearlyLimitCents: null } }), "paycheck").periods[0];
+    expect(noLimit.steps.map((s) => s.key).indexOf("roth-2026")).toBeGreaterThan(noLimit.steps.map((s) => s.key).indexOf("emergency"));
+
+    // With savings paying less than the loan, the loan gets extra after investing.
+    const lowSavings = buildPlan(input({ settings: { ...DEFAULT_PLAN_SETTINGS, savingsRate: 0.02 } }), "paycheck");
+    expect(lowSavings.periods[0].steps.some((s) => s.key === "debt_low-car")).toBe(true);
+    expect(lowSavings.lowRateDebts.map((d) => d.name)).toEqual(["Car loan"]);
   });
 });
