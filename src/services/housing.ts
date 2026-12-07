@@ -22,15 +22,17 @@ export const NewMortgage = z.object({
   name: z.string().trim().min(1).max(80).default("Mortgage"),
   institution: opt(z.string().trim().max(80)),
   balanceCents: nonNeg,
-  rate: z.number().min(0).max(1),
-  monthlyPaymentCents: nonNeg,
+  /** null = add later, on the loan (as for any loan). */
+  rate: z.number().min(0).max(1).nullable(),
+  monthlyPaymentCents: nonNeg.nullable(),
   termMonths: opt(z.number().int().positive()),
 });
 
 export const HousingInput = z.discriminatedUnion("mode", [
   z.object({
     mode: z.literal("rent"),
-    monthlyRentCents: nonNeg,
+    /** null = add later (no Rent bill until it's known). */
+    monthlyRentCents: nonNeg.nullable(),
     rentersInsuranceMonthlyCents: opt(nonNeg),
     leaseEndsOn: opt(isoDate),
     paidWithAccountId: opt(z.number().int()),
@@ -117,7 +119,7 @@ export async function saveHousing(db: DB, input: HousingInput) {
     let row: Omit<typeof housing.$inferInsert, "id" | "createdAt">;
 
     if (v.mode === "rent") {
-      bills.set(BILL_NAMES.rent, { amountCents: v.monthlyRentCents, frequency: "monthly", category: "housing" });
+      if (v.monthlyRentCents != null) bills.set(BILL_NAMES.rent, { amountCents: v.monthlyRentCents, frequency: "monthly", category: "housing" });
       if (v.rentersInsuranceMonthlyCents) bills.set(BILL_NAMES.rentersInsurance, { amountCents: v.rentersInsuranceMonthlyCents, frequency: "monthly", category: "insurance" });
       row = {
         mode: "rent",

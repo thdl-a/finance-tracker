@@ -11,29 +11,33 @@ test("create profile → setup → plan and overview → update balance → undo
   await expect(page).toHaveURL(/\/setup/);
   await expect(page.getByRole("heading", { name: "Setup" })).toBeVisible();
 
-  // Income
+  // Income: the wizard's first screen adds it, the next screens fill in the rest.
   await page.goto("/setup?step=income");
   await page.getByLabel("Employer / source").fill("Acme");
   await page.getByLabel("Take-home pay per paycheck").fill("2,000");
-  await page.getByRole("button", { name: "Add income" }).click();
-  await expect(page.getByText("Income saved.")).toBeVisible();
+  await page.getByRole("button", { name: "Add income & continue" }).click();
+  await expect(page.getByText("Acme saved.")).toBeVisible();
+  await expect(page).toHaveURL(/step=income&item=\d+&screen=2/);
 
   // Checking account
   await page.goto("/setup?step=accounts");
   await page.getByLabel("Name", { exact: true }).fill("TD Checking");
   await page.getByLabel("Current balance (or value)").fill("3000");
-  await page.getByRole("button", { name: "Add account" }).click();
-  await expect(page.getByText("Account saved.")).toBeVisible();
+  await page.getByRole("button", { name: "Add account & continue" }).click();
+  await expect(page.getByText("TD Checking saved.")).toBeVisible();
 
-  // Card from the catalog
+  // Card from the catalog: name, last 4 and balance first, then the rate and limit.
   await page.goto("/setup?step=cards");
   const flex = await page.locator("option", { hasText: "Chase Freedom Flex" }).getAttribute("value");
   await page.locator('select[name="cardProductId"]').selectOption(flex!);
   await page.getByLabel("Last 4 digits").fill("1234");
   await page.getByLabel("Current balance").fill("500");
+  await page.getByRole("button", { name: "Add card & continue" }).click();
+  await expect(page).toHaveURL(/step=cards&item=\d+&screen=2/);
   await page.getByLabel("Credit limit").fill("5000");
   await page.getByLabel("Interest rate (APR)").fill("24.99");
-  await page.getByRole("button", { name: "Add card" }).click();
+  await page.getByRole("button", { name: "Save & continue" }).click();
+  await expect(page).toHaveURL(/step=cards&item=\d+&screen=3/);
   await expect(page.getByText("Chase Freedom Flex ••1234").first()).toBeVisible();
 
   // Your plan is the home page now.

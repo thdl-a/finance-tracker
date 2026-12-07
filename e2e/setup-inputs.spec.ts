@@ -1,33 +1,60 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 // Runs after core-flow and phase2 (alphabetical): a profile with a card already exists.
 
-test("card setup: statement balance, pay strategy and a deferred-interest promo with date dropdowns", async ({ page }) => {
+const next = (page: Page) => page.getByRole("button", { name: "Save & continue" }).click();
+/** A wizard question's own Add later / Skip / Undo buttons. */
+const control = (page: Page, field: string, name: string) => page.locator(`[data-wizard-field="${field}"]`).getByRole("button", { name, exact: true });
+const atScreen = (page: Page, n: number) => expect(page).toHaveURL(new RegExp(`step=cards&item=\\d+&screen=${n}`));
+
+/** Cards exist already, so the step asks first. */
+async function startNewCard(page: Page) {
   await page.goto("/setup?step=cards");
-  // Cards exist already, so "Add a card" starts closed.
-  await expect(page.getByLabel("Nickname")).toBeHidden();
-  await page.getByText("＋ Add a card").click();
+  await expect(page.getByText("Do you have another card to add?")).toBeVisible();
+  await page.getByRole("link", { name: "＋ Yes, add another" }).click();
+  await expect(page).toHaveURL(/step=cards&screen=1/);
+}
+
+test("card setup, a few questions at a time: statement, pay strategy and a deferred-interest promo", async ({ page }) => {
+  await startNewCard(page);
   await page.getByLabel("Nickname").fill("Store card");
   await page.getByLabel("Last 4 digits").fill("9876");
   await page.getByLabel("Current balance").fill("1200");
-  await page.getByLabel("Credit limit").fill("3000");
-  await page.getByLabel("Interest rate (APR)").fill("29.99");
+  await page.getByRole("button", { name: "Add card & continue" }).click();
+  await atScreen(page, 2);
+  await expect(page.getByRole("heading", { name: "Store card ••9876 · Paying it" })).toBeVisible();
   await page.getByLabel("Payment due day").fill("15");
-  await page.getByText("Your statement and how you pay").click();
+  await page.getByLabel("Interest rate (APR)").fill("29.99");
+  await page.getByLabel("Credit limit").fill("3000");
+  await next(page);
+  await atScreen(page, 3);
   await page.getByLabel(/^Statement balance/).fill("1000");
   await page.getByLabel(/^Day your statement closes/).fill("20");
+  await next(page);
+  await atScreen(page, 4);
   await expect(page.getByLabel("I usually pay")).toHaveValue("auto");
   await page.getByLabel("I usually pay").selectOption("minimum");
   await page.getByRole("textbox", { name: /^Extra payment/ }).fill("50");
-  await page.getByText("Special rate: is part of this balance on a 0% or special offer?").click();
-  await page.locator('select[name="promoKind"]').selectOption("deferred_interest");
+  await next(page);
+  await atScreen(page, 5);
+  // Back keeps what was saved.
+  await page.getByRole("link", { name: "← Back" }).click();
+  await atScreen(page, 4);
+  await expect(page.getByLabel("I usually pay")).toHaveValue("minimum");
+  await next(page);
+  await atScreen(page, 5);
+  await page.getByText("Yes, add it").click();
+  await page.getByRole("combobox", { name: "Type", exact: true }).selectOption("deferred_interest");
   const year = String(new Date().getFullYear() + 1);
   await page.getByLabel("Ends on month").selectOption("6");
   await page.getByLabel("Ends on day").selectOption("30");
   await page.getByLabel("Ends on year").selectOption(year);
-  await page.getByLabel(/^Amount at the special rate/).fill("800");
-  await page.getByRole("button", { name: "Add card" }).click();
-  await expect(page.getByText("Card saved.")).toBeVisible();
+  await page.getByLabel("Amount owed on this promo").fill("800");
+  await page.getByRole("button", { name: "Add special rate & continue" }).click();
+  await atScreen(page, 6);
+  await next(page);
+  await expect(page.getByRole("status").filter({ hasText: "Store card ••9876 is saved." })).toBeVisible();
+
   const panel = page.getByRole("article", { name: "Store card ••9876" });
   await expect(panel).toContainText("$1,200.00 owed");
   await expect(panel).toContainText("40% used");
@@ -42,15 +69,70 @@ test("card setup: statement balance, pay strategy and a deferred-interest promo 
   await expect(page.getByRole("button", { name: "Delete" })).toBeVisible();
 });
 
+test("Add later leaves a field for later and links to it; Skip hides it until undone", async ({ page }) => {
+  await startNewCard(page);
+  await page.getByLabel("Nickname").fill("Later card");
+  await page.getByLabel("Last 4 digits").fill("3333");
+  await page.getByLabel("Current balance").fill("300");
+  await page.getByRole("button", { name: "Add card & continue" }).click();
+  await atScreen(page, 2);
+  await page.getByLabel("Payment due day").fill("5");
+  await control(page, "apr", "Add later").click();
+  await expect(page.getByText("Adding later")).toBeVisible();
+  await expect(page.getByLabel("Interest rate (APR)")).toBeDisabled();
+  // APR is needed for the plan, so it can't be skipped; the limit can.
+  await expect(control(page, "apr", "Skip")).toHaveCount(0);
+  await control(page, "limit", "Skip").click();
+  await next(page);
+  await atScreen(page, 3);
+  // The rest of the card can wait too.
+  for (const n of [3, 4]) {
+    await atScreen(page, n);
+    await page.getByRole("button", { name: "Add these later" }).click();
+  }
+  await atScreen(page, 5);
+  await page.getByRole("link", { name: "No special rate, continue →" }).click();
+  await atScreen(page, 6);
+  await page.getByRole("button", { name: "Add these later" }).click();
+
+  const done = page.locator("section", { hasText: "Later card ••3333 is saved." });
+  await expect(done.getByRole("link", { name: "Interest rate (APR)", exact: true })).toBeVisible();
+  // Skipped: not a reminder.
+  await expect(done.getByRole("link", { name: "Credit limit", exact: true })).toHaveCount(0);
+
+  // The reminder opens the card's full form at that field.
+  await done.getByRole("link", { name: "Interest rate (APR)", exact: true }).click();
+  await expect(page).toHaveURL(/edit=\d+&field=apr/);
+  await expect(page.getByLabel("Interest rate (APR)")).toBeFocused();
+  await page.getByLabel("Interest rate (APR)").fill("21.5");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByText("Card saved.", { exact: false })).toBeVisible();
+  await expect(page.getByRole("article", { name: "Later card ••3333" }).getByText("No interest rate yet")).toHaveCount(0);
+
+  // Back on its screen, the skipped limit shows as skipped; Undo brings the input back.
+  const cardId = (await page.getByRole("link", { name: "Edit Later card ••3333" }).getAttribute("href"))!.match(/edit=(\d+)/)![1];
+  await page.goto(`/setup?step=cards&screen=2&item=${cardId}`);
+  await expect(page.getByText("Skipped: doesn't apply")).toBeVisible();
+  await expect(page.getByLabel("Credit limit")).toBeDisabled();
+  await control(page, "limit", "Undo").click();
+  await expect(page.getByLabel("Credit limit")).toBeEnabled();
+  await page.getByLabel("Credit limit").fill("2000");
+  await next(page);
+  await atScreen(page, 3);
+  await expect(page.getByRole("article", { name: "Later card ••3333" })).toContainText("15% used");
+});
+
 test("a card missing its due day says so, and the label opens the field to fix it", async ({ page }) => {
-  await page.goto("/setup?step=cards");
-  await page.getByText("＋ Add a card").click();
+  await startNewCard(page);
   await page.getByLabel("Nickname").fill("No date card");
   await page.getByLabel("Last 4 digits").fill("4444");
   await page.getByLabel("Current balance").fill("100");
+  await page.getByRole("button", { name: "Add card & continue" }).click();
+  await atScreen(page, 2);
   await page.getByLabel("Credit limit").fill("1000");
   await page.getByLabel("Interest rate (APR)").fill("20");
-  await page.getByRole("button", { name: "Add card" }).click();
+  await next(page);
+  await atScreen(page, 3);
   const panel = page.getByRole("article", { name: "No date card ••4444" });
   await panel.getByRole("link", { name: "No due day — add it" }).click();
   await expect(page.getByLabel("Payment due day")).toBeFocused();
@@ -76,26 +158,26 @@ test("a card's payment settings can be changed on the Cards page", async ({ page
 
 test("spending on a card without a date uses the card's due date", async ({ page }) => {
   await page.goto("/setup?step=recurring");
+  await page.getByRole("link", { name: "＋ Yes, add another" }).click();
   await page.getByLabel("Name", { exact: true }).fill("Gas");
-  await page.locator('section:has(h2:text("Add a bill or subscription")) select[name="kind"]').selectOption("bill");
-  await page.locator('section:has(h2:text("Add a bill or subscription")) input[name="amount"]').fill("150");
+  await page.getByText("Bill", { exact: true }).click();
+  await page.getByRole("textbox", { name: /^Amount/ }).fill("150");
+  await page.getByRole("button", { name: "Add bill & continue" }).click();
+  await expect(page).toHaveURL(/step=recurring&item=\d+&screen=2/);
   const store = await page.locator('select[name="paidWithAccountId"] option', { hasText: "Store card" }).getAttribute("value");
   await page.locator('select[name="paidWithAccountId"]').selectOption(store!);
-  await page.getByRole("button", { name: "Add", exact: true }).click();
-  await expect(page.getByText("Bill or subscription saved.")).toBeVisible();
+  await next(page);
   await expect(page.locator("li").filter({ hasText: "Gas" }).filter({ hasText: "$150.00" })).toContainText("(card due date)");
 });
 
 test("a form with a mistake keeps what you typed and says how to fix it", async ({ page }) => {
-  await page.goto("/setup?step=cards");
-  await page.getByText("＋ Add a card").click();
+  await startNewCard(page);
   await page.getByLabel("Nickname").fill("Typo card");
   await page.getByLabel("Last 4 digits").fill("5555");
   await page.getByLabel("Current balance").fill("abc");
-  await page.getByLabel("Credit limit").fill("1000");
-  await page.getByLabel("Interest rate (APR)").fill("20");
-  await page.getByRole("button", { name: "Add card" }).click();
+  await page.getByRole("button", { name: "Add card & continue" }).click();
   await expect(page.getByRole("main").getByRole("alert")).toHaveText("Current balance: enter a dollar amount, like 1250.00.");
   await expect(page.getByLabel("Nickname")).toHaveValue("Typo card");
-  await expect(page.getByLabel("Credit limit")).toHaveValue("1000");
+  await expect(page.getByLabel("Last 4 digits")).toHaveValue("5555");
+  await expect(page).toHaveURL(/step=cards&screen=1$/);
 });

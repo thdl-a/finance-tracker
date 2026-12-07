@@ -1,8 +1,42 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { bool, deleted, failure, FieldError, int, money, pct, required, s } from "@/server/form-data";
+import { redirect } from "next/navigation";
+import { creditCards } from "@/db/schema";
+import { eq } from "drizzle-orm";
+import { bool, deleted, failure, int, money, s } from "@/server/form-data";
 import { requireProfile } from "@/server/profile-context";
+import {
+  accountFromForm,
+  cardFromForm,
+  cardPromotionFromForm,
+  goalFromForm,
+  housingFromForm,
+  incomeFromForm,
+  loanFromForm,
+  payFieldsFromForm,
+  recurringFromForm,
+  retirementFromForm,
+} from "@/server/setup-forms";
+import {
+  accountValues,
+  cardValues,
+  goalValues,
+  housingValues,
+  incomeValues,
+  loanValues,
+  recurringValues,
+  retirementValues,
+  toFormData,
+  type FormValues,
+} from "@/server/setup-form-values";
+import { isFieldKind, type FieldKind } from "@/core/setup-fields";
+import type { DB } from "@/db/client";
+import { today } from "@/core/dates";
+import { loadHousing, saveHousing } from "@/services/housing";
+import { loadOverview } from "@/services/overview";
+import { addIraContribution } from "@/services/retirement";
+import { addPromotionAction } from "./rewards";
 import {
   addAccount,
   addCreditCard,
@@ -12,6 +46,7 @@ import {
   addRetirementAccount,
   addSavingsGoal,
   deleteRecord,
+  setFieldSkipped,
   updateAccount,
   updateBalances,
   updateCardSettings,
@@ -24,9 +59,12 @@ import {
   type DeletableKind,
 } from "@/services/setup";
 
+/** `id`: the saved record (as setup keys it). `href`: where the form goes next (wizard screens). */
 export type ActionState = { error?: string; ok?: string; fields?: string[] } | undefined;
 
-// FormData parsing and plain-English errors live in @/server/form-data.
+const SAVED = "saved. Changed your mind? Use Undo in the sidebar.";
+
+// FormData parsing and plain-English errors live in @/server/form-data and @/server/setup-forms.
 async function run(label: string, fn: () => Promise<unknown>): Promise<ActionState> {
   try {
     await fn();
@@ -34,131 +72,90 @@ async function run(label: string, fn: () => Promise<unknown>): Promise<ActionSta
     return failure(err);
   }
   revalidatePath("/", "layout");
-  return { ok: `${label} saved. Changed your mind? Use Undo in the sidebar.` };
+  return { ok: `${label} ${SAVED}` };
 }
 
-/**
- * Every "add" action below also edits: a form with a hidden `id` field (the record's id; for
- * retirement accounts the account id) updates that record instead of adding a new one.
- */
+/** A form's hidden `id`: the record to update (for retirement accounts, the account id). None = add. */
 const editId = (fd: FormData) => int(fd, "id");
 
-export async function addIncomeAction(_: ActionState, fd: FormData): Promise<ActionState> {
-  const { db } = await requireProfile();
+const LABEL: Record<FieldKind, string> = {
+  account: "Account",
+  income: "Income",
+  housing: "Housing",
+  card: "Card",
+  loan: "Loan",
+  retirement: "Retirement account",
+  recurring: "Bill or subscription",
+  goal: "Goal",
+};
+
+/**
+ * Add (no `id`) or update one setup record from its form. Returns the record's id as setup keys it:
+ * the card or loan id, a retirement account's account id, the housing row's id.
+ */
+async function saveFromForm(db: DB, kind: FieldKind, fd: FormData): Promise<number> {
   const id = editId(fd);
-  return run("Income", () => {
-    const v = {
-      name: s(fd, "name") ?? "",
-      kind: (s(fd, "kind") ?? "salary") as "salary",
-      grossAnnualCents: money(fd, "gross"),
-      payFrequency: (s(fd, "frequency") ?? "biweekly") as "biweekly",
-      nextPayday: s(fd, "nextPayday"),
-      payLagDays: int(fd, "payLagDays"),
-      netPerPaycheckCents: required(money(fd, "net"), "net"),
-      pretax401kCents: money(fd, "pretax401k"),
-      roth401kCents: money(fd, "roth401k"),
-      healthCents: money(fd, "health"),
-      hsaFsaCents: money(fd, "hsaFsa"),
-      taxesCents: money(fd, "taxes"),
-      otherDeductionsCents: money(fd, "otherDeductions"),
-      depositAccountId: int(fd, "depositAccountId"),
-      startDate: s(fd, "startDate"),
-      paydayShift: (s(fd, "paydayShift") ?? "before") as "before",
-      irregular: bool(fd, "irregular"),
-    };
-    return id ? updateIncome(db, id, v) : addIncome(db, v);
-  });
-}
-
-export async function addAccountAction(_: ActionState, fd: FormData): Promise<ActionState> {
-  const { db } = await requireProfile();
-  const id = editId(fd);
-  return run("Account", () => {
-    const v = {
-      name: s(fd, "name") ?? "",
-      type: (s(fd, "type") ?? "checking") as "checking",
-      institution: s(fd, "institution"),
-      balanceCents: money(fd, "balance") ?? 0,
-      annualRate: pct(fd, "apy"),
-      minBalanceCents: money(fd, "minBalance"),
-    };
-    return id ? updateAccount(db, id, v) : addAccount(db, v);
-  });
-}
-
-/** Card open date and yearly fee (month charged, and the amount when it differs from the card's terms). */
-const cardFeeFields = (fd: FormData) => ({
-  openedOn: s(fd, "openedOn"),
-  annualFeeMonth: int(fd, "annualFeeMonth"),
-  annualFeeCents: money(fd, "annualFee"),
-});
-
-/** How the card is paid: the strategy and any extra on top (every month unless "Every month" is unticked). */
-function payFields(fd: FormData): { payStrategy: "auto" | "statement_full" | "minimum"; extraPaymentCents: number | null; extraRecurring: boolean } {
-  const strategy = s(fd, "payStrategy");
-  return {
-    payStrategy: strategy === "statement_full" || strategy === "minimum" ? strategy : "auto",
-    extraPaymentCents: money(fd, "extraPayment"),
-    extraRecurring: bool(fd, "extraRecurring"),
-  };
-}
-
-export async function addCardAction(_: ActionState, fd: FormData): Promise<ActionState> {
-  const { db } = await requireProfile();
-  const promoKind = s(fd, "promoKind");
-  const id = editId(fd);
-  return run("Card", async () => {
-    if (id) {
-      // Special rates are edited on the Cards page; the card form edits everything else.
-      return updateCreditCard(db, id, {
-        cardProductId: int(fd, "cardProductId"),
-        nickname: s(fd, "nickname"),
-        last4: s(fd, "last4") ?? "",
-        balanceCents: money(fd, "balance") ?? 0,
-        statementBalanceCents: money(fd, "statementBalance"),
-        statementFeesCents: money(fd, "statementFees"),
-        ...payFields(fd),
-        creditLimitCents: required(money(fd, "limit"), "limit"),
-        apr: required(pct(fd, "apr"), "apr"),
-        statementDay: int(fd, "statementDay"),
-        dueDay: int(fd, "dueDay"),
-        autopay: bool(fd, "autopay"),
-        ...cardFeeFields(fd),
-      });
+  switch (kind) {
+    case "income": {
+      const v = incomeFromForm(fd);
+      return id ? (await updateIncome(db, id, v), id) : (await addIncome(db, v)).result.id;
     }
-    const deferred = promoKind === "deferred_interest";
-    if (promoKind && !s(fd, "promoEndsOn")) throw new FieldError("Pick the month, day and year the promotion ends.", "promoEndsOn");
-    await addCreditCard(db, {
-      cardProductId: int(fd, "cardProductId"),
-      nickname: s(fd, "nickname"),
-      last4: s(fd, "last4") ?? "",
-      balanceCents: money(fd, "balance") ?? 0,
-      statementBalanceCents: money(fd, "statementBalance"),
-      statementFeesCents: money(fd, "statementFees"),
-      ...payFields(fd),
-      creditLimitCents: required(money(fd, "limit"), "limit"),
-      apr: required(pct(fd, "apr"), "apr"),
-      statementDay: int(fd, "statementDay"),
-      dueDay: int(fd, "dueDay"),
-      autopay: bool(fd, "autopay"),
-      ...cardFeeFields(fd),
-      promotions: promoKind
-        ? [
-            {
-              kind: promoKind as "intro_apr",
-              endsOn: s(fd, "promoEndsOn") ?? "",
-              promoApr: pct(fd, "promoApr") ?? 0,
-              balanceCents: money(fd, "promoBalance"),
-              feeCents: promoKind === "balance_transfer" ? money(fd, "promoFee") : null,
-              originalAmountCents: deferred ? (money(fd, "promoOriginal") ?? money(fd, "promoBalance")) : null,
-              purchasedOn: deferred ? s(fd, "promoPurchasedOn") : null,
-              // Store cards charge back at the purchase APR unless the terms say otherwise.
-              retroApr: deferred ? (pct(fd, "promoRetroApr") ?? pct(fd, "apr")) : null,
-            },
-          ]
-        : [],
-    });
-  });
+    case "account": {
+      const v = accountFromForm(fd);
+      return id ? (await updateAccount(db, id, v), id) : (await addAccount(db, v)).result.id;
+    }
+    case "card": {
+      const v = cardFromForm(fd);
+      // Special rates are edited on the Cards page; the add form can include one.
+      if (id) return (await updateCreditCard(db, id, v), id);
+      return (await addCreditCard(db, { ...v, promotions: cardPromotionFromForm(fd, v.apr ?? null) })).result.id;
+    }
+    case "loan": {
+      const v = loanFromForm(fd);
+      return id ? (await updateLoan(db, id, v), id) : (await addLoan(db, v)).result.id;
+    }
+    case "retirement": {
+      const v = retirementFromForm(fd);
+      return id ? (await updateRetirementAccount(db, id, v), id) : (await addRetirementAccount(db, v)).result.accountId;
+    }
+    case "recurring": {
+      const v = recurringFromForm(fd);
+      return id ? (await updateRecurring(db, id, v), id) : (await addRecurring(db, v)).result.id;
+    }
+    case "goal": {
+      const v = goalFromForm(fd);
+      return id ? (await updateSavingsGoal(db, id, v), id) : (await addSavingsGoal(db, v)).result.id;
+    }
+    case "housing":
+      return (await saveHousing(db, housingFromForm(fd))).result.id;
+  }
+}
+
+const saveAction = (kind: FieldKind) => async (fd: FormData) => {
+  const { db } = await requireProfile();
+  return run(LABEL[kind], () => saveFromForm(db, kind, fd));
+};
+
+export async function addIncomeAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  return saveAction("income")(fd);
+}
+export async function addAccountAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  return saveAction("account")(fd);
+}
+export async function addCardAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  return saveAction("card")(fd);
+}
+export async function addLoanAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  return saveAction("loan")(fd);
+}
+export async function addRetirementAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  return saveAction("retirement")(fd);
+}
+export async function addRecurringAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  return saveAction("recurring")(fd);
+}
+export async function addGoalAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  return saveAction("goal")(fd);
 }
 
 export async function updateCardSettingsAction(_: ActionState, fd: FormData): Promise<ActionState> {
@@ -168,97 +165,127 @@ export async function updateCardSettingsAction(_: ActionState, fd: FormData): Pr
       cardId: Number(fd.get("cardId")),
       statementDay: int(fd, "statementDay"),
       dueDay: int(fd, "dueDay"),
-      ...payFields(fd),
+      ...payFieldsFromForm(fd),
       statementFeesCents: money(fd, "statementFees"),
       autopay: bool(fd, "autopay"),
     }),
   );
 }
 
-export async function addLoanAction(_: ActionState, fd: FormData): Promise<ActionState> {
-  const { db } = await requireProfile();
-  const id = editId(fd);
-  return run("Loan", () => {
-    const v = {
-      name: s(fd, "name") ?? "",
-      institution: s(fd, "institution"),
-      loanType: (s(fd, "loanType") ?? "other") as "other",
-      balanceCents: required(money(fd, "balance"), "balance"),
-      rate: required(pct(fd, "rate"), "rate"),
-      monthlyPaymentCents: required(money(fd, "payment"), "payment"),
-      extraPaymentCents: money(fd, "extra") ?? 0,
-      dueDay: int(fd, "dueDay"),
-      termMonths: int(fd, "termMonths"),
-      rateType: s(fd, "rateType") as "fixed" | undefined,
-      studentLoanKind: s(fd, "studentLoanKind") as "federal" | undefined,
-      repaymentPlan: s(fd, "repaymentPlan") as "standard" | undefined,
-      pursuingPslf: fd.get("pursuingPslf") === "on",
-      federalLoanType: s(fd, "federalLoanType") as "plus" | undefined,
-    };
-    return id ? updateLoan(db, id, v) : addLoan(db, v);
-  });
+// ---------------------------------------------------------------- setup wizard
+
+/** A record's current form values, or null when it's gone. */
+async function currentValues(db: DB, kind: FieldKind, id: number): Promise<FormValues | null> {
+  if (kind === "housing") {
+    const h = await loadHousing(db);
+    if (!h || h.row.id !== id) return null;
+    const o = h.row.homeValueAccountId != null ? await loadOverview(db) : null;
+    return housingValues(h.row, o?.accounts.find((a) => a.id === h.row.homeValueAccountId)?.balanceCents);
+  }
+  const o = await loadOverview(db);
+  const values = <T,>(row: T | undefined, toValues: (r: T) => FormValues) => (row ? toValues(row) : null);
+  switch (kind) {
+    case "account":
+      return values(o.bankAccounts.find((r) => r.id === id), accountValues);
+    case "income":
+      return values(o.income.find((r) => r.id === id), incomeValues);
+    case "card":
+      return values(o.cards.find((r) => r.id === id), (c) => cardValues(c));
+    case "loan":
+      return values(o.loans.find((r) => r.id === id), loanValues);
+    case "retirement":
+      return values(o.retirement.find((r) => r.accountId === id), retirementValues);
+    case "recurring":
+      return values(o.recurring.find((r) => r.id === id), recurringValues);
+    case "goal":
+      return values(o.goals.find((r) => r.id === id), goalValues);
+  }
 }
 
-export async function addRetirementAction(_: ActionState, fd: FormData): Promise<ActionState> {
+/** A list sent as repeated fields and/or comma-separated: `__later=a&__later=b` or `__fields=a,b`. */
+const list = (fd: FormData, k: string) => fd.getAll(k).flatMap((v) => (typeof v === "string" ? v.split(",") : [])).filter(Boolean);
+
+/**
+ * Save one wizard screen. The screen's own fields (`__fields`) are laid over the record's current
+ * values, so the rest is saved unchanged; with no `id`, the screen adds the record. Fields marked
+ * "add later" (`__later`) or "skip" (`__skip`) keep their value (empty); skipped ones are then
+ * recorded. On success, goes to `__next` with `{id}` replaced by the record's id.
+ */
+export async function saveWizardScreenAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const kind = s(fd, "__kind");
+  const next = s(fd, "__next") ?? "";
+  if (!isFieldKind(kind) || !next.startsWith("/setup")) return { error: "Something went wrong with this form. Refresh the page and try again." };
   const { db } = await requireProfile();
   const id = editId(fd);
-  return run("Retirement account", () => {
-    const v = {
-      kind: (s(fd, "kind") ?? "401k") as "401k",
-      name: s(fd, "name") ?? "",
-      institution: s(fd, "institution"),
-      balanceCents: required(money(fd, "balance"), "balance"),
-      traditionalPct: pct(fd, "traditionalPct"),
-      rothPct: pct(fd, "rothPct"),
-      matchRate: pct(fd, "matchRate"),
-      matchUpToPct: pct(fd, "matchUpToPct"),
-      annualContributionCents: money(fd, "annualContribution"),
-      contributedThisYearCents: money(fd, "contributedThisYear"),
-      goalCents: money(fd, "goal"),
-      goalDate: s(fd, "goalDate"),
-      expectedReturn: pct(fd, "expectedReturn") ?? 0.07,
-      vestingSchedule: (s(fd, "vestingSchedule") ?? null) as "cliff" | null,
-      vestingYears: int(fd, "vestingYears"),
-      vestingStartDate: s(fd, "vestingStartDate"),
-      employerBalanceCents: money(fd, "employerBalance"),
-      vestedPct: pct(fd, "vestedPct"),
-    };
-    return id ? updateRetirementAccount(db, id, v) : addRetirementAccount(db, v);
-  });
+  const fields = list(fd, "__fields");
+  // "Add these later" leaves the whole screen as it is.
+  const keep = new Set(fd.get("__allLater") ? fields : [...list(fd, "__later"), ...list(fd, "__skip")]);
+  if (id == null && fd.get("__allLater")) return { error: "Fill in this first screen to add it, or go back." };
+
+  let merged: FormData;
+  if (id != null) {
+    const values = await currentValues(db, kind, id);
+    if (!values) return { error: "That item isn't there anymore. Go back to the list and try again." };
+    merged = toFormData(values);
+    merged.set("id", String(id));
+  } else merged = new FormData();
+  for (const f of fields) {
+    if (keep.has(f)) continue;
+    merged.delete(f);
+    // An unticked box or an empty field sends nothing, or "": either way the value is cleared.
+    for (const v of fd.getAll(f)) if (typeof v === "string" && v !== "") merged.append(f, v);
+  }
+
+  let savedId: number;
+  try {
+    savedId = await saveFromForm(db, kind, merged);
+    if (!fd.get("__allLater")) {
+      for (const f of list(fd, "__skip")) await setFieldSkipped(db, kind, savedId, f, true);
+      // Undo on a field skipped before (filling it in un-skips it on save anyway).
+      for (const f of list(fd, "__unskip")) await setFieldSkipped(db, kind, savedId, f, false);
+    }
+    // A Roth IRA's "put in so far this year" is a contribution, not a setting (the add form records it the same way).
+    const contributed = id != null && kind === "retirement" && fields.includes("contributedThisYear") && !keep.has("contributedThisYear") ? money(fd, "contributedThisYear") : null;
+    if (contributed) {
+      const date = today();
+      await addIraContribution(db, { accountId: savedId, date, taxYear: Number(date.slice(0, 4)), amountCents: contributed });
+    }
+  } catch (err) {
+    return failure(err);
+  }
+  revalidatePath("/", "layout");
+  // Navigate from here: saving changes the page under the form (e.g. a new record), so the form may be gone
+  // before it could move on by itself. `saved=1` shows "✓ … saved" on the next screen.
+  redirect(`${next.replaceAll("{id}", String(savedId))}&saved=1`);
 }
 
-export async function addRecurringAction(_: ActionState, fd: FormData): Promise<ActionState> {
-  const { db } = await requireProfile();
-  const id = editId(fd);
-  return run("Bill or subscription", () => {
-    const v = {
-      name: s(fd, "name") ?? "",
-      kind: (s(fd, "kind") ?? "subscription") as "subscription",
-      amountCents: required(money(fd, "amount"), "amount"),
-      currency: (s(fd, "currency") ?? "USD") as "USD",
-      frequency: (s(fd, "frequency") ?? "monthly") as "monthly",
-      nextChargeOn: s(fd, "nextChargeOn"),
-      paidWithAccountId: int(fd, "paidWithAccountId"),
-      category: s(fd, "category") ?? "other",
-    };
-    return id ? updateRecurring(db, id, v) : addRecurring(db, v);
-  });
+/** The wizard's special-rate screen: adds the special rate (as on the Cards page), then goes to `__next`. */
+export async function saveWizardPromotionAction(prev: ActionState, fd: FormData): Promise<ActionState> {
+  const next = s(fd, "__next") ?? "";
+  if (!next.startsWith("/setup")) return { error: "Something went wrong with this form. Refresh the page and try again." };
+  // Store financing charges the card's own rate back unless another is given (as the Add-card form does).
+  if (fd.get("kind") === "deferred_interest" && !s(fd, "retroApr")) {
+    const { db } = await requireProfile();
+    const [card] = await db.select({ apr: creditCards.apr }).from(creditCards).where(eq(creditCards.id, Number(fd.get("creditCardId"))));
+    if (card?.apr != null) fd.set("retroApr", String(Number((card.apr * 100).toFixed(4))));
+  }
+  const res = await addPromotionAction(prev, fd);
+  if (res?.error) return res;
+  redirect(`${next}&saved=1`);
 }
 
-export async function addGoalAction(_: ActionState, fd: FormData): Promise<ActionState> {
+/** Skip a field ("doesn't apply") or undo that: `kind`, `id`, `field`, `skip` ("1" or "0"). */
+export async function setFieldSkippedAction(fd: FormData) {
+  const kind = s(fd, "kind");
+  const id = int(fd, "id");
+  const field = s(fd, "field");
+  if (!isFieldKind(kind) || id == null || !field) return;
   const { db } = await requireProfile();
-  const id = editId(fd);
-  return run("Goal", () => {
-    const v = {
-      name: s(fd, "name") ?? "",
-      targetCents: required(money(fd, "target"), "target"),
-      targetDate: s(fd, "targetDate"),
-      linkedAccountId: int(fd, "linkedAccountId"),
-      monthlyContributionCents: money(fd, "monthly"),
-    };
-    return id ? updateSavingsGoal(db, id, v) : addSavingsGoal(db, v);
-  });
+  await setFieldSkipped(db, kind, id, field, fd.get("skip") !== "0");
+  revalidatePath("/", "layout");
 }
+
+// ---------------------------------------------------------------- delete, balances
 
 export async function deleteRecordAction(fd: FormData) {
   const { db } = await requireProfile();

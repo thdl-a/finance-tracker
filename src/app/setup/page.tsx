@@ -4,12 +4,30 @@ import { Button, ButtonLink, cx, Disclosure, PageHeader } from "@/components/ui"
 import { PageSkeleton } from "@/components/page-skeleton";
 import { requireProfile } from "@/server/profile-context";
 import { loadOverview } from "@/services/overview";
+import { loadSkippedCommonBills } from "@/services/plan";
 import { loadSetupProgress, SETUP_STEPS, type DataStepId, type SetupStepId } from "@/services/setup-progress";
 import { skipStepAction } from "./actions";
 import { HousingStep } from "./housing-step";
 import { ReviewStep } from "./review-step";
 import { stepHref } from "./shared";
 import { AccountsStep, CardsStep, GoalsStep, IncomeStep, LoansStep, RecurringStep, RetirementStep } from "./steps";
+import { FocusField } from "./focus-field";
+import { WizardStep, type WizardParams } from "./wizard/wizard-step";
+import type { FieldKind } from "@/core/setup-fields";
+
+/** Each data step's kind of record, for the wizard. */
+const KIND_OF: Partial<Record<SetupStepId, FieldKind>> = {
+  accounts: "account",
+  income: "income",
+  housing: "housing",
+  cards: "card",
+  loans: "loan",
+  retirement: "retirement",
+  recurring: "recurring",
+  goals: "goal",
+};
+
+const posInt = (v: string | string[] | undefined) => (typeof v === "string" && /^\d{1,9}$/.test(v) && Number(v) > 0 ? Number(v) : undefined);
 
 /** Short names for the step list, and one sentence on what each step is for. */
 const STEP_INFO: Record<SetupStepId, { short: string; intro: string }> = {
@@ -66,6 +84,12 @@ async function SetupContent({ searchParams }: { searchParams: PageProps<"/setup"
   const isReview = step === "review";
   const isSkipped = progress.skipped.includes(step as DataStepId);
   const hasItems = !isReview && progress.counts[step as DataStepId] > 0;
+
+  // The wizard adds records a few questions at a time; Edit (`&edit=`) keeps the full forms.
+  const kind = KIND_OF[step];
+  const wizardOn = kind != null && edit == null && !isSkipped;
+  const params: WizardParams = { item: posInt(sp.item), screen: posInt(sp.screen), done: sp.done === "1", saved: sp.saved === "1" };
+  const wizard = wizardOn ? <WizardStep kind={kind} o={o} progress={progress} params={params} /> : undefined;
 
   return (
     <div className="grid gap-6">
@@ -136,19 +160,43 @@ async function SetupContent({ searchParams }: { searchParams: PageProps<"/setup"
         </div>
       )}
 
-      {step === "accounts" && <AccountsStep o={o} edit={edit} />}
-      {step === "income" && <IncomeStep o={o} edit={edit} />}
-      {step === "housing" && <HousingStep o={o} />}
-      {step === "cards" && <CardsStep o={o} edit={edit} field={field} />}
-      {step === "loans" && <LoansStep o={o} edit={edit} />}
-      {step === "retirement" && <RetirementStep o={o} edit={edit} />}
-      {step === "recurring" && <RecurringStep o={o} edit={edit} />}
-      {step === "goals" && <GoalsStep o={o} edit={edit} />}
+      {step === "accounts" && <AccountsStep o={o} edit={edit} add={wizard} />}
+      {step === "income" && <IncomeStep o={o} edit={edit} add={wizard} />}
+      {step === "housing" && (wizard ?? <HousingStep o={o} />)}
+      {step === "cards" && <CardsStep o={o} edit={edit} field={field} add={wizard} />}
+      {step === "loans" && <LoansStep o={o} edit={edit} add={wizard} />}
+      {step === "retirement" && <RetirementStep o={o} edit={edit} add={wizard} />}
+      {step === "recurring" && <RecurringStep o={o} edit={edit} add={wizard} skippedBills={await loadSkippedCommonBills(db)} />}
+      {step === "goals" && <GoalsStep o={o} edit={edit} add={wizard} />}
       {isReview && <ReviewStep o={o} progress={progress} />}
+      {edit != null && field && <FocusField name={field} within={step === "housing" ? undefined : `item-${edit}`} />}
 
-      {!isReview && (
+      {/* In the wizard each screen has its own buttons: only Back and "doesn't apply" stay here. */}
+      {!isReview && wizardOn && (
+        <div className="flex flex-wrap items-center gap-2 border-t border-slate-200 pt-4 dark:border-slate-800">
+          {prev && (
+            <ButtonLink variant="secondary" href={stepHref(prev.id)}>
+              ← {STEP_INFO[prev.id].short}
+            </ButtonLink>
+          )}
+          {!hasItems && (
+            <>
+              <form action={skipStepAction}>
+                <input type="hidden" name="step" value={step} />
+                <input type="hidden" name="skip" value="1" />
+                <Button variant="ghost">Skip, doesn&apos;t apply</Button>
+              </form>
+              <ButtonLink variant="ghost" href={stepHref(next.id)}>
+                Do this step later →
+              </ButtonLink>
+            </>
+          )}
+        </div>
+      )}
+
+      {!isReview && !wizardOn && (
         <div className="grid gap-3 border-t border-slate-200 pt-4 dark:border-slate-800">
-          <p className="text-sm text-slate-600 dark:text-slate-400">Press the Add button for anything you typed — it isn&apos;t saved until you do.</p>
+          {!isSkipped && <p className="text-sm text-slate-600 dark:text-slate-400">Press Save for anything you changed — it isn&apos;t saved until you do.</p>}
           <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex flex-wrap items-center gap-2">
               {prev && (

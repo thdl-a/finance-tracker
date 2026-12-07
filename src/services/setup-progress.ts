@@ -78,9 +78,9 @@ export interface SetupProgress {
 
 const DATA_STEPS = SETUP_STEPS.map((s) => s.id).filter((id): id is DataStepId => id !== "review");
 
-/** Where a field is filled in: its record's edit form with the field focused. Housing has one form and no edit id. */
+/** Where a field is filled in: its record's full edit form with the field focused (housing has one record: `edit=1`). */
 function fieldHref(kind: FieldKind, step: DataStepId, editKey: number, field: string) {
-  if (kind === "housing") return `/setup?step=${step}`;
+  if (kind === "housing") return `/setup?step=${step}&edit=1&field=${encodeURIComponent(field)}`;
   return `/setup?step=${step}&edit=${editKey}&field=${encodeURIComponent(field)}#item-${editKey}`;
 }
 

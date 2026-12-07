@@ -1,4 +1,5 @@
 import Link from "next/link";
+import type { ReactNode } from "react";
 import {
   addAccountAction,
   addCardAction,
@@ -21,6 +22,7 @@ import { CATEGORIES } from "@/core/categories";
 import { formatDate, today } from "@/core/dates";
 import { formatMoney, formatPct } from "@/core/money";
 import type { Overview } from "@/services/overview";
+import { skipCommonBillAction } from "./actions";
 import { Choice } from "./choice";
 import { UpcomingPaychecks } from "./paychecks";
 import { LoanFields } from "./loan-fields";
@@ -65,7 +67,8 @@ export function nextLabel(r: Overview["recurring"][number], o: Overview) {
   return r.nextChargeOn ? ` · next ${formatDate(next)}` : ` · next ${formatDate(next)} (card due date)`;
 }
 
-type StepProps = { o: Overview; edit?: string };
+/** `add`: the setup wizard, shown in place of the step's own "Add" form (not while editing). */
+type StepProps = { o: Overview; edit?: string; add?: ReactNode };
 
 // ---------------------------------------------------------------- income
 
@@ -169,7 +172,7 @@ function IncomeForm({ income, o }: { income?: Overview["income"][number]; o: Ove
   );
 }
 
-export function IncomeStep({ o, edit }: StepProps) {
+export function IncomeStep({ o, edit, add }: StepProps) {
   const editId = numId(edit);
   const editing = o.income.find((i) => i.id === editId);
   return (
@@ -208,11 +211,12 @@ export function IncomeStep({ o, edit }: StepProps) {
         />
       </Card>
       {!editing && o.income.some((i) => (i.netPerPaycheckCents ?? 0) > 0) && <UpcomingPaychecks income={o.income} />}
-      {!editing && (
-        <Card title="Add income">
-          <IncomeForm o={o} />
-        </Card>
-      )}
+      {!editing &&
+        (add ?? (
+          <Card title="Add income">
+            <IncomeForm o={o} />
+          </Card>
+        ))}
     </div>
   );
 }
@@ -246,7 +250,7 @@ function AccountForm({ account }: { account?: Overview["bankAccounts"][number] }
   );
 }
 
-export function AccountsStep({ o, edit }: StepProps) {
+export function AccountsStep({ o, edit, add }: StepProps) {
   const accountEdit = numId(edit);
   const editingAccount = o.bankAccounts.find((a) => a.id === accountEdit);
   return (
@@ -286,11 +290,12 @@ export function AccountsStep({ o, edit }: StepProps) {
           }))}
         />
       </Card>
-      {!editingAccount && (
-        <Card title="Add account">
-          <AccountForm />
-        </Card>
-      )}
+      {!editingAccount &&
+        (add ?? (
+          <Card title="Add account">
+            <AccountForm />
+          </Card>
+        ))}
     </div>
   );
 }
@@ -317,8 +322,8 @@ function CardForm({ card, o, focusField }: { card?: Overview["cards"][number]; o
           <TextField label="Nickname" name="nickname" defaultValue={nickname} hint="Optional" />
           <TextField label="Last 4 digits" name="last4" required pattern="\d{4}" maxLength={4} inputMode="numeric" defaultValue={card?.last4} />
           <MoneyField label="Current balance" name="balance" required defaultValue={dollars(card?.account.balanceCents)} hint="What you owe right now" />
-          <MoneyField label="Credit limit" name="limit" required defaultValue={dollars(card?.creditLimitCents)} />
-          <PctField label="Interest rate (APR)" name="apr" required defaultValue={pctVal(card?.apr)} hint="On your statement under 'Interest charges'" />
+          <MoneyField label="Credit limit" name="limit" defaultValue={dollars(card?.creditLimitCents)} />
+          <PctField label="Interest rate (APR)" name="apr" defaultValue={pctVal(card?.apr)} hint="On your statement under 'Interest charges'" />
           <TextField
             label="Payment due day"
             name="dueDay"
@@ -409,7 +414,7 @@ function CardForm({ card, o, focusField }: { card?: Overview["cards"][number]; o
 /** A card's facts for its panel. */
 const factsOf = (c: Overview["cards"][number]) => cardFactsFrom(c, c.product, c.account.balanceCents, c.promotions);
 
-export function CardsStep({ o, edit, field }: StepProps & { field?: string }) {
+export function CardsStep({ o, edit, field, add }: StepProps & { field?: string }) {
   const editId = numId(edit);
   const editing = o.cards.find((c) => c.id === editId);
   const now = today();
@@ -422,14 +427,15 @@ export function CardsStep({ o, edit, field }: StepProps & { field?: string }) {
   const soonest = cards.map((c) => ({ c, pay: nextPayment(factsOf(c), now) })).find((x) => x.pay && "dueDate" in x.pay);
   return (
     <div className="grid gap-6">
-      {!editing && (
-        <Card>
-          <Disclosure summary={<span className="text-base font-semibold">＋ Add a card</span>} open={cards.length === 0}>
-            <p className={`mb-4 ${hint}`}>Grab your latest statement: it lists the balance, limit, interest rate (APR), closing date and due date. Only the last 4 digits are stored, never the full card number.</p>
-            <CardForm o={o} />
-          </Disclosure>
-        </Card>
-      )}
+      {!editing &&
+        (add ?? (
+          <Card>
+            <Disclosure summary={<span className="text-base font-semibold">＋ Add a card</span>} open={cards.length === 0}>
+              <p className={`mb-4 ${hint}`}>Grab your latest statement: it lists the balance, limit, interest rate (APR), closing date and due date. Only the last 4 digits are stored, never the full card number.</p>
+              <CardForm o={o} />
+            </Disclosure>
+          </Card>
+        ))}
       {cards.length > 0 && (
         <p className="flex flex-wrap gap-x-5 gap-y-1 text-base">
           <span>
@@ -520,7 +526,7 @@ function LoanForm({ loan }: { loan?: Overview["loans"][number] }) {
   );
 }
 
-export function LoansStep({ o, edit }: StepProps) {
+export function LoansStep({ o, edit, add }: StepProps) {
   const editId = numId(edit);
   const editing = o.loans.find((l) => l.id === editId);
   return (
@@ -549,12 +555,13 @@ export function LoansStep({ o, edit }: StepProps) {
           }))}
         />
       </Card>
-      {!editing && (
-        <Card title="Add loan">
-          <p className={`mb-4 ${hint}`}>One company often holds several loans with different rates. Add each loan separately so payoff dates are accurate.</p>
-          <LoanForm />
-        </Card>
-      )}
+      {!editing &&
+        (add ?? (
+          <Card title="Add loan">
+            <p className={`mb-4 ${hint}`}>One company often holds several loans with different rates. Add each loan separately so payoff dates are accurate.</p>
+            <LoanForm />
+          </Card>
+        ))}
     </div>
   );
 }
@@ -629,7 +636,7 @@ function RetirementForm({ kind, r }: { kind: RetirementKind; r?: Overview["retir
   );
 }
 
-export function RetirementStep({ o, edit }: StepProps) {
+export function RetirementStep({ o, edit, add }: StepProps) {
   const editId = numId(edit);
   const editing = o.retirement.find((r) => r.accountId === editId);
   return (
@@ -674,17 +681,18 @@ export function RetirementStep({ o, edit }: StepProps) {
           }))}
         />
       </Card>
-      {!editing && (
-        <Card title="Add a retirement account">
-          <Choice
-            legend="What kind of account?"
-            options={[
-              { value: "401k", label: "401(k)", content: <RetirementForm kind="401k" /> },
-              { value: "roth_ira", label: "Roth IRA", content: <RetirementForm kind="roth_ira" /> },
-            ]}
-          />
-        </Card>
-      )}
+      {!editing &&
+        (add ?? (
+          <Card title="Add a retirement account">
+            <Choice
+              legend="What kind of account?"
+              options={[
+                { value: "401k", label: "401(k)", content: <RetirementForm kind="401k" /> },
+                { value: "roth_ira", label: "Roth IRA", content: <RetirementForm kind="roth_ira" /> },
+              ]}
+            />
+          </Card>
+        ))}
     </div>
   );
 }
@@ -700,7 +708,7 @@ function RecurringForm({ item, o }: { item?: Overview["recurring"][number]; o: O
       <div className={grid}>
         <TextField label="Name" name="name" required placeholder="Netflix, Rent, Phone…" defaultValue={item?.name} />
         <SelectField label="Type" name="kind" defaultValue={item?.kind ?? "subscription"} options={[["subscription", "Subscription"], ["bill", "Bill"]]} />
-        <MoneyField label="Amount" name="amount" required defaultValue={dollars(item?.amountCents)} />
+        <MoneyField label="Amount" name="amount" defaultValue={dollars(item?.amountCents)} />
         <SelectField label="How often" name="frequency" defaultValue={item?.frequency ?? "monthly"} options={[...FREQUENCY_OPTIONS]} />
         <DateField
           label="Next charge date"
@@ -729,12 +737,12 @@ function RecurringForm({ item, o }: { item?: Overview["recurring"][number]; o: O
   );
 }
 
-export function RecurringStep({ o, edit }: StepProps) {
+export function RecurringStep({ o, edit, add, skippedBills }: StepProps & { skippedBills?: string[] }) {
   const editId = numId(edit);
   const editing = o.recurring.find((r) => r.id === editId);
   return (
     <div className="grid gap-6">
-      {!editing && <BillsChecklist o={o} />}
+      {!editing && <BillsChecklist o={o} skipped={skippedBills} />}
       <Card title="Bills & subscriptions">
         <List
           empty="Anything that charges you on a schedule: rent, phone, streaming, insurance."
@@ -761,46 +769,80 @@ export function RecurringStep({ o, edit }: StepProps) {
           }))}
         />
       </Card>
-      {!editing && (
-        <Card title="Add a bill or subscription">
-          <RecurringForm o={o} />
-        </Card>
-      )}
+      {!editing &&
+        (add ?? (
+          <Card title="Add a bill or subscription">
+            <RecurringForm o={o} />
+          </Card>
+        ))}
     </div>
   );
 }
 
-/** Common bills people forget; each has an inline amount + Add that creates the bill with sensible defaults. */
-function BillsChecklist({ o }: { o: Overview }) {
+/**
+ * Common bills people forget. Each one: type the amount and Add, "Add later" (added without an amount,
+ * listed under Still to add), or "Doesn't apply" (not suggested again; Undo below).
+ */
+function BillsChecklist({ o, skipped = [] }: { o: Overview; skipped?: string[] }) {
   const missing = missingCommonBills(o.recurring);
+  const shown = missing.filter((b) => !skipped.includes(b.key));
+  const hidden = missing.filter((b) => skipped.includes(b.key));
   if (missing.length === 0) return null;
   return (
     <Card title="Did you forget any of these?">
-      <p className={`mb-3 ${hint}`}>
-        Common bills you haven&apos;t added yet. Type the amount and press Add. Skip any that don&apos;t apply (health insurance only if it isn&apos;t already taken out of your pay).
-      </p>
-      <ul className="grid gap-2 sm:grid-cols-2">
-        {missing.map((b) => (
-          <li key={b.key}>
-            <ActionForm action={addRecurringAction} resetOnSuccess className="flex items-center gap-2 text-sm">
-              <input type="hidden" name="name" value={b.name} />
-              <input type="hidden" name="kind" value={b.kind} />
-              <input type="hidden" name="category" value={b.category} />
-              <input type="hidden" name="frequency" value={b.frequency} />
-              <span className="min-w-0 flex-1 truncate" title={b.name}>
-                {b.name}
-              </span>
-              <span className="relative">
-                <span className="pointer-events-none absolute left-2 top-2 text-slate-500 dark:text-slate-400">$</span>
-                <Input name="amount" inputMode="decimal" placeholder="0.00" required aria-label={`${b.name} amount`} className="w-24 pl-5" />
-              </span>
-              <Button variant="secondary" aria-label={`Add ${b.name}`}>
-                Add
-              </Button>
-            </ActionForm>
-          </li>
-        ))}
-      </ul>
+      {shown.length > 0 && (
+        <>
+          <p className={`mb-3 ${hint}`}>Common bills you haven&apos;t added yet. Health insurance only if it isn&apos;t already taken out of your pay.</p>
+          <ul className="divide-y divide-slate-200 dark:divide-slate-800">
+            {shown.map((b) => (
+              <li key={b.key} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-2">
+                <ActionForm action={addRecurringAction} resetOnSuccess className="flex min-w-0 flex-1 basis-80 flex-wrap items-center gap-2 text-sm">
+                  <input type="hidden" name="name" value={b.name} />
+                  <input type="hidden" name="kind" value={b.kind} />
+                  <input type="hidden" name="category" value={b.category} />
+                  <input type="hidden" name="frequency" value={b.frequency} />
+                  <span className="min-w-0 flex-1 basis-32 truncate text-base" title={b.name}>
+                    {b.name}
+                  </span>
+                  <span className="relative">
+                    <span className="pointer-events-none absolute left-2 top-2 text-slate-500 dark:text-slate-400">$</span>
+                    <Input name="amount" inputMode="decimal" placeholder="0.00" required aria-label={`${b.name} amount`} className="w-24 pl-5" />
+                  </span>
+                  <Button variant="secondary" aria-label={`Add ${b.name}`}>
+                    Add
+                  </Button>
+                  <Button variant="ghost" size="sm" name="__later" value="1" formNoValidate aria-label={`${b.name}: add later`}>
+                    Add later
+                  </Button>
+                </ActionForm>
+                <form action={skipCommonBillAction}>
+                  <input type="hidden" name="key" value={b.key} />
+                  <input type="hidden" name="skip" value="1" />
+                  <Button variant="ghost" size="sm" aria-label={`${b.name} doesn't apply`}>
+                    Doesn&apos;t apply
+                  </Button>
+                </form>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {shown.length === 0 && <p className={hint}>You&apos;ve gone through all the common bills.</p>}
+      {hidden.length > 0 && (
+        <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-slate-600 dark:text-slate-400">
+          <span>Doesn&apos;t apply:</span>
+          {hidden.map((b) => (
+            <form key={b.key} action={skipCommonBillAction} className="inline-flex items-center gap-1 rounded-full border border-slate-300 py-0.5 pl-2.5 pr-1 dark:border-slate-700">
+              <input type="hidden" name="key" value={b.key} />
+              <input type="hidden" name="skip" value="0" />
+              {b.name}
+              <button className="rounded-full px-1.5 font-medium underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-blue-600" aria-label={`Undo: ${b.name} doesn't apply`}>
+                Undo
+              </button>
+            </form>
+          ))}
+        </div>
+      )}
     </Card>
   );
 }
@@ -821,7 +863,7 @@ function GoalForm({ goal, o }: { goal?: Overview["goals"][number]; o: Overview }
           defaultValue={goal?.name}
           hint="Your emergency fund is already part of your plan (see its settings), so it doesn't need a goal."
         />
-        <MoneyField label="Target" name="target" required defaultValue={dollars(goal?.targetCents)} />
+        <MoneyField label="Target" name="target" defaultValue={dollars(goal?.targetCents)} />
         <DateField label="Target date" name="targetDate" defaultValue={goal?.targetDate} fromYear={year() - 1} toYear={year() + 40} />
       </div>
       <Disclosure summary="More options" open={Boolean(goal?.linkedAccountId || goal?.monthlyContributionCents)}>
@@ -840,7 +882,7 @@ function GoalForm({ goal, o }: { goal?: Overview["goals"][number]; o: Overview }
   );
 }
 
-export function GoalsStep({ o, edit }: StepProps) {
+export function GoalsStep({ o, edit, add }: StepProps) {
   const editId = numId(edit);
   const editingGoal = o.goals.find((g) => g.id === editId);
   return (
@@ -868,12 +910,13 @@ export function GoalsStep({ o, edit }: StepProps) {
               ) : undefined,
           }))}
         />
-        {!editingGoal && (
+        {!editingGoal && !add && (
           <div className="mt-4">
             <GoalForm o={o} />
           </div>
         )}
       </Card>
+      {!editingGoal && add}
     </div>
   );
 }

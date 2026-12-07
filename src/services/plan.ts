@@ -114,10 +114,11 @@ export async function loadHsa(db: DB, on: ISODate, birthYear?: number | null) {
 // ---------------------------------------------------------------- setup progress
 
 const SKIPPED_KEY = "setup.skipped";
+const SKIPPED_BILLS_KEY = "setup.skippedBills";
 
-/** Setup steps the person marked "doesn't apply to me". */
-export async function loadSkippedSteps(db: DB): Promise<string[]> {
-  const [row] = await db.select().from(appSettings).where(eq(appSettings.key, SKIPPED_KEY));
+/** A list of strings kept as JSON in one app setting. */
+async function loadList(db: DB, key: string): Promise<string[]> {
+  const [row] = await db.select().from(appSettings).where(eq(appSettings.key, key));
   try {
     const v = row ? JSON.parse(row.value) : [];
     return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
@@ -126,15 +127,26 @@ export async function loadSkippedSteps(db: DB): Promise<string[]> {
   }
 }
 
-export async function setStepSkipped(db: DB, step: string, skipped: boolean) {
-  const current = await loadSkippedSteps(db);
-  const next = skipped ? [...new Set([...current, step])] : current.filter((s) => s !== step);
-  const value = JSON.stringify(next);
-  return recordChanges(db, skipped ? `Skipped setup step: ${step}` : `Un-skipped setup step: ${step}`, async (rec) => {
-    const [row] = await rec.tx.select().from(appSettings).where(eq(appSettings.key, SKIPPED_KEY));
-    return row ? rec.update(appSettings, SKIPPED_KEY, { value }) : rec.insert(appSettings, { key: SKIPPED_KEY, value });
+async function setInList(db: DB, key: string, item: string, on: boolean, label: string) {
+  const current = await loadList(db, key);
+  const value = JSON.stringify(on ? [...new Set([...current, item])] : current.filter((s) => s !== item));
+  return recordChanges(db, label, async (rec) => {
+    const [row] = await rec.tx.select().from(appSettings).where(eq(appSettings.key, key));
+    return row ? rec.update(appSettings, key, { value }) : rec.insert(appSettings, { key, value });
   });
 }
+
+/** Setup steps the person marked "doesn't apply to me". */
+export const loadSkippedSteps = (db: DB) => loadList(db, SKIPPED_KEY);
+
+export const setStepSkipped = (db: DB, step: string, skipped: boolean) =>
+  setInList(db, SKIPPED_KEY, step, skipped, skipped ? `Skipped setup step: ${step}` : `Un-skipped setup step: ${step}`);
+
+/** Common bills (core/bills COMMON_BILLS keys) marked "doesn't apply", so setup stops suggesting them. */
+export const loadSkippedCommonBills = (db: DB) => loadList(db, SKIPPED_BILLS_KEY);
+
+export const setCommonBillSkipped = (db: DB, key: string, name: string, skipped: boolean) =>
+  setInList(db, SKIPPED_BILLS_KEY, key, skipped, skipped ? `${name} doesn't apply` : `${name} suggested again`);
 
 // ---------------------------------------------------------------- spending estimate
 

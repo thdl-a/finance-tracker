@@ -45,8 +45,8 @@ export function LoanFields({ defaults = {} }: { defaults?: LoanDefaults }) {
         <SelectField label="Type" name="loanType" value={type} onChange={(e) => setType(e.target.value)} options={[...LOAN_TYPE_OPTIONS]} hint="Pick this first — it decides which questions come next" />
         <TextField label="Name" name="name" required defaultValue={defaults.name} placeholder="e.g. Student loan 1" />
         <MoneyField label="Current balance" name="balance" required defaultValue={defaults.balance} />
-        <PctField label="Interest rate" name="rate" required defaultValue={defaults.rate} hint="Shown on your loan statement" />
-        <MoneyField label="Monthly payment" name="payment" required defaultValue={defaults.payment} />
+        <PctField label="Interest rate" name="rate" defaultValue={defaults.rate} hint="Shown on your loan statement" />
+        <MoneyField label="Monthly payment" name="payment" defaultValue={defaults.payment} />
         <TextField label="Due day" name="dueDay" type="number" min={1} max={31} defaultValue={defaults.dueDay ?? ""} hint="Day of the month it's due, 1–31. Find it on your statement." />
       </div>
 

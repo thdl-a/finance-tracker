@@ -3,7 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireProfile } from "@/server/profile-context";
-import { setStepSkipped } from "@/services/plan";
+import { COMMON_BILLS } from "@/core/bills";
+import { setCommonBillSkipped, setStepSkipped } from "@/services/plan";
 import { SETUP_STEPS } from "@/services/setup-progress";
 
 /**
@@ -19,4 +20,13 @@ export async function skipStepAction(fd: FormData) {
   await setStepSkipped(db, step, skip);
   revalidatePath("/", "layout");
   redirect(`/setup?step=${skip ? SETUP_STEPS[idx + 1].id : step}`);
+}
+
+/** A suggested common bill: "Doesn't apply" (skip = "1") hides it; Undo (skip = "0") suggests it again. Fields: `key`, `skip`. */
+export async function skipCommonBillAction(fd: FormData) {
+  const bill = COMMON_BILLS.find((b) => b.key === fd.get("key"));
+  if (!bill) return;
+  const { db } = await requireProfile();
+  await setCommonBillSkipped(db, bill.key, bill.name, fd.get("skip") !== "0");
+  revalidatePath("/", "layout");
 }

@@ -24,7 +24,7 @@ export async function HousingStep({ o }: { o: Overview }) {
     <ActionForm action={saveHousingAction} className="grid gap-4">
       <input type="hidden" name="mode" value="rent" />
       <div className={grid}>
-        <MoneyField label="Monthly rent" name="rent" required defaultValue={dollars(rent?.monthlyRentCents)} />
+        <MoneyField label="Monthly rent" name="rent" defaultValue={dollars(rent?.monthlyRentCents)} />
         <SelectField label="Paid with" name="paidWithAccountId" options={payFrom} defaultValue={rent?.paidWithAccountId != null ? String(rent.paidWithAccountId) : ""} hint="The account your rent comes out of" />
       </div>
       <Disclosure summary="More options" open={Boolean(rent?.rentersInsuranceMonthlyCents || rent?.leaseEndsOn)}>

@@ -13,6 +13,16 @@ test("bills checklist adds a missing bill and hides it", async ({ page }) => {
   await page.getByLabel("Car registration (yearly) amount").fill("120");
   await page.getByRole("button", { name: "Add Car registration (yearly)" }).click();
   await expect(page.getByLabel("Car registration (yearly) amount")).toHaveCount(0);
+
+  // "Doesn't apply" stops suggesting one; Undo brings it back.
+  await page.getByRole("button", { name: "Gym doesn't apply", exact: true }).click();
+  await expect(page.getByLabel("Gym amount")).toHaveCount(0);
+  await page.getByRole("button", { name: "Undo: Gym doesn't apply" }).click();
+  await expect(page.getByLabel("Gym amount")).toBeVisible();
+  // "Add later" adds it without an amount, to fill in later.
+  await page.getByRole("button", { name: "Water / trash: add later" }).click();
+  await expect(page.getByRole("listitem").filter({ hasText: "Water / trash" }).filter({ hasText: "no amount yet" })).toBeVisible();
+
   await page.goto("/plan-settings");
   await expect(page.getByText(/Save \$10\.00 a month for yearly and quarterly bills/)).toBeVisible();
 });
@@ -43,10 +53,11 @@ test("set a category budget and see progress on Spending", async ({ page }) => {
 test("Roth IRA eligibility inputs show a result on the retirement page", async ({ page }) => {
   await page.goto("/setup?step=retirement");
   await page.getByText("Roth IRA", { exact: true }).click();
-  const roth = page.locator("form", { has: page.getByRole("button", { name: "Add Roth IRA" }) });
-  await roth.getByLabel("Current balance").fill("1000");
-  await roth.getByRole("button", { name: "Add Roth IRA" }).click();
-  await expect(page.getByText("Retirement account saved.")).toBeVisible();
+  await page.getByLabel("Current balance").fill("1000");
+  await page.getByRole("button", { name: "Add retirement account & continue" }).click();
+  await expect(page.getByText("Roth IRA saved.")).toBeVisible();
+  // Left empty, the name comes from the kind of account.
+  await expect(page.getByRole("heading", { name: /^Roth IRA · What goes in/ })).toBeVisible();
 
   await page.goto("/retirement");
   await page.getByLabel("Filing status").selectOption("single");

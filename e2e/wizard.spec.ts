@@ -25,8 +25,8 @@ test("setup: edit an account's minimum balance, skip a step, review, then see th
   await expect(page.getByText(/Step 8 of 9 · Savings goals/)).toBeVisible();
   await page.getByRole("textbox", { name: /^Goal/ }).fill("Vacation");
   await page.getByRole("textbox", { name: /^Target/ }).fill("3000");
-  await page.getByRole("button", { name: "Add goal" }).click();
-  await expect(page.getByText("Goal saved.", { exact: false })).toBeVisible();
+  await page.getByRole("button", { name: "Add goal & continue" }).click();
+  await expect(page.getByText("Vacation saved.")).toBeVisible();
 
   await page.goto("/setup?step=review");
   const goals = page.locator("section", { has: page.getByRole("heading", { name: "Savings goals" }) });

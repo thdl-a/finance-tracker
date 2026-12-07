@@ -161,7 +161,8 @@ export const pct = (fd: FormData, k: string) => {
   if (v === null) return null;
   const n = Number(v.replace(/%$/, ""));
   if (!Number.isFinite(n)) throw new FieldError(`${label(k)}: enter a percentage, like 24.99.`, k);
-  return n / 100;
+  // Rounded so 5.05 is stored as 0.0505, not 0.050499999999999996 (saving a form again leaves it as is).
+  return Number((n / 100).toFixed(10));
 };
 
 export const int = (fd: FormData, k: string) => {
