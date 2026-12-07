@@ -5,7 +5,7 @@ import { loadPlan } from "@/services/plan";
 import { loadSetupProgress } from "@/services/setup-progress";
 import { addDays, formatDate } from "@/core/dates";
 import { formatMoney } from "@/core/money";
-import type { Plan, PlanView } from "@/core/plan";
+import type { Plan, PlanView, RothOutlook } from "@/core/plan";
 import { ButtonLink, Card, cx, Disclosure, Empty, PageHeader } from "@/components/ui";
 import { PageSkeleton } from "@/components/page-skeleton";
 import { DuesList, PeriodPlan } from "./_plan/period";
@@ -123,12 +123,13 @@ async function PlanContent({ searchParams }: { searchParams: PageProps<"/">["sea
 type Progress = Awaited<ReturnType<typeof loadSetupProgress>>;
 
 /** Page-level alerts, most urgent first: money short now (red), 0% ending soon (amber), then setup and accuracy notes (blue). */
-function Alerts({ plan, progress }: { plan: Plan; progress: Progress }) {
+function Alerts({ plan, progress }: { plan: Plan & { rothOutlook: RothOutlook | null }; progress: Progress }) {
+  const roth = plan.rothOutlook;
   const b = plan.beforeNextPay;
   const noSpending = plan.spending.source !== "history" && plan.spending.source !== "override";
   const info = "rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-950 dark:border-blue-900 dark:bg-blue-950 dark:text-blue-100";
   const showSetup = !progress.complete && progress.nextStep;
-  if (!(b.until && b.shortCents > 0) && plan.flags.length === 0 && !showSetup && plan.notes.length === 0 && !noSpending) return null;
+  if (!(b.until && b.shortCents > 0) && plan.flags.length === 0 && !roth && !showSetup && plan.notes.length === 0 && !noSpending) return null;
   return (
     <div className="grid gap-3">
       {b.until && b.shortCents > 0 && (
@@ -145,6 +146,27 @@ function Alerts({ plan, progress }: { plan: Plan; progress: Progress }) {
             ))}
           </ul>
         </div>
+      )}
+      {roth && (
+        <p
+          role="status"
+          className={cx(
+            "rounded-xl border px-4 py-3 text-sm",
+            roth.shortCents > 0
+              ? "border-amber-300 bg-amber-50 text-amber-950 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100"
+              : "border-green-300 bg-green-50 text-green-950 dark:border-green-800 dark:bg-green-950 dark:text-green-100",
+          )}
+        >
+          <span className="font-semibold">
+            {roth.taxYear} Roth IRA: {formatMoney(roth.contributedCents)} of {formatMoney(roth.limitCents)} so far.
+          </span>{" "}
+          {roth.shortCents > 0
+            ? `Following this plan adds ${formatMoney(roth.plannedCents)} by ${formatDate(roth.deadline)}: ${formatMoney(roth.shortCents)} short. Cover the rest from savings or extra pay.`
+            : `On track: this plan fills it on ${formatDate(roth.fullBy)}, before the ${formatDate(roth.deadline)} deadline.`}{" "}
+          <Link className="underline" href="/retirement">
+            Update what you&apos;ve put in
+          </Link>
+        </p>
       )}
       {showSetup && (
         <div className={cx(info, "flex flex-wrap items-center justify-between gap-3")}>

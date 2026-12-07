@@ -237,7 +237,7 @@ describe("priority order: set-asides, the Roth deadline and cheap debt", () => {
     expect(onSchedule(second.steps.find((s) => s.key === "setaside-c1")!.detail)).toBeGreaterThan(fullySaved);
   });
 
-  it("starter fund, costly debt, a Roth year running out, the rest of the fund, then 0% set-asides; debt under the savings rate gets no extra", () => {
+  it("a Roth year running out, starter fund, costly debt, the rest of the fund, then 0% set-asides; debt under the savings rate gets no extra", () => {
     const debts: PlanDebt[] = [
       card({ balanceCents: 300_000, minPaymentCents: 3_000, promoEndsOn: "2027-12-31" }),
       { id: "hi", name: "High", balanceCents: 20_000, apr: 0.25, minPaymentCents: 2_500 },
@@ -256,8 +256,8 @@ describe("priority order: set-asides, the Roth deadline and cheap debt", () => {
       });
     const plan = buildPlan(input(), "paycheck");
     const first = plan.periods[0];
-    expect(first.steps.map((s) => s.key)).toEqual(["emergency-starter", "debt_high-hi", "roth-2026", "emergency", "setaside-c1", "extra"]);
-    expect(first.steps[0].amountCents).toBe(215_500);
+    expect(first.steps.map((s) => s.key)).toEqual(["roth-2026", "emergency-starter", "debt_high-hi", "emergency", "setaside-c1", "extra"]);
+    expect(first.steps[1].amountCents).toBe(215_500);
     expect(first.steps.find((s) => s.key === "roth-2026")!.amountCents).toBe(300_000);
     expect(first.steps.find((s) => s.key === "emergency")!.amountCents).toBe(3 * 215_500 - 215_500);
     expect(plan.cheapDebts.map((d) => d.name)).toEqual(["Car loan"]);

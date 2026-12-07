@@ -7,9 +7,9 @@
  *
  *  1. The full 401(k) employer match (an instant 50–100% return).
  *  2. Checking cushion: the larger of N months of expenses and the bank's fee-free minimum.
- *  3. Starter emergency fund: the first month of expenses in savings.
- *  4. Debts charging more than the expected investment return, highest rate first.
- *  5. A Roth IRA year that's behind schedule with its deadline under 6 months away: all of it.
+ *  3. A Roth IRA year that's behind schedule with its deadline under 6 months away: all of it.
+ *  4. Starter emergency fund: the first month of expenses in savings.
+ *  5. Debts charging more than the expected investment return, highest rate first.
  *  6. The rest of the emergency fund (M months of expenses).
  *  7. 0% offers: the monthly set-aside in savings, so the whole balance can be paid off a month
  *     before the offer ends. Optional; a skipped one raises the later set-asides.
@@ -732,7 +732,32 @@ export function buildPlan(input: PlanInput, view: PlanView, count = 6): Plan {
       cushionGap -= x;
       if (x > 0) steps.push({ key: "cushion", kind: "cushion", label: "Leave in checking (cushion)", amountCents: x, detail: cushionGap > 0 ? `${money(cushionGap)} more to reach ${money(cushionTarget)}.` : `Reaches your ${money(cushionTarget)} cushion.` });
     }
-    // 3. Starter emergency fund: the first month of expenses, before debts and the Roth.
+    // Roth IRA rooms open in this period, oldest tax year first.
+    const roth = input.roth && !input.roth.blockedReason ? input.roth : null;
+    const year = Number(r.start.slice(0, 4));
+    if (roth && !rothRooms.has(year) && roth.yearlyLimitCents != null) rothRooms.set(year, { deadline: `${year + 1}-04-15`, left: roth.yearlyLimitCents });
+    const openRooms = roth ? [...rothRooms.entries()].filter(([, room]) => room.deadline >= r.start).sort(([a], [b]) => a - b) : [];
+    const rothStep = (taxYear: number, room: { deadline: ISODate; left: number }, x: number, why: string) =>
+      steps.push({
+        key: `roth-${taxYear}`,
+        kind: "roth",
+        label: roth!.accountName ? `Put in your Roth IRA (${taxYear})` : `Open a Roth IRA and put in (${taxYear})`,
+        amountCents: x,
+        detail: `${taxYear < year ? `Choose tax year ${taxYear} when you deposit it; it counts until ${formatDate(room.deadline)}. ` : ""}${why} ${money(room.left)} of room left for ${taxYear}.`,
+      });
+    // 3. A Roth year behind an even 12-month schedule, with its deadline under 6 months away: all of it.
+    //    Before the starter fund: Roth contributions can be taken back out any time, so it still works as a backup.
+    for (const [taxYear, room] of openRooms) {
+      const daysLeft = daysBetween(r.start, room.deadline);
+      const limit = roth!.yearlyLimitCents;
+      if (limit == null || room.left <= 0 || daysLeft > ROTH_CATCH_UP_DAYS) continue; // no limit known: can't tell if it's behind
+      const onSchedule = (limit * daysLeft) / 365; // what would be left on an even Apr 16 – Apr 15 spread
+      if (room.left <= onSchedule + Math.max(2_500, limit * 0.01)) continue;
+      const x = take(room.left);
+      room.left -= x;
+      if (x > 0) rothStep(taxYear, room, x, `Room for ${taxYear} closes ${formatDate(room.deadline)}, so it comes before your emergency fund. You can take contributions back out any time if you need them.`);
+    }
+    // 4. Starter emergency fund: the first month of expenses, before debts.
     const starterGap = Math.max(0, starterTarget - (emergencyTarget - emergencyGap));
     if (starterGap > 0) {
       const x = take(starterGap);
@@ -749,35 +774,11 @@ export function buildPlan(input: PlanInput, view: PlanView, count = 6): Plan {
               : `Reaches ${money(starterTarget)}.${starterTarget < emergencyTarget ? ` The rest of your ${money(emergencyTarget)} emergency fund comes later in this list.` : ""}`,
         });
     }
-    // 4. Debts costing more than investing earns.
+    // 5. Debts costing more than investing earns.
     const extraable = live.filter((d) => !d.noExtra && !d.deferred && !(d.zero && !d.zero.paidOff)).sort((a, b) => aprOn(b, r.start) - aprOn(a, r.start) || a.balanceCents - b.balanceCents);
     for (const d of extraable.filter((x) => aprOn(x, r.start) > settings.expectedReturn)) {
       if (extraPaid.has(d.id)) continue;
       payDebt(d, "debt_high", `Extra on ${d.name}`, `${pct(aprOn(d, r.start))} interest is more than the ${pct(settings.expectedReturn)} investing is expected to earn.`);
-    }
-    // Roth IRA rooms open in this period, oldest tax year first.
-    const roth = input.roth && !input.roth.blockedReason ? input.roth : null;
-    const year = Number(r.start.slice(0, 4));
-    if (roth && !rothRooms.has(year) && roth.yearlyLimitCents != null) rothRooms.set(year, { deadline: `${year + 1}-04-15`, left: roth.yearlyLimitCents });
-    const openRooms = roth ? [...rothRooms.entries()].filter(([, room]) => room.deadline >= r.start).sort(([a], [b]) => a - b) : [];
-    const rothStep = (taxYear: number, room: { deadline: ISODate; left: number }, x: number, why: string) =>
-      steps.push({
-        key: `roth-${taxYear}`,
-        kind: "roth",
-        label: roth!.accountName ? `Put in your Roth IRA (${taxYear})` : `Open a Roth IRA and put in (${taxYear})`,
-        amountCents: x,
-        detail: `${taxYear < year ? `Choose tax year ${taxYear} when you deposit it; it counts until ${formatDate(room.deadline)}. ` : ""}${why} ${money(room.left)} of room left for ${taxYear}.`,
-      });
-    // 5. A Roth year behind an even 12-month schedule, with its deadline under 6 months away: all of it.
-    for (const [taxYear, room] of openRooms) {
-      const daysLeft = daysBetween(r.start, room.deadline);
-      const limit = roth!.yearlyLimitCents;
-      if (limit == null || room.left <= 0 || daysLeft > ROTH_CATCH_UP_DAYS) continue; // no limit known: can't tell if it's behind
-      const onSchedule = (limit * daysLeft) / 365; // what would be left on an even Apr 16 – Apr 15 spread
-      if (room.left <= onSchedule + Math.max(2_500, limit * 0.01)) continue;
-      const x = take(room.left);
-      room.left -= x;
-      if (x > 0) rothStep(taxYear, room, x, `Room for ${taxYear} closes ${formatDate(room.deadline)}, so it comes before the rest of your emergency fund.`);
     }
     // 6. The rest of the emergency fund.
     if (emergencyGap > 0) {
@@ -888,5 +889,44 @@ export function buildPlan(input: PlanInput, view: PlanView, count = 6): Plan {
     lowRateDebts: byApr(original.filter((d) => aprOn(d, today) > settings.savingsRate && aprOn(d, today) <= settings.expectedReturn)),
     cheapDebts: byApr(original.filter((d) => aprOn(d, today) <= settings.savingsRate && aprOn(d, today) <= settings.expectedReturn)),
     notes,
+  };
+}
+
+export interface RothOutlook {
+  taxYear: number;
+  deadline: ISODate;
+  limitCents: number;
+  /** Put in so far (the yearly limit less the room left). */
+  contributedCents: number;
+  /** What following the plan puts in by the deadline (never more than the room). */
+  plannedCents: number;
+  shortCents: number;
+  /** Payday of the deposit that fills it, if the plan does. */
+  fullBy: ISODate | null;
+}
+
+/** The Roth year closing soonest: what you've put in and what following the plan adds by its deadline. */
+export function rothOutlook(input: PlanInput): RothOutlook | null {
+  const roth = input.roth;
+  if (!roth || roth.blockedReason || roth.yearlyLimitCents == null) return null;
+  const room = roth.rooms.filter((r) => r.roomLeftCents > 0 && r.deadline >= input.today).sort((a, b) => a.deadline.localeCompare(b.deadline))[0];
+  if (!room) return null;
+  // Enough paychecks to reach the deadline even when paid weekly.
+  const plan = buildPlan(input, "paycheck", Math.min(60, Math.ceil(daysBetween(input.today, room.deadline) / 7) + 2));
+  let planned = 0;
+  let fullBy: ISODate | null = null;
+  for (const p of plan.periods) {
+    if (p.start > room.deadline) break;
+    planned += p.steps.filter((s) => s.key === `roth-${room.taxYear}`).reduce((t, s) => t + s.amountCents, 0);
+    if (!fullBy && planned >= room.roomLeftCents) fullBy = p.start;
+  }
+  return {
+    taxYear: room.taxYear,
+    deadline: room.deadline,
+    limitCents: roth.yearlyLimitCents,
+    contributedCents: Math.max(0, roth.yearlyLimitCents - room.roomLeftCents),
+    plannedCents: Math.min(planned, room.roomLeftCents),
+    shortCents: Math.max(0, room.roomLeftCents - planned),
+    fullBy,
   };
 }

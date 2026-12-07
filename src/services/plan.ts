@@ -7,7 +7,7 @@ import { appSettings, cardPromotions, categoryBudgets, incomeChanges, incomeSour
 import { containsWord, setAside } from "@/core/bills";
 import { addDays, addMonths, advance, formatDate, formatMonth, nextDayOfMonth, rollForward, today as todayFn, type Frequency, type ISODate } from "@/core/dates";
 import { formatMoney } from "@/core/money";
-import { buildPlan, DEFAULT_PLAN_SETTINGS, paycheckOn, regularNetOn, type PlanIncome, type PlanInput, type PlanScheduled, type PlanSettings, type PlanView } from "@/core/plan";
+import { buildPlan, DEFAULT_PLAN_SETTINGS, paycheckOn, rothOutlook, regularNetOn, type PlanIncome, type PlanInput, type PlanScheduled, type PlanSettings, type PlanView } from "@/core/plan";
 import { cardMinimumDue, extraPaymentFor, nextStatementAfter, splitPaymentCents, statementPayment } from "@/core/statements";
 import { buildDebts } from "./debt";
 import { loadOverview } from "./overview";
@@ -426,7 +426,7 @@ export async function loadPlanInput(db: DB, opts: { today?: ISODate; birthYear?:
 
 export async function loadPlan(db: DB, view: PlanView, opts: { today?: ISODate; birthYear?: number | null } = {}) {
   const input = await loadPlanInput(db, opts);
-  return buildPlan(input, view);
+  return { ...buildPlan(input, view), rothOutlook: rothOutlook(input) };
 }
 
 /** Monthly amount to put aside for bills that don't come every month, and the next one due. */

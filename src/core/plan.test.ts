@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildPlan, DEFAULT_PLAN_SETTINGS, duesBetween, payEvents, type PlanInput } from "./plan";
+import { buildPlan, DEFAULT_PLAN_SETTINGS, duesBetween, payEvents, rothOutlook, type PlanInput } from "./plan";
 
 const base = (over: Partial<PlanInput> = {}): PlanInput => ({
   today: "2026-12-05",
@@ -109,9 +109,10 @@ describe("buildPlan", () => {
 
   it("debts under the expected return come after the Roth; raising the expected return moves debts after investing", () => {
     const debts = [{ id: "sl", name: "Student loan", balanceCents: 2_000_000, apr: 0.065, minPaymentCents: 20_000 }];
-    const roth = { accountName: "Roth", rooms: [{ taxYear: 2026, deadline: "2027-04-15", roomLeftCents: 750_000 }], yearlyLimitCents: 750_000 };
+    // on schedule (not a catch-up), so the Roth takes its even share
+    const roth = { accountName: "Roth", rooms: [{ taxYear: 2026, deadline: "2027-04-15", roomLeftCents: 200_000 }], yearlyLimitCents: 750_000 };
     const at75 = buildPlan(base({ debts, roth }), "paycheck").periods[0];
-    expect(at75.steps.map((s) => s.kind)).toEqual(["roth"]);
+    expect(at75.steps.map((s) => s.kind)).toEqual(["roth", "debt_low"]);
     const at5 = buildPlan(base({ debts, roth, settings: { ...DEFAULT_PLAN_SETTINGS, expectedReturn: 0.05 } }), "paycheck").periods[0];
     expect(at5.steps.map((s) => s.kind)).toEqual(["debt_high"]);
   });
@@ -184,5 +185,21 @@ describe("savings goals", () => {
     const kinds = plan.periods[0].steps.map((s) => s.key);
     expect(kinds).toEqual(["goal-Trip", "extra"]);
     expect(plan.notes.join(" ")).toMatch(/isn't counted twice/);
+  });
+});
+
+describe("Roth outlook", () => {
+  const roth = { accountName: "Roth", rooms: [{ taxYear: 2026, deadline: "2027-04-15", roomLeftCents: 750_000 }], yearlyLimitCents: 750_000 };
+  it("says when the plan fills the closing year, or how short it ends up by the deadline", () => {
+    const onTrack = rothOutlook(base({ roth }))!;
+    expect(onTrack).toMatchObject({ taxYear: 2026, deadline: "2027-04-15", limitCents: 750_000, contributedCents: 0, plannedCents: 750_000, shortCents: 0 });
+    expect(onTrack.fullBy! <= "2027-04-15").toBe(true);
+
+    const tight = rothOutlook(base({ roth, bills: [{ name: "Rent", amountCents: 330_000, frequency: "monthly" }] }))!;
+    expect(tight.fullBy).toBeNull();
+    expect(tight.shortCents).toBeGreaterThan(0);
+    expect(tight.plannedCents + tight.shortCents).toBe(750_000);
+
+    expect(rothOutlook(base({ roth: { ...roth, rooms: [{ ...roth.rooms[0], roomLeftCents: 0 }] } }))).toBeNull();
   });
 });
