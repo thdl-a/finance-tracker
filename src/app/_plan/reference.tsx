@@ -36,14 +36,14 @@ export function HowItDecides({ plan }: { plan: Plan }) {
           {plan.cushion.fromMinimum ? `, raised to your bank's ${formatMoney(plan.cushion.minBalanceCents)} minimum` : ""} = {formatMoney(plan.cushion.targetCents)}. You have {formatMoney(plan.cushion.balanceCents)}.
         </li>
         <li>
+          <strong>A Roth IRA year that&apos;s running out</strong>: when its deadline is under 6 months away and it&apos;s behind schedule, it gets everything until it&apos;s full. You can take contributions back out any time, so it still works as a backup.
+        </li>
+        <li>
           <strong>Starter emergency fund</strong>: the first {months(Math.min(STARTER_EMERGENCY_MONTHS, s.emergencyMonths))} of expenses in savings.
         </li>
         <li>
           <strong>Debts charging more than {formatPct(s.expectedReturn)}</strong> (what investing is expected to earn), highest rate first
           {plan.highRateDebts.length ? `: ${debts(plan.highRateDebts)}` : ": none right now"}.
-        </li>
-        <li>
-          <strong>A Roth IRA year that&apos;s running out</strong>: when its deadline is under 6 months away and it&apos;s behind schedule, it gets everything until it&apos;s full.
         </li>
         <li>
           <strong>The rest of the emergency fund</strong>: {months(s.emergencyMonths)} of expenses = {formatMoney(plan.emergency.targetCents)}. You have {formatMoney(plan.emergency.balanceCents)}.
@@ -58,7 +58,10 @@ export function HowItDecides({ plan }: { plan: Plan }) {
           <strong>Roth IRA</strong>, spread evenly from Apr 16 to each year&apos;s Apr 15 deadline.
         </li>
         <li>
-          <strong>More 401(k)</strong>, up to the yearly limit (set at work).
+          <strong>More 401(k)</strong> (set at work), until your 401(k) and Roth IRA together reach {formatPct(s.retirementPct)} of your pre-tax pay, or the 401(k) limit.
+        </li>
+        <li>
+          <strong>HSA</strong>, up to the yearly limit, if you have one (it needs a high-deductible health plan). Add it in Setup, then enter your coverage on the Retirement page.
         </li>
         <li>
           <strong>Debts charging {formatPct(s.savingsRate)}–{formatPct(s.expectedReturn)}</strong>

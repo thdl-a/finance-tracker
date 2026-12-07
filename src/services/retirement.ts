@@ -8,7 +8,7 @@ import { catchUpEligibility, openIraTaxYears, contributionRoom, employerMatchAnn
 import { monthsBetween, PERIODS_PER_YEAR, today, type Frequency } from "@/core/dates";
 import { loadOverview } from "./overview";
 
-export type LimitKind = "401k_employee" | "401k_catchup" | "401k_catchup_60_63" | "ira" | "ira_catchup";
+export type LimitKind = "401k_employee" | "401k_catchup" | "401k_catchup_60_63" | "ira" | "ira_catchup" | "hsa_self" | "hsa_family";
 export interface LimitRow {
   year: number;
   kind: string;

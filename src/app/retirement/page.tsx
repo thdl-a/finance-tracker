@@ -23,6 +23,7 @@ import {
 } from "@/app/actions/retirement";
 import { MoneyField, SelectField } from "@/components/field";
 import { ProjectionChart } from "./projection-chart";
+import { HsaCard } from "./hsa-card";
 import { PageSkeleton } from "@/components/page-skeleton";
 
 export default function RetirementPage() {
@@ -213,6 +214,9 @@ async function Retirement() {
           No retirement accounts yet. If your job offers a 401(k), or you have
           an IRA, add it in Setup. No account yet? That&apos;s OK.
         </Empty>
+        <div className="mt-6">
+          <HsaCard db={db} birthYear={profile.birthYear} />
+        </div>
       </>
     );
   }
@@ -569,6 +573,8 @@ async function Retirement() {
             ),
           )}
         </div>
+
+        <HsaCard db={db} birthYear={profile.birthYear} />
 
         <ProjectionChart seeds={v.projectionSeeds} now={v.now} />
         <p className="text-xs text-slate-500 dark:text-slate-400">

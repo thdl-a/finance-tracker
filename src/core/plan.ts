@@ -15,9 +15,10 @@
  *     before the offer ends. Optional; a skipped one raises the later set-asides.
  *  8. Your own savings goals.
  *  9. Roth IRA, spread evenly over the 12 months before each year's deadline (Apr 16 – Apr 15).
- *  10. More 401(k), up to the yearly limit.
- *  11. Debts charging more than savings pays but no more than the expected return.
- *  12. Anything left: extra savings. Debts charging no more than savings pays only get their minimum.
+ *  10. More 401(k), until it and the Roth IRA reach the retirement share of pre-tax pay (or the 401(k) limit).
+ *  11. HSA (with a high-deductible health plan), spread to the yearly limit by Dec 31.
+ *  12. Debts charging more than savings pays but no more than the expected return.
+ *  13. Anything left: extra savings. Debts charging no more than savings pays only get their minimum.
  *
  * Fixed costs scale with each paycheck's share of monthly take-home pay, so a year of paychecks covers
  * a year of costs. Debts are simulated forward (interest, minimums, extra payments), so a debt paid
@@ -37,6 +38,8 @@ export interface PlanSettings {
   emergencyMonths: number;
   /** Yearly interest your savings account pays; debts charging this or less never get extra payments. */
   savingsRate: number;
+  /** Share of pre-tax pay to save for retirement, your 401(k) and Roth IRA together; the plan stops adding to the 401(k) there. */
+  retirementPct: number;
   /** Your own monthly everyday-spending figure; null = estimate it. */
   spendingMonthlyCents: number | null;
 }
@@ -46,6 +49,7 @@ export const DEFAULT_PLAN_SETTINGS: PlanSettings = {
   cushionMonths: 1,
   emergencyMonths: 3,
   savingsRate: 0.04,
+  retirementPct: 0.2,
   spendingMonthlyCents: null,
 };
 
@@ -173,7 +177,20 @@ export interface PlanInput {
   savings: { balanceCents: number; minBalanceCents: number; count: number };
   goals: { name: string; monthlyCents: number }[];
   match: null | { accountName: string; currentPct: number; targetPct: number; monthlyCostCents: number; missedAnnualCents: number };
-  k401: null | { accountName: string; extraMonthlyRoomCents: number };
+  k401: null | {
+    accountName: string;
+    extraMonthlyRoomCents: number;
+    /** Set when the room is cut to reach this share of pre-tax pay (401(k) and Roth IRA together), not the 401(k) limit. */
+    cappedAtPct?: number;
+  };
+  /** A health savings account (needs a high-deductible health plan). */
+  hsa?: null | {
+    accountName: string;
+    /** Open tax years (the previous one until Apr 15) with room left. */
+    rooms: { taxYear: number; deadline: ISODate; roomLeftCents: number }[];
+    /** Limit by year for later years; a year not listed uses the latest one before it. */
+    yearlyLimits: Record<number, number>;
+  };
   roth: null | {
     accountName: string | null;
     /** Open tax years, oldest first, with room left. */
@@ -195,7 +212,7 @@ export interface PlanLine {
   /** What makes up this line (bills, minimums), each at its full amount. */
   items?: { label: string; amountCents: number; detail?: string }[];
 }
-export type StepKind = "match" | "cushion" | "emergency" | "goal" | "debt_high" | "roth" | "setaside" | "k401" | "debt_low" | "extra";
+export type StepKind = "match" | "cushion" | "emergency" | "goal" | "debt_high" | "roth" | "setaside" | "k401" | "hsa" | "debt_low" | "extra";
 export interface PlanStep extends PlanLine {
   kind: StepKind;
   /** Done through payroll at work, not by moving money from this paycheck. */
@@ -601,6 +618,13 @@ export function buildPlan(input: PlanInput, view: PlanView, count = 6): Plan {
   // Roth room by tax year; a later year's room is the yearly limit, spread from Apr 16 to its Apr 15 deadline (step 9).
   const rothRooms = new Map<number, { deadline: ISODate; left: number }>();
   for (const r of input.roth?.rooms ?? []) rothRooms.set(r.taxYear, { deadline: r.deadline, left: Math.max(0, r.roomLeftCents) });
+  // HSA room by tax year, used up as the periods go.
+  const hsaRooms = new Map<number, { deadline: ISODate; left: number }>();
+  for (const h of input.hsa?.rooms ?? []) hsaRooms.set(h.taxYear, { deadline: h.deadline, left: Math.max(0, h.roomLeftCents) });
+  const hsaLimitFor = (y: number) => {
+    const known = Object.keys(input.hsa?.yearlyLimits ?? {}).map(Number).filter((k) => k <= y);
+    return known.length ? input.hsa!.yearlyLimits[Math.max(...known)] : null;
+  };
 
   // Periods.
   type Raw = { key: string; label: string; start: ISODate; end: ISODate; parts: (typeof events)[number]["parts"]; share: number };
@@ -813,17 +837,48 @@ export function buildPlan(input: PlanInput, view: PlanView, count = 6): Plan {
       room.left -= x;
       if (x > 0) rothStep(taxYear, room, x, `Spread evenly from ${formatDate(opens, { year: false })} to ${formatDate(room.deadline)}.`);
     }
-    // 10. More 401(k).
+    // 10. More 401(k), up to the retirement share of pay (Roth IRA included) or the 401(k) limit.
     if (input.k401 && input.k401.extraMonthlyRoomCents > 0) {
       const x = take(input.k401.extraMonthlyRoomCents * f);
-      if (x > 0) steps.push({ key: "k401", kind: "k401", payroll: true, label: "Raise your 401(k) a bit more", amountCents: x, detail: "Change it with your employer so it comes out of your pay. Until then, keep this in savings." });
+      const cap = input.k401.cappedAtPct;
+      if (x > 0)
+        steps.push({
+          key: "k401",
+          kind: "k401",
+          payroll: true,
+          label: "Raise your 401(k) a bit more",
+          amountCents: x,
+          detail: `${cap != null ? `${x >= Math.round(input.k401.extraMonthlyRoomCents * f) ? "Brings" : "Goes toward bringing"} your 401(k), with a full Roth IRA, to ${pct(cap)} of your pre-tax pay. ` : ""}Change it with your employer so it comes out of your pay. Until then, keep this in savings.`,
+        });
     }
-    // 11. Debts costing more than savings pays but less than investing earns. Cheaper ones get only their minimum.
+    // 11. HSA: each tax year's room spread to fill it by Dec 31; anything left after that by its Apr 15 deadline.
+    if (input.hsa) {
+      const lim = hsaLimitFor(year);
+      if (!hsaRooms.has(year) && lim != null) hsaRooms.set(year, { deadline: `${year + 1}-04-15`, left: lim });
+      for (const [taxYear, room] of [...hsaRooms.entries()].filter(([, h]) => h.left > 0 && h.deadline >= r.start).sort(([a], [b]) => a - b)) {
+        const yearEnd = `${taxYear + 1}-01-01`;
+        const target = r.start < yearEnd ? yearEnd : addDays(room.deadline, 1);
+        const share = r.end >= target ? 1 : Math.min(1, daysBetween(r.start, r.end) / Math.max(1, daysBetween(r.start, target)));
+        const x = take(Math.ceil(room.left * share));
+        room.left -= x;
+        if (x <= 0) continue;
+        const prior = taxYear < year;
+        steps.push({
+          key: `hsa-${taxYear}`,
+          kind: "hsa",
+          payroll: !prior,
+          label: `Put in your HSA (${taxYear})`,
+          amountCents: x,
+          detail: `${prior ? `Deposit it yourself and choose tax year ${taxYear}; it counts until ${formatDate(room.deadline)}.` : "Set it up through payroll at work if you can (it skips payroll taxes); until then, or if your employer doesn't offer it, deposit it yourself and deduct it at tax time."} ${money(room.left)} of room left for ${taxYear}.`,
+        });
+      }
+    }
+    // 12. Debts costing more than savings pays but less than investing earns. Cheaper ones get only their minimum.
     for (const d of extraable.filter((x) => aprOn(x, r.start) <= settings.expectedReturn && aprOn(x, r.start) > settings.savingsRate)) {
       if (extraPaid.has(d.id)) continue;
       payDebt(d, "debt_low", `Extra on ${d.name}`, `${pct(aprOn(d, r.start))} interest is less than investing is expected to earn, so this comes after investing.`);
     }
-    // 12. The rest.
+    // 13. The rest.
     if (spare > 0) steps.push({ key: "extra", kind: "extra", label: "Extra savings", amountCents: take(spare), detail: "Everything above is covered. Keep it in savings, or spend some on something you've planned." });
 
     // Move debts forward through the period: paid on payday, then interest on what's left.

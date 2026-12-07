@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildPlan, DEFAULT_PLAN_SETTINGS, duesBetween, payEvents, rothOutlook, type PlanInput } from "./plan";
+import { daysBetween } from "./dates";
 
 const base = (over: Partial<PlanInput> = {}): PlanInput => ({
   today: "2026-12-05",
@@ -201,5 +202,47 @@ describe("Roth outlook", () => {
     expect(tight.plannedCents + tight.shortCents).toBe(750_000);
 
     expect(rothOutlook(base({ roth: { ...roth, rooms: [{ ...roth.rooms[0], roomLeftCents: 0 }] } }))).toBeNull();
+  });
+});
+
+describe("retirement share and HSA", () => {
+  it("the 401(k) step says it stops at the retirement share; the HSA fills this year's room by Dec 31, then next year's limit", () => {
+    const plan = buildPlan(
+      base({
+        checking: { balanceCents: 1_000_000, minBalanceCents: 0, count: 1 },
+        k401: { accountName: "401k", extraMonthlyRoomCents: 62_500, cappedAtPct: 0.2 },
+        hsa: { accountName: "HSA", rooms: [{ taxYear: 2026, deadline: "2027-04-15", roomLeftCents: 40_000 }], yearlyLimits: { 2026: 440_000, 2027: 450_000 } },
+      }),
+      "paycheck",
+    );
+    const [dec11, dec24, jan8] = plan.periods;
+    expect(dec11.steps.map((s) => s.kind)).toEqual(["k401", "hsa", "extra"]);
+    expect(dec11.steps.find((s) => s.kind === "k401")!.detail).toContain("Brings your 401(k), with a full Roth IRA, to 20% of your pre-tax pay");
+    // Dec 11 – Dec 24 is 13 of the 21 days left in 2026; the Dec 24 paycheck runs past Jan 1, so it takes the rest
+    const first = dec11.steps.find((s) => s.kind === "hsa")!;
+    expect(first.amountCents).toBe(Math.ceil((40_000 * 13) / 21));
+    expect(dec24.steps.find((s) => s.kind === "hsa")!.amountCents).toBe(40_000 - first.amountCents);
+    const jan = jan8.steps.find((s) => s.kind === "hsa")!;
+    expect(jan.label).toBe("Put in your HSA (2027)");
+    expect(jan.amountCents).toBe(Math.ceil((450_000 * 14) / 358)); // next year's own limit, over Jan 8 – Dec 31
+    expect(jan.payroll).toBe(true);
+
+    // Early in the year, last year's room left over is still open until Apr 15: deposit it yourself for that tax year.
+    const early = buildPlan(
+      base({
+        today: "2027-01-05",
+        checking: { balanceCents: 1_000_000, minBalanceCents: 0, count: 1 },
+        hsa: { accountName: "HSA", rooms: [{ taxYear: 2026, deadline: "2027-04-15", roomLeftCents: 30_000 }, { taxYear: 2027, deadline: "2028-04-15", roomLeftCents: 450_000 }], yearlyLimits: { 2026: 440_000, 2027: 450_000 } },
+      }),
+      "paycheck",
+    ).periods[0];
+    const prior = early.steps.find((s) => s.key === "hsa-2026")!;
+    expect(prior.payroll).toBe(false);
+    expect(prior.detail).toContain("choose tax year 2026");
+    expect(prior.amountCents).toBe(Math.ceil((30_000 * daysBetween(early.start, early.end)) / daysBetween(early.start, "2027-04-16")));
+    expect(early.steps.some((s) => s.key === "hsa-2027")).toBe(true);
+
+    const none = buildPlan(base({ checking: { balanceCents: 1_000_000, minBalanceCents: 0, count: 1 }, hsa: null }), "paycheck");
+    expect(none.periods.flatMap((p) => p.steps).some((s) => s.kind === "hsa")).toBe(false);
   });
 });

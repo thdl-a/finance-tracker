@@ -27,6 +27,7 @@ export async function savePlanSettingsAction(_: ActionState, fd: FormData): Prom
       cushionMonths: months("cushionMonths"),
       emergencyMonths: months("emergencyMonths"),
       savingsRate: savingsRate(),
+      retirementPct: required(pct(fd, "retirementPct"), "retirementPct"),
       spendingMonthlyCents: money(fd, "spendingMonthly"),
     });
   } catch (err) {

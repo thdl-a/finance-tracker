@@ -3,7 +3,8 @@ import { and, eq, gte, lt } from "drizzle-orm";
 import { z } from "zod";
 import type { DB } from "@/db/client";
 import { recordChanges } from "@/db/history";
-import { appSettings, cardPromotions, categoryBudgets, incomeChanges, incomeSources, paycheckAdjustments, transactions } from "@/db/schema";
+import { accounts, appSettings, cardPromotions, categoryBudgets, incomeChanges, incomeSources, paycheckAdjustments, transactions, yearlyLimits } from "@/db/schema";
+import { openIraTaxYears } from "@/core/retirement";
 import { containsWord, setAside } from "@/core/bills";
 import { addDays, addMonths, advance, formatDate, formatMonth, nextDayOfMonth, rollForward, today as todayFn, type Frequency, type ISODate } from "@/core/dates";
 import { formatMoney } from "@/core/money";
@@ -11,7 +12,7 @@ import { buildPlan, DEFAULT_PLAN_SETTINGS, paycheckOn, rothOutlook, regularNetOn
 import { cardMinimumDue, extraPaymentFor, nextStatementAfter, splitPaymentCents, statementPayment } from "@/core/statements";
 import { buildDebts } from "./debt";
 import { loadOverview } from "./overview";
-import { loadRetirement } from "./retirement";
+import { loadRetirement, resolveLimit } from "./retirement";
 
 // ---------------------------------------------------------------- settings
 
@@ -22,6 +23,7 @@ export const PlanSettingsInput = z.object({
   cushionMonths: z.number().min(0).max(12),
   emergencyMonths: z.number().min(0).max(24),
   savingsRate: z.number().min(0).max(0.2).default(DEFAULT_PLAN_SETTINGS.savingsRate),
+  retirementPct: z.number().min(0).max(0.9).default(DEFAULT_PLAN_SETTINGS.retirementPct),
   spendingMonthlyCents: z.number().int().min(0).nullable(),
 });
 
@@ -42,6 +44,70 @@ export async function savePlanSettings(db: DB, input: z.input<typeof PlanSetting
     const [row] = await rec.tx.select().from(appSettings).where(eq(appSettings.key, SETTINGS_KEY));
     return row ? rec.update(appSettings, SETTINGS_KEY, { value }) : rec.insert(appSettings, { key: SETTINGS_KEY, value });
   });
+}
+
+// ---------------------------------------------------------------- HSA
+
+const HSA_KEY = "hsa.settings";
+/** Extra HSA room from age 55 (set by law, not indexed). */
+const HSA_CATCH_UP_CENTS = 100_000;
+
+export const HsaSettingsInput = z.object({
+  coverage: z.enum(["self", "family"]),
+  /** Put in so far per tax year (you and your employer), e.g. { "2026": 120000 }. */
+  contributed: z.record(z.string().regex(/^\d{4}$/), z.number().int().min(0)),
+});
+export type HsaSettings = z.infer<typeof HsaSettingsInput>;
+
+export async function loadHsaSettings(db: DB): Promise<HsaSettings> {
+  const [row] = await db.select().from(appSettings).where(eq(appSettings.key, HSA_KEY));
+  try {
+    if (row) return HsaSettingsInput.parse(JSON.parse(row.value));
+  } catch {
+    /* fall through to the default */
+  }
+  return { coverage: "self", contributed: {} };
+}
+
+export async function saveHsaSettings(db: DB, input: z.input<typeof HsaSettingsInput>) {
+  const value = JSON.stringify(HsaSettingsInput.parse(input));
+  return recordChanges(db, "Changed HSA settings", async (rec) => {
+    const [row] = await rec.tx.select().from(appSettings).where(eq(appSettings.key, HSA_KEY));
+    return row ? rec.update(appSettings, HSA_KEY, { value }) : rec.insert(appSettings, { key: HSA_KEY, value });
+  });
+}
+
+export interface HsaYear {
+  taxYear: number;
+  deadline: ISODate;
+  /** Limit for the coverage, with the age-55 catch-up; null when it isn't in the app. */
+  limitCents: number | null;
+  contributedCents: number;
+  /** Shown when the limit comes from an earlier year. */
+  note: string | null;
+}
+
+/** Limit for one tax year: the coverage's IRS limit, plus $1,000 from the year you turn 55. */
+function hsaLimit(limitRows: (typeof yearlyLimits.$inferSelect)[], coverage: HsaSettings["coverage"], taxYear: number, birthYear: number | null | undefined) {
+  const l = resolveLimit(limitRows, coverage === "family" ? "hsa_family" : "hsa_self", taxYear);
+  const catchUp = birthYear != null && taxYear - birthYear >= 55 ? HSA_CATCH_UP_CENTS : 0;
+  return { amountCents: l.amountCents == null ? null : l.amountCents + catchUp, note: l.amountCents != null && l.year !== taxYear ? `using the ${l.year} limit until the ${taxYear} limit is added` : null };
+}
+
+/** The HSA, if there is one: each open tax year (the previous one stays open until Apr 15) with its limit and what's in. */
+export async function loadHsa(db: DB, on: ISODate, birthYear?: number | null) {
+  const [[account], settings, limitRows] = await Promise.all([
+    db.select().from(accounts).where(and(eq(accounts.type, "hsa"), eq(accounts.archived, false))),
+    loadHsaSettings(db),
+    db.select().from(yearlyLimits),
+  ]);
+  if (!account) return null;
+  const years: HsaYear[] = openIraTaxYears(on).map(({ taxYear, deadline }) => {
+    const l = hsaLimit(limitRows, settings.coverage, taxYear, birthYear);
+    return { taxYear, deadline, limitCents: l.amountCents, contributedCents: settings.contributed[String(taxYear)] ?? 0, note: l.note };
+  });
+  const next = Number(on.slice(0, 4)) + 1;
+  return { account, settings, years, nextYearLimitCents: hsaLimit(limitRows, settings.coverage, next, birthYear).amountCents, nextYear: next };
 }
 
 // ---------------------------------------------------------------- setup progress
@@ -368,16 +434,14 @@ export async function loadPlanInput(db: DB, opts: { today?: ISODate; birthYear?:
   const k = ret.k401[0];
   let match: PlanInput["match"] = null;
   let k401: PlanInput["k401"] = null;
+  let k401Planned: number | null = null;
   if (k && gross > 0) {
     const current = k.plan.employeePct;
     const target = k.plan.pctForFullMatch;
     if (!k.plan.fullMatch && target > current) {
       match = { accountName: k.account.name, currentPct: current, targetPct: target, monthlyCostCents: Math.round(((target - current) * gross) / 12), missedAnnualCents: k.plan.missedMatchCents };
     }
-    if (ret.limit401k.amountCents != null) {
-      const planned = Math.max(k.plan.employeeAnnualCents, Math.round(Math.max(current, target) * gross));
-      k401 = { accountName: k.account.name, extraMonthlyRoomCents: Math.max(0, Math.round((ret.limit401k.amountCents - planned) / 12)) };
-    }
+    if (ret.limit401k.amountCents != null) k401Planned = Math.max(k.plan.employeeAnnualCents, Math.round(Math.max(current, target) * gross));
   }
   const r = ret.roth[0];
   const elig = ret.eligibility.result;
@@ -394,6 +458,34 @@ export async function loadPlanInput(db: DB, opts: { today?: ISODate; birthYear?:
   }
   if (roth && elig?.status === "none") {
     roth.blockedReason = `Your income is over the Roth IRA limit for ${ret.year}, so the plan skips it. A "backdoor" Roth is one way around this; ask a tax professional.`;
+  }
+  // More 401(k): up to its limit, but only until it and the Roth IRA reach the retirement share of pre-tax pay.
+  if (k && k401Planned != null && ret.limit401k.amountCents != null) {
+    const limitRoom = Math.max(0, ret.limit401k.amountCents - k401Planned);
+    const rothYearly = roth && !roth.blockedReason ? (roth.yearlyLimitCents ?? 0) : 0;
+    const shareRoom = Math.max(0, Math.round(settings.retirementPct * gross) - k401Planned - rothYearly);
+    const room = Math.min(limitRoom, shareRoom);
+    k401 = { accountName: k.account.name, extraMonthlyRoomCents: Math.round(room / 12), ...(shareRoom < limitRoom ? { cappedAtPct: settings.retirementPct } : {}) };
+  }
+  // HSA: only with an HSA account. Each open tax year's room, and next year's limit for the periods after Jan 1.
+  const hsaView = await loadHsa(db, today, opts.birthYear);
+  let hsa: PlanInput["hsa"] = null;
+  if (hsaView) {
+    const thisYear = Number(today.slice(0, 4));
+    const current = hsaView.years.find((y) => y.taxYear === thisYear)!;
+    if (current.limitCents == null) notes.push(`The ${thisYear} HSA limit isn't in the app yet, so the plan leaves your HSA out.`);
+    else {
+      const yearlyLimits: Record<number, number> = {};
+      for (const y of hsaView.years) if (y.limitCents != null) yearlyLimits[y.taxYear] = y.limitCents;
+      if (hsaView.nextYearLimitCents != null) yearlyLimits[hsaView.nextYear] = hsaView.nextYearLimitCents;
+      hsa = {
+        accountName: hsaView.account.name,
+        rooms: hsaView.years.filter((y) => y.limitCents != null).map((y) => ({ taxYear: y.taxYear, deadline: y.deadline, roomLeftCents: Math.max(0, y.limitCents! - y.contributedCents) })),
+        yearlyLimits,
+      };
+      if (current.note) notes.push(`HSA: ${current.note}.`);
+      if (opts.birthYear != null && thisYear - opts.birthYear >= 65) notes.push("HSA: once you're on Medicare you can't put money in an HSA. The plan assumes you aren't.");
+    }
   }
 
   return {
@@ -420,6 +512,7 @@ export async function loadPlanInput(db: DB, opts: { today?: ISODate; birthYear?:
     match,
     k401,
     roth,
+    hsa,
     notes,
   };
 }

@@ -1,9 +1,12 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { deleted, failure, money, required } from "@/server/form-data";
+import { deleted, failure, FieldError, money, required } from "@/server/form-data";
 import { requireProfile } from "@/server/profile-context";
 import { addIraContribution, deleteIraContribution, saveRothEligibility } from "@/services/retirement";
+import { loadHsaSettings, saveHsaSettings } from "@/services/plan";
+import { openIraTaxYears } from "@/core/retirement";
+import { today } from "@/core/dates";
 
 export type ActionState = { error?: string; ok?: string; fields?: string[] } | undefined;
 
@@ -43,4 +46,24 @@ export async function saveRothEligibilityAction(_: ActionState, fd: FormData): P
   }
   revalidatePath("/", "layout");
   return { ok: "Saved." };
+}
+
+/** HSA coverage and what's in it per open tax year. Fields: `coverage` (self|family), `contributed_<year>`. */
+export async function saveHsaSettingsAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const { db } = await requireProfile();
+  try {
+    const coverage = String(fd.get("coverage"));
+    if (coverage !== "self" && coverage !== "family") throw new FieldError("Coverage: pick just me or family.", "coverage");
+    // Only the tax years open today (the server's date), whatever the form was loaded with.
+    const contributed = { ...(await loadHsaSettings(db)).contributed };
+    for (const { taxYear } of openIraTaxYears(today())) {
+      const v = money(fd, `contributed_${taxYear}`);
+      if (v != null) contributed[String(taxYear)] = v;
+    }
+    await saveHsaSettings(db, { coverage, contributed });
+  } catch (err) {
+    return failure(err);
+  }
+  revalidatePath("/", "layout");
+  return { ok: "HSA saved. Changed your mind? Use Undo in the sidebar." };
 }

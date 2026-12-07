@@ -29,7 +29,7 @@ import {
 } from "./setup";
 import { addExpense } from "./expenses";
 import { setBudget } from "./budgets";
-import { estimateSpending, loadPlan, loadPlanInput, loadPlanSettings, loadSkippedSteps, savePlanSettings, setPromoSetAside, setStepSkipped } from "./plan";
+import { estimateSpending, loadHsa, loadHsaSettings, loadPlan, loadPlanInput, loadPlanSettings, loadSkippedSteps, saveHsaSettings, savePlanSettings, setPromoSetAside, setStepSkipped } from "./plan";
 
 let dir: string;
 let n = 0;
@@ -114,7 +114,7 @@ describe("editing records", () => {
 describe("plan settings and setup skips", () => {
   it("defaults, saves and undoes plan settings", async () => {
     const db = await freshDb();
-    expect(await loadPlanSettings(db)).toEqual({ expectedReturn: 0.075, cushionMonths: 1, emergencyMonths: 3, savingsRate: 0.04, spendingMonthlyCents: null });
+    expect(await loadPlanSettings(db)).toEqual({ expectedReturn: 0.075, cushionMonths: 1, emergencyMonths: 3, savingsRate: 0.04, retirementPct: 0.2, spendingMonthlyCents: null });
     const { batchId } = await savePlanSettings(db, { expectedReturn: 0.06, cushionMonths: 2, emergencyMonths: 6, spendingMonthlyCents: 80_000 });
     expect(await loadPlanSettings(db)).toMatchObject({ expectedReturn: 0.06, spendingMonthlyCents: 80_000 });
     await savePlanSettings(db, { expectedReturn: 0.07, cushionMonths: 2, emergencyMonths: 6, spendingMonthlyCents: null });
@@ -383,5 +383,37 @@ describe("paycheck timing", () => {
       ["2026-12-11", 200_000],
       ["2026-12-28", 200_000],
     ]);
+  });
+});
+
+describe("retirement share and HSA", () => {
+  it("caps more 401(k) at 20% of gross with the Roth IRA counted, and fills an HSA only once there is one", async () => {
+    const db = await freshDb();
+    await addAccount(db, { name: "TD", type: "checking", balanceCents: 300_000 });
+    await addIncome(db, { name: "Job", payFrequency: "biweekly", nextPayday: "2026-12-11", netPerPaycheckCents: 228_100, grossAnnualCents: 7_500_000 });
+    await addRetirementAccount(db, { kind: "401k", name: "401(k)", balanceCents: 0, traditionalPct: 0 });
+    await addRetirementAccount(db, { kind: "roth_ira", name: "Roth IRA", balanceCents: 0 });
+
+    // 20% of $75,000 = $15,000, less the $7,500 Roth IRA = $7,500 a year more in the 401(k)
+    const input = await loadPlanInput(db, { today: TODAY });
+    expect(input.k401).toMatchObject({ extraMonthlyRoomCents: 62_500, cappedAtPct: 0.2 });
+    expect(input.hsa).toBeNull();
+
+    await savePlanSettings(db, { ...(await loadPlanSettings(db)), retirementPct: 0.5 });
+    const roomy = await loadPlanInput(db, { today: TODAY });
+    expect(roomy.k401!.cappedAtPct).toBeUndefined(); // the 401(k) limit is reached first
+
+    await addAccount(db, { name: "HSA", type: "hsa", balanceCents: 0 });
+    await saveHsaSettings(db, { coverage: "family", contributed: { "2026": 100_000 } });
+    expect((await loadPlanInput(db, { today: TODAY })).hsa).toMatchObject({ accountName: "HSA", rooms: [{ taxYear: 2026, deadline: "2027-04-15", roomLeftCents: 775_000 }], yearlyLimits: { 2026: 875_000 } });
+    // from 55: $1,000 more room
+    expect((await loadPlanInput(db, { today: TODAY, birthYear: 1970 })).hsa!.rooms[0].roomLeftCents).toBe(875_000);
+    // in January, 2026 stays open until Apr 15 next to 2027
+    const jan = await loadHsa(db, "2027-02-01");
+    expect(jan!.years.map((y) => [y.taxYear, y.contributedCents])).toEqual([
+      [2026, 100_000],
+      [2027, 0],
+    ]);
+    expect((await loadHsaSettings(db)).contributed).toEqual({ "2026": 100_000 });
   });
 });
