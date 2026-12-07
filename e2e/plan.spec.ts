@@ -7,12 +7,15 @@ test("your plan shows each paycheck in order, a month view, and saves its settin
   await expect(page.getByRole("link", { name: "Per paycheck" })).toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("heading", { name: /^Paycheck on / }).first()).toBeVisible();
   await expect(page.getByText("Must pay", { exact: true }).first()).toBeVisible();
-  await expect(page.getByRole("heading", { name: "How the plan decides" })).toBeVisible();
 
   await page.getByRole("link", { name: "Per month" }).click();
   await expect(page).toHaveURL(/view=month/);
   await expect(page.getByRole("heading", { name: /^Rest of / })).toBeVisible();
 
+  await page.getByRole("link", { name: "How it works & settings" }).click();
+  await expect(page).toHaveURL(/plan-settings/);
+  await expect(page.getByRole("heading", { level: 1, name: "How your plan works" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "How the plan decides" })).toBeVisible();
   await page.getByLabel("Expected investment growth per year").fill("5");
   await page.getByLabel("Months of expenses to keep in checking").fill("2");
   await page.getByRole("button", { name: "Save plan settings" }).click();
@@ -22,7 +25,7 @@ test("your plan shows each paycheck in order, a month view, and saves its settin
 });
 
 test("a bad plan setting keeps what you typed and explains the fix", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/plan-settings");
   await page.getByLabel("Expected investment growth per year").fill("50");
   await page.getByRole("button", { name: "Save plan settings" }).click();
   await expect(page.getByRole("main").getByRole("alert")).toContainText("Expected growth per year must be between 0% and 30%");
@@ -42,11 +45,13 @@ test("bills and payments due open to show each item; a 0% offer shows its payoff
   // core-flow put part of a card on a 0% balance transfer ending in 2030
   const offers = page.locator("section", { has: page.getByRole("heading", { name: "0% offers" }) });
   await expect(offers).toContainText("balance transfer");
-  await expect(offers).toContainText("Pay it off by:");
+  await expect(offers).toContainText("pay off by");
+  await offers.getByText("Update", { exact: true }).first().click();
   const field = offers.getByLabel(/^Set aside so far for /).first();
   await field.fill("50");
   await offers.getByRole("button", { name: "Save" }).first().click();
   await expect(page.getByText(/Set-aside saved/)).toBeVisible();
   await page.reload();
+  await offers.getByText("Update", { exact: true }).first().click();
   await expect(offers.getByLabel(/^Set aside so far for /).first()).toHaveValue("50.00");
 });

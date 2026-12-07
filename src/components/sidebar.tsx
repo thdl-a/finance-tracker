@@ -30,6 +30,7 @@ const NAV_GROUPS: NavGroup[] = [
     title: "Settings & tools",
     items: [
       { href: "/setup", label: "Setup" },
+      { href: "/plan-settings", label: "Plan settings" },
       { href: "/import", label: "Import spending" },
       { href: "/cards/lookup", label: "Card lookup" },
       { href: "/currency", label: "Currency" },

@@ -5,6 +5,7 @@ for (const [path, heading] of [
   ["/import", /Import/],
   ["/", /Dashboard/],
   ["/?view=month", /Dashboard/],
+  ["/plan-settings", /How your plan works/],
   ["/overview", /Overview/],
   ["/expenses", /Spending/],
   ["/expenses?tab=limits", /Spending/],

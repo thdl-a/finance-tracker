@@ -157,6 +157,8 @@ export interface PlanScheduled {
   /** Cards: extra paid on top, included in `amountCents` (first payment) and `laterAmountCents` (later ones). */
   extraCents?: number;
   laterExtraCents?: number;
+  /** Display only: paid automatically (cards with autopay). Unknown (undefined) for loans and bills. */
+  autopay?: boolean;
 }
 
 export interface PlanInput {
@@ -212,6 +214,8 @@ export interface PlanDue {
   minimumCents?: number | null;
   /** Cards: extra paid on top, included in the amount. */
   extraCents?: number;
+  /** Display only: paid automatically. Undefined = not known. */
+  autopay?: boolean;
 }
 
 export interface PlanPeriod {
@@ -326,6 +330,7 @@ export function duesBetween(items: PlanScheduled[], from: ISODate, to: ISODate):
           estimated: first ? it.estimated : it.laterAmountCents == null ? undefined : it.estimated || undefined,
           minimumCents: it.minimumCents,
           extraCents: (first ? it.extraCents : it.laterExtraCents) || undefined,
+          autopay: it.autopay,
         });
       d = advance(d, it.frequency);
       first = false;

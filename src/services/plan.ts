@@ -265,7 +265,6 @@ export async function loadPlanInput(db: DB, opts: { today?: ISODate; birthYear?:
     const payInFull = c.payStrategy === "statement_full";
     // Automatic with only part of the card at 0%: the regular part in full + each 0% part's share.
     const split = c.payStrategy === "split";
-    const autopay = c.autopay ? " (autopay)" : "";
     const min = cardMinimumDue({ ...c, balanceCents: bal, today });
     const splitOn = (bill: number, due: ISODate) => Math.min(bal, Math.max(min, splitPaymentCents(c, bill, due, today).totalCents));
     // Later months: the regular part is new spending (counted in everyday spending); the 0% shares still come due.
@@ -292,7 +291,8 @@ export async function loadPlanInput(db: DB, opts: { today?: ISODate; birthYear?:
         minimumCents: min,
         extraCents: extraOn(next.dueDate),
         laterExtraCents: laterExtra,
-        detail: `${payInFull ? "About your current balance" : split ? `About: ${splitDetail.toLowerCase()}` : "Estimated minimum"}${extraNote(next.dueDate)}; last statement was $0, next one closes ${formatDate(next.closeDate, { year: false })}${autopay}`,
+        detail: `${payInFull ? "About your current balance" : split ? `About: ${splitDetail.toLowerCase()}` : "Estimated minimum"}${extraNote(next.dueDate)}; last statement was $0, next one closes ${formatDate(next.closeDate, { year: false })}`,
+        autopay: c.autopay,
       });
       continue;
     }
@@ -321,8 +321,8 @@ export async function loadPlanInput(db: DB, opts: { today?: ISODate; birthYear?:
             : sp
               ? "Minimum due"
               : "Estimated minimum (no statement entered yet)") +
-        extraNote(due) +
-        autopay,
+        extraNote(due),
+      autopay: c.autopay,
     });
   }
   for (const l of ov.loans) {
