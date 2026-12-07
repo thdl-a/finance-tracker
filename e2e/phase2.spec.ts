@@ -13,7 +13,7 @@ test("bills checklist adds a missing bill and hides it", async ({ page }) => {
   await page.getByLabel("Car registration (yearly) amount").fill("120");
   await page.getByRole("button", { name: "Add Car registration (yearly)" }).click();
   await expect(page.getByLabel("Car registration (yearly) amount")).toHaveCount(0);
-  await page.goto("/");
+  await page.goto("/plan-settings");
   await expect(page.getByText(/Save \$10\.00 a month for yearly and quarterly bills/)).toBeVisible();
 });
 

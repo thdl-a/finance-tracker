@@ -38,6 +38,7 @@ test("setup: edit an account's minimum balance, skip a step, review, then see th
   await expect(loans).toContainText("Doesn't apply");
   await page.getByRole("link", { name: "See my dashboard →" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
+  await page.goto("/plan-settings");
   await expect(page.getByText(/Checking cushion:/)).toBeVisible();
 });
 

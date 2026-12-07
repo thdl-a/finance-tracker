@@ -46,12 +46,12 @@ test("bills and payments due open to show each item; a 0% offer shows its payoff
   const offers = page.locator("section", { has: page.getByRole("heading", { name: "0% offers" }) });
   await expect(offers).toContainText("balance transfer");
   await expect(offers).toContainText("pay off by");
-  await offers.getByText("Update", { exact: true }).first().click();
+  await offers.locator("summary", { hasText: "Update" }).first().click();
   const field = offers.getByLabel(/^Set aside so far for /).first();
   await field.fill("50");
   await offers.getByRole("button", { name: "Save" }).first().click();
   await expect(page.getByText(/Set-aside saved/)).toBeVisible();
   await page.reload();
-  await offers.getByText("Update", { exact: true }).first().click();
+  await offers.locator("summary", { hasText: "Update" }).first().click();
   await expect(offers.getByLabel(/^Set aside so far for /).first()).toHaveValue("50.00");
 });
