@@ -368,8 +368,9 @@ function withPayoffs(dues: PlanDue[], debts: SimDebt[], from: ISODate, to: ISODa
         due.amountCents = whole ? d.balanceCents : (due.amountCents ?? 0) + d.balanceCents - Math.min(d.minPaymentCents, d.balanceCents);
         due.detail = payoffDetail;
         due.fromSavingsCents = (due.fromSavingsCents ?? 0) + fromSavings;
+        due.autopay = false; // a one-time payoff isn't what autopay sends: you make this payment
       } else {
-        out.push({ date: d.zero.payoffBy, name: card, kind: "card", amountCents: d.balanceCents, detail: payoffDetail, fromSavingsCents: fromSavings });
+        out.push({ date: d.zero.payoffBy, name: card, kind: "card", amountCents: d.balanceCents, detail: payoffDetail, fromSavingsCents: fromSavings, autopay: false });
       }
     } else if (d.zero.payoffBy >= to) {
       const m = setAsideMonthly(d.balanceCents, d.zero.saved, d.minPaymentCents, from, d.zero.payoffBy, d.recurringExtraCents);

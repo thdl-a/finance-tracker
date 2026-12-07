@@ -83,6 +83,10 @@ describe("0% offers in the plan", () => {
     expect(payoff.amountCents).toBeLessThanOrEqual(100_000 - saved);
     expect(payoff.detail).toContain("from your set-aside in savings");
     expect(jan.dues.find((d) => d.name === "Card")).toMatchObject({ date: "2027-01-15", fromSavingsCents: saved });
+    // the payoff is a one-time payment you make, even on a card with autopay
+    const auto = buildPlan(base(debt, { scheduled: [due({ next: "2026-12-15", amountCents: 2_500, laterAmountCents: 2_500, minimumCents: 2_500, autopay: true })] }), "month");
+    expect(auto.periods[0].dues.find((d) => d.name === "Card")!.autopay).toBe(true);
+    expect(auto.periods[1].dues.find((d) => d.name === "Card")!.autopay).toBe(false);
   });
 
   it("later: just the minimum and the monthly figure, no heads-up yet", () => {
