@@ -251,7 +251,7 @@ export function AccountsStep({ o, edit }: StepProps) {
     <div className="grid gap-6">
       <Card title="Bank & other accounts">
         <p className={`mb-4 ${hint}`}>
-          Your plan keeps about 1.5 months of expenses in checking and puts the rest in savings. Add your checking and savings accounts first — later steps let you pick from them.
+          Your plan keeps about 1 month of expenses in checking and puts the rest in savings. Add your checking and savings accounts first — later steps let you pick from them.
         </p>
         <List
           empty="Add the accounts where you keep money, like checking and savings. Use your banking app for the current balance."

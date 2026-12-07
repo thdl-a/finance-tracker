@@ -38,7 +38,7 @@ export interface PlanSettings {
 
 export const DEFAULT_PLAN_SETTINGS: PlanSettings = {
   expectedReturn: 0.075,
-  cushionMonths: 1.5,
+  cushionMonths: 1,
   emergencyMonths: 3,
   spendingMonthlyCents: null,
 };

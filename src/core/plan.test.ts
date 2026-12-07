@@ -58,11 +58,11 @@ describe("buildPlan", () => {
     expect(plan.periods[0].end).toBe("2026-12-24"); // the next payday, moved off Christmas
   });
 
-  it("cushion is 1.5 months of expenses, or the bank minimum when that is higher", () => {
-    // expenses: rent 1,500 + spending 500 = 2,000/mo → cushion 3,000, emergency 6,000
+  it("cushion is 1 month of expenses, or the bank minimum when that is higher", () => {
+    // expenses: rent 1,500 + spending 500 = 2,000/mo → cushion 2,000, emergency 6,000
     const plan = buildPlan(base(), "paycheck");
     expect(plan.monthlyExpensesCents).toBe(200_000);
-    expect(plan.cushion.targetCents).toBe(300_000);
+    expect(plan.cushion.targetCents).toBe(200_000);
     expect(plan.emergency.targetCents).toBe(600_000);
     const tiny = buildPlan(base({ bills: [], spending: { monthlyCents: 10_000, source: "history", detail: "" } }), "paycheck");
     expect(tiny.cushion).toMatchObject({ targetCents: 25_000, fromMinimum: true });
@@ -70,17 +70,17 @@ describe("buildPlan", () => {
 
   it("moves checking above the cushion to savings before the first payday", () => {
     const plan = buildPlan(base({ scheduled: [{ name: "Rent", kind: "bill", next: "2026-12-08", frequency: "monthly", amountCents: 150_000 }] }), "paycheck");
-    // 4,000 in checking − 1,500 rent due before payday − 3,000 cushion → short of cushion, nothing to move
-    expect(plan.beforeNextPay).toMatchObject({ until: "2026-12-11", knownCents: 150_000, moveToSavingsCents: 0, shortCents: 0 });
+    // 4,000 in checking − 1,500 rent due before payday − 2,000 cushion → 500 to move
+    expect(plan.beforeNextPay).toMatchObject({ until: "2026-12-11", knownCents: 150_000, moveToSavingsCents: 50_000, shortCents: 0 });
     const rich = buildPlan(base({ checking: { balanceCents: 1_000_000, minBalanceCents: 25_000, count: 1 } }), "paycheck");
-    expect(rich.beforeNextPay.moveToSavingsCents).toBe(700_000);
+    expect(rich.beforeNextPay.moveToSavingsCents).toBe(800_000);
   });
 
   it("follows the priority order: match, cushion, emergency fund, costly debt, Roth, more 401(k), cheap debt, savings", () => {
     const plan = buildPlan(
       base({
-        // expenses 2,125/mo (with minimums) → cushion 3,187.50 and emergency 6,375; each $50 short
-        checking: { balanceCents: 313_750, minBalanceCents: 0, count: 1 },
+        // expenses 2,125/mo (with minimums) → cushion 2,125 and emergency 6,375; each $50 short
+        checking: { balanceCents: 207_500, minBalanceCents: 0, count: 1 },
         savings: { balanceCents: 632_500, minBalanceCents: 0, count: 1 },
         debts: [
           { id: "card", name: "Card", balanceCents: 30_000, apr: 0.25, minPaymentCents: 2_500 },
