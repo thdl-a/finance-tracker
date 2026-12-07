@@ -125,6 +125,8 @@ export interface PlanDebt {
   /** 0% offers: the special-rate row, and money already set aside toward paying it off. */
   promoId?: number;
   setAsideCents?: number;
+  /** A card's recurring extra payment (every month, no end date), on top of the minimum. */
+  recurringExtraCents?: number;
 }
 
 /** A dated payment that repeats, for the "pay by" list. `amountCents` null = varies (e.g. a statement not out yet). */
@@ -352,7 +354,7 @@ function withPayoffs(dues: PlanDue[], debts: SimDebt[], from: ISODate, to: ISODa
         out.push({ date: d.zero.payoffBy, name: card, kind: "card", amountCents: d.balanceCents, detail: payoffDetail, fromSavingsCents: fromSavings });
       }
     } else if (d.zero.payoffBy >= to) {
-      const m = setAsideMonthly(d.balanceCents, d.zero.saved, d.minPaymentCents, from, d.zero.payoffBy);
+      const m = setAsideMonthly(d.balanceCents, d.zero.saved, d.minPaymentCents, from, d.zero.payoffBy, d.recurringExtraCents);
       for (const due of out) {
         if (due.kind !== "card" || due.name !== card) continue;
         const note = `0% ends ${formatDate(d.promoEndsOn)} · to clear it by ${formatDate(d.zero.payoffBy)} you'd need ${money(m.monthlyToClear)} a month`;
@@ -396,6 +398,11 @@ interface SimDebt extends PlanDebt {
 
 function monthsUntil(from: ISODate, to: ISODate) {
   return Math.max(1, Math.ceil(daysBetween(from, to) / AVG_DAYS_PER_MONTH));
+}
+
+/** Monthly payments from `from` through `to` inclusive (Dec 11 to Jun 11 is 7), so every caller agrees whatever day it starts. */
+function paymentsUntil(from: ISODate, to: ISODate) {
+  return Math.max(1, Math.round(daysBetween(from, to) / AVG_DAYS_PER_MONTH) + 1);
 }
 
 function deadlinePayment(d: PlanDebt, from: ISODate): number {
@@ -477,10 +484,12 @@ export function zeroPayoffDate(endsOn: ISODate, dueDay: number | null | undefine
 }
 
 /** Monthly set-aside so the balance (after minimums) is saved by `payoffBy`. */
-function setAsideMonthly(balance: number, saved: number, minimum: number, from: ISODate, payoffBy: ISODate) {
-  const months = monthsUntil(from, payoffBy);
+function setAsideMonthly(balance: number, saved: number, minimum: number, from: ISODate, payoffBy: ISODate, extra = 0) {
+  const months = paymentsUntil(from, payoffBy);
   const total = Math.max(0, Math.ceil((balance - saved) / months));
-  return { months, monthlyToClear: total, setAside: Math.max(0, Math.ceil((balance - saved - Math.min(balance, minimum) * months) / months)) };
+  // A recurring extra payment counts toward the payoff too, so it isn't also set aside.
+  const paidMonthly = Math.min(balance, minimum + extra);
+  return { months, monthlyToClear: total, setAside: Math.max(0, Math.ceil((balance - saved - paidMonthly * months) / months)) };
 }
 
 export function buildPlan(input: PlanInput, view: PlanView, count = 6): Plan {
@@ -508,7 +517,7 @@ export function buildPlan(input: PlanInput, view: PlanView, count = 6): Plan {
     .filter((d) => d.zero)
     .map((d) => {
       const z = d.zero!;
-      const m = setAsideMonthly(d.balanceCents, z.saved, d.minPaymentCents, today, z.payoffBy);
+      const m = setAsideMonthly(d.balanceCents, z.saved, d.minPaymentCents, today, z.payoffBy, d.recurringExtraCents);
       return {
         debtId: d.id,
         promoId: d.promoId,
@@ -654,7 +663,7 @@ export function buildPlan(input: PlanInput, view: PlanView, count = 6): Plan {
         deadlinePaid.set(d.id, d.balanceCents);
         continue;
       }
-      const m = setAsideMonthly(d.balanceCents, z.saved, d.minPaymentCents, r.start, z.payoffBy);
+      const m = setAsideMonthly(d.balanceCents, z.saved, d.minPaymentCents, r.start, z.payoffBy, d.recurringExtraCents);
       const amt = Math.round(m.setAside * f);
       if (amt > 0) {
         fixed.push({
@@ -761,7 +770,8 @@ export function buildPlan(input: PlanInput, view: PlanView, count = 6): Plan {
     // Move debts forward through the period: paid on payday, then interest on what's left.
     const months = Math.max(0, daysBetween(r.start, r.end)) / AVG_DAYS_PER_MONTH;
     for (const d of live) {
-      const paid = deadlinePaid.get(d.id) ?? Math.round(Math.min(d.minPaymentCents, d.balanceCents) * f);
+      const recurringExtra = d.zero && !d.zero.paidOff ? Math.round(Math.min(d.recurringExtraCents ?? 0, Math.max(0, d.balanceCents - d.minPaymentCents)) * f) : 0;
+      const paid = deadlinePaid.get(d.id) ?? Math.round(Math.min(d.minPaymentCents, d.balanceCents) * f) + recurringExtra;
       const payoff = d.zero && !d.zero.paidOff && d.zero.payoffBy < r.end;
       if (payoff) {
         d.zero!.paidOff = true;

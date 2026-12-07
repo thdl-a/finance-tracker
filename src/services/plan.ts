@@ -339,6 +339,7 @@ export async function loadPlanInput(db: DB, opts: { today?: ISODate; birthYear?:
   }
   if (undated.length) notes.push(`Add a next charge date to ${undated.slice(0, 3).join(", ")}${undated.length > 3 ? ` and ${undated.length - 3} more` : ""} to see ${undated.length === 1 ? "it" : "them"} in your pay-by list.`);
 
+  const recurringExtra = new Map(ov.cards.filter((c) => c.extraPaymentUntil == null && (c.extraPaymentCents ?? 0) > 0).map((c) => [c.account.name, c.extraPaymentCents ?? 0]));
   const debts = buildDebts(ov, today).map((d) => ({
     id: String(d.id),
     name: d.name,
@@ -353,6 +354,7 @@ export async function loadPlanInput(db: DB, opts: { today?: ISODate; birthYear?:
     cardName: d.cardName,
     promoId: d.promoId,
     setAsideCents: d.setAsideCents ?? 0,
+    recurringExtraCents: recurringExtra.get(d.cardName ?? d.name) ?? 0,
   }));
 
   const bank = (types: string[]) => {

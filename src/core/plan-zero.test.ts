@@ -185,4 +185,22 @@ describe("items with no due date", () => {
     const plan = buildPlan(base(card({ balanceCents: 0 }), { scheduled: [], bills: [{ name: "Music", amountCents: 1_000, frequency: "monthly", onCard: "Card", onCardPaidInFull: true }] }), "paycheck");
     expect(plan.periods[0].fixed.find((f) => f.key === "bills")!.items![0].detail).toContain("on Card, which has no due day set");
   });
+
+  it("a recurring extra payment is not also set aside, and every 'to clear' figure agrees", () => {
+    // Today Dec 5, paycheck Dec 11, due the 11th: payments Dec 11 .. Jun 11 are 7.
+    const debt = card({ balanceCents: 57_177, minPaymentCents: 2_500, dueDay: 11, promoEndsOn: "2027-07-11", recurringExtraCents: 5_669 });
+    const sched = due({ next: "2026-12-11", amountCents: 8_169, laterAmountCents: 8_169, minimumCents: 2_500, extraCents: 5_669, laterExtraCents: 5_669 });
+    const plan = buildPlan(base(debt, { scheduled: [sched] }), "paycheck");
+    const month = Math.ceil(57_177 / 7);
+    expect(plan.periods[0].fixed.some((f) => f.key === "setaside-c1")).toBe(false);
+    expect(plan.zeroOffers[0]).toMatchObject({ monthlyToClearCents: month, setAsideMonthlyCents: 0 });
+    expect(plan.periods[0].dues.find((d) => d.name === "Card")?.detail).toContain(`you'd need $${(month / 100).toFixed(2)} a month`);
+  });
+
+  it("a recurring extra that falls short only sets aside the shortfall", () => {
+    const debt = card({ balanceCents: 57_177, minPaymentCents: 2_500, dueDay: 11, promoEndsOn: "2027-07-11", recurringExtraCents: 3_000 });
+    const sched = due({ next: "2026-12-11", amountCents: 5_500, laterAmountCents: 5_500, minimumCents: 2_500, extraCents: 3_000, laterExtraCents: 3_000 });
+    const plan = buildPlan(base(debt, { scheduled: [sched] }), "paycheck");
+    expect(plan.zeroOffers[0].setAsideMonthlyCents).toBe(Math.ceil((57_177 - 5_500 * 7) / 7));
+  });
 });
