@@ -6,11 +6,15 @@ import { nextAnnualFee } from "./annual-fee";
 import { daysBetween, formatDate, formatMonth, monthsBetween, nextDayOfMonth, type ISODate } from "./dates";
 import { formatMoney } from "./money";
 import { cardMinimumDue, extraPaymentFor, liveRatePromos, nextDueDate, nextStatementAfter, paymentsUntil, splitPaymentCents, statementPayment, type PaySetting, type PayStrategy } from "./statements";
+import { cardAprOf } from "./stand-ins";
 
 export interface CardFacts {
   balanceCents: number;
-  creditLimitCents: number;
+  /** null = not added yet. */
+  creditLimitCents: number | null;
+  /** The APR for the math: the card's own, or a stand-in when it isn't added yet (`aprEstimated`). */
   apr: number;
+  aprEstimated?: boolean;
   dueDay?: number | null;
   statementDay?: number | null;
   autopay?: boolean;
@@ -167,7 +171,7 @@ export function promoPayoffAdvice(c: CardFacts, today: ISODate): PayoffAdvice[] 
 
 /** Share of the limit in use (0–1+); null without a limit. */
 export function utilizationOf(c: Pick<CardFacts, "balanceCents" | "creditLimitCents">): number | null {
-  return c.creditLimitCents > 0 ? Math.max(0, c.balanceCents) / c.creditLimitCents : null;
+  return c.creditLimitCents != null && c.creditLimitCents > 0 ? Math.max(0, c.balanceCents) / c.creditLimitCents : null;
 }
 
 /** Short labels for the top of the panel, most urgent first. */
@@ -175,6 +179,8 @@ export function cardFlags(c: CardFacts, today: ISODate): CardFlag[] {
   const urgent: CardFlag[] = [];
   const info: CardFlag[] = [];
   if (!c.dueDay) urgent.push({ text: "No due day — add it", tone: "bad", fixField: "dueDay" });
+  if (c.aprEstimated) urgent.push({ text: "No interest rate yet — add it", tone: "warn", fixField: "apr" });
+  if (c.creditLimitCents == null) info.push({ text: "No credit limit yet — add it", tone: "neutral", fixField: "limit" });
   const pay = nextPayment(c, today);
   if (pay && "dueDate" in pay && !c.autopay) {
     const days = daysBetween(today, pay.dueDate);
@@ -214,12 +220,16 @@ export function specialRateLines(c: CardFacts, today: ISODate): string[] {
     });
 }
 
-/** A card's facts from its saved record, its product (for the fee in its terms), balance and special rates. */
+/**
+ * A card's facts from its saved record, its product (for the fee in its terms), balance and special rates.
+ * An APR not added yet becomes the stand-in (core/stand-ins), flagged with `aprEstimated`.
+ */
 export function cardFactsFrom(
-  card: Omit<CardFacts, "balanceCents" | "annualFeeCents" | "promotions"> & { annualFeeCents?: number | null },
+  card: Omit<CardFacts, "balanceCents" | "annualFeeCents" | "promotions" | "apr" | "aprEstimated"> & { apr: number | null; annualFeeCents?: number | null },
   product: { annualFeeCents: number } | null | undefined,
   balanceCents: number,
   promotions: CardFacts["promotions"],
 ): CardFacts {
-  return { ...card, balanceCents, annualFeeCents: card.annualFeeCents ?? product?.annualFeeCents ?? 0, promotions };
+  const { apr, estimated } = cardAprOf(card);
+  return { ...card, apr, aprEstimated: estimated, balanceCents, annualFeeCents: card.annualFeeCents ?? product?.annualFeeCents ?? 0, promotions };
 }

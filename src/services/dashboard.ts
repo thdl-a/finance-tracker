@@ -21,6 +21,7 @@ import { today as todayFn } from "@/core/dates";
 import { nextChargeDate, setAside } from "@/core/bills";
 import { budgetsNeedingAttention } from "@/core/budgets";
 import { cardMinimumDue, nextDueDate, resolvePayStrategy, splitPaymentCents, statementPayment } from "@/core/statements";
+import { cardAprOf } from "@/core/stand-ins";
 import { loadBudgetStatuses } from "./budgets";
 import { vestingFor } from "./retirement";
 import { currentNetCents } from "./plan";
@@ -47,15 +48,18 @@ export async function loadDashboard(db: DB, today = todayFn()) {
 
   const cardViews = cards
     .filter((c) => acctById.has(c.accountId))
-    .map((c) => ({ ...c, cardPromos: promos.filter((p) => p.creditCardId === c.id) }))
+    // An APR not added yet uses the stand-in (core/stand-ins); `aprEstimated` says so.
+    .map((c) => ({ ...c, apr: cardAprOf(c).apr, aprEstimated: c.apr == null, cardPromos: promos.filter((p) => p.creditCardId === c.id) }))
     .map((c) => ({ ...c, strategy: resolvePayStrategy(c.payStrategy, c.apr, c.cardPromos, today) }))
     .map((c) => ({
       id: c.id,
       productId: c.cardProductId,
       name: `${productById.get(c.cardProductId ?? -1)?.name ?? acctById.get(c.accountId)!.name} ••${c.last4}`,
       balanceCents: bal(c.accountId),
+      /** null = not added yet. */
       creditLimitCents: c.creditLimitCents,
       apr: c.apr,
+      aprEstimated: c.aprEstimated,
       dueDay: c.dueDay,
       autopay: c.autopay,
       // What goes out each month toward the balance: the minimum, or (split) each 0% part's share.
@@ -80,10 +84,13 @@ export async function loadDashboard(db: DB, today = todayFn()) {
 
   const nw = netWorth(live, snaps);
   const util = utilization(cardViews);
-  // Only loans still open and owing (archived or paid-off loans no longer take a payment).
+  // Only loans still open and owing (archived or paid-off loans no longer take a payment). A payment
+  // not added yet isn't counted; the plan says so.
   const loanPayments = loanRows
-    .filter((l) => acctById.has(l.accountId) && bal(l.accountId) > 0)
-    .reduce((s, l) => s + l.monthlyPaymentCents + l.extraPaymentCents, 0);
+    .filter((l) => acctById.has(l.accountId) && bal(l.accountId) > 0 && l.monthlyPaymentCents != null)
+    .reduce((s, l) => s + (l.monthlyPaymentCents ?? 0) + l.extraPaymentCents, 0);
+  // Bills whose amount isn't added yet are left out of totals (the plan notes them).
+  const pricedBills = recurring.filter((r): r is typeof r & { amountCents: number } => r.active && r.amountCents != null);
   // Cards paid in full each month only carry spending already counted elsewhere; minimum payers carry debt.
   const cardMins = cardViews.reduce((s, c) => s + (c.balanceCents > 0 && c.payStrategy !== "statement_full" ? Math.min(c.balanceCents, c.minPaymentCents + c.monthlyExtraCents) : 0), 0);
 
@@ -92,7 +99,7 @@ export async function loadDashboard(db: DB, today = todayFn()) {
       .filter((i) => i.active && i.netPerPaycheckCents)
       .map((i) => ({ netPerPaycheckCents: currentNetCents(i, payChanges, today), payFrequency: i.payFrequency })),
     // Non-USD recurring amounts are converted on entry in a later phase; treat as USD for now.
-    recurring: recurring.filter((r) => r.active).map((r) => ({ amountUsdCents: r.amountCents, frequency: r.frequency, kind: r.kind })),
+    recurring: pricedBills.map((r) => ({ amountUsdCents: r.amountCents, frequency: r.frequency, kind: r.kind })),
     debtPaymentsCents: loanPayments + cardMins,
   });
 
@@ -117,7 +124,7 @@ export async function loadDashboard(db: DB, today = todayFn()) {
       retroApr: p.retroApr,
       startsOn: p.startsOn,
     })),
-    recurring: recurring.filter((r) => r.active).map((r) => ({ id: r.id, name: r.name, amountCents: r.amountCents, nextChargeOn: nextChargeDate(r, dueDayByAccount.get(r.paidWithAccountId ?? -1), today) })),
+    recurring: pricedBills.map((r) => ({ id: r.id, name: r.name, amountCents: r.amountCents, nextChargeOn: nextChargeDate(r, dueDayByAccount.get(r.paidWithAccountId ?? -1), today) })),
     vesting: retire.flatMap((r) => {
       const a = acctById.get(r.accountId);
       const v = a?.type === "401k" ? vestingFor(r, today) : null;
@@ -125,7 +132,7 @@ export async function loadDashboard(db: DB, today = todayFn()) {
     }),
   });
 
-  const activeBills = recurring.filter((r) => r.active).map((r) => ({ name: r.name, amountCents: r.amountCents, frequency: r.frequency, nextChargeOn: r.nextChargeOn }));
+  const activeBills = pricedBills.map((r) => ({ name: r.name, amountCents: r.amountCents, frequency: r.frequency, nextChargeOn: r.nextChargeOn }));
   const budgetStatuses = await loadBudgetStatuses(db, today.slice(0, 7));
 
   const thisQuarter = rotatingThisQuarter(rules, promos, cardViews, today);

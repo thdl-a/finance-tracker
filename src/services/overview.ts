@@ -15,6 +15,7 @@ import {
 import { latestBalances } from "@/core/networth";
 import { today, type ISODate } from "@/core/dates";
 import { resolvePayStrategy } from "@/core/statements";
+import { cardAprOf } from "@/core/stand-ins";
 
 /** `now`: the date to work out Automatic pay settings for (today unless a plan is built for another date). */
 export async function loadOverview(db: DB, now: ISODate = today()) {
@@ -48,7 +49,7 @@ export async function loadOverview(db: DB, now: ISODate = today()) {
           /** What the user picked (Automatic unless they chose). */
           payStrategySetting: c.payStrategy ?? "auto",
           /** How it's paid today: Automatic worked out from the card's rates. */
-          payStrategy: resolvePayStrategy(c.payStrategy, c.apr, cardPromos, now),
+          payStrategy: resolvePayStrategy(c.payStrategy, cardAprOf(c).apr, cardPromos, now),
           account: byAccount.get(c.accountId)!,
           product: c.cardProductId ? productById.get(c.cardProductId) : undefined,
           promotions: cardPromos,

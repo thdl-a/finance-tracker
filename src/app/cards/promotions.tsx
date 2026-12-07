@@ -15,6 +15,9 @@ const KIND_LABEL: Record<string, string> = {
   other: "Special rate",
 };
 
+/** The card's regular APR, or a plain phrase when it isn't added yet. */
+const regularRate = (apr: number | null) => (apr == null ? "the card's regular rate" : formatPct(apr));
+
 export function Promotions({ data }: { data: RewardsData }) {
   const rows = data.views.flatMap((v) => v.promotions.filter((p) => p.kind !== "activation").map((p) => ({ v, p })));
   return (
@@ -70,7 +73,7 @@ export function Promotions({ data }: { data: RewardsData }) {
                       {formatMoney(p.balanceCents ?? 0)} of the {formatMoney(v.balanceCents)} card balance is on this special rate
                       {p.feeCents ? ` (transfer fee ${formatMoney(p.feeCents)})` : ""}.
                       {live && perMonth ? ` Pay about ${formatMoney(perMonth)}/mo to clear it by ${formatDate(p.endsOn!)}.` : ""}
-                      {p.kind !== "deferred_interest" && live ? ` After that it's ${formatPct(v.card.apr)}.` : ""}
+                      {p.kind !== "deferred_interest" && live ? ` After that it's ${regularRate(v.card.apr)}.` : ""}
                     </p>
                     {p.kind === "deferred_interest" && live && (p.balanceCents ?? 0) > 0 && (
                       <p className="text-xs font-medium text-rose-700 dark:text-rose-400">
@@ -93,7 +96,7 @@ export function Promotions({ data }: { data: RewardsData }) {
                 ) : (
                   v.balanceCents > 0 && (
                     <p className="text-xs text-slate-500 dark:text-slate-400">
-                      Applies to the whole card ({formatMoney(v.balanceCents)}) — pay it off before the special rate ends to avoid {formatPct(v.card.apr)} interest.
+                      Applies to the whole card ({formatMoney(v.balanceCents)}) — pay it off before the special rate ends to avoid {regularRate(v.card.apr)} interest.
                     </p>
                   )
                 )}

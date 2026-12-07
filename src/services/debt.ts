@@ -3,6 +3,7 @@ import { formatDate, monthsBetween } from "@/core/dates";
 import { deferredInterestCharge, deferredPromoMonths, paymentToPayOffBy, type Debt } from "@/core/payoff";
 import type { ISODate } from "@/core/dates";
 import { cardMinimumDue, estimateMinimumDue, nextDueDate, splitPaymentCents } from "@/core/statements";
+import { cardAprOf, loanRateOf, STAND_IN_CARD_APR } from "@/core/stand-ins";
 import type { Overview } from "./overview";
 
 export interface DebtItem extends Debt {
@@ -101,9 +102,12 @@ const money = (c: number) => `$${(c / 100).toLocaleString("en-US", { minimumFrac
 
 export function buildDebts(o: Pick<Overview, "cards" | "loans">, now: ISODate): DebtItem[] {
   const out: DebtItem[] = [];
-  for (const c of o.cards) {
-    const bal = c.account.balanceCents;
+  for (const card of o.cards) {
+    const bal = card.account.balanceCents;
     if (bal <= 0) continue;
+    // An APR not added yet: the math uses a stand-in (see core/stand-ins) and the debt says so.
+    const { apr: cardApr, estimated: aprEstimated } = cardAprOf(card);
+    const c = { ...card, apr: cardApr };
     const segments = balanceSegments(c.promotions, now);
     const segTotal = segments.reduce((s, p) => s + p.balanceCents!, 0);
     const scale = segTotal > bal ? bal / segTotal : 1; // segments can't exceed the card balance
@@ -123,6 +127,7 @@ export function buildDebts(o: Pick<Overview, "cards" | "loans">, now: ISODate): 
     let extraLeft = c.extraPaymentUntil == null ? (c.extraPaymentCents ?? 0) : 0;
     if (rest > 0 && c.payStrategy !== "split") extraLeft = 0;
     const cardNotes: string[] = [];
+    if (aprEstimated) cardNotes.push(`Interest rate not added yet; estimated at ${pct(STAND_IN_CARD_APR)}.`);
     if (!(c.statementBalanceCents && c.statementBalanceCents > 0) && !(c.minPaymentCents && c.minPaymentCents > 0)) {
       cardNotes.push("No statement balance yet; minimum estimated as 1% of the balance plus interest (at least $25).");
     }
@@ -210,15 +215,20 @@ export function buildDebts(o: Pick<Overview, "cards" | "loans">, now: ISODate): 
       notes.push("Income-based repayment: any balance left at the end may be forgiven, so paying extra may not save money. The plan counts only the required payment; check before paying extra.");
     }
     if (l.rateType === "variable") notes.push("Variable rate: the estimate assumes today's rate stays the same.");
+    // Not added yet: with no rate, no spare money goes here; with no payment, it isn't in what you must pay.
+    const { rate, estimated: rateEstimated } = loanRateOf(l);
+    const noPayment = l.monthlyPaymentCents == null;
+    if (rateEstimated) notes.push("Interest rate not added yet, so the plan doesn't put extra money toward this loan.");
+    if (noPayment) notes.push("Monthly payment not added yet, so it isn't counted in what you must pay.");
     out.push({
       id: `loan-${l.id}`,
       name: l.account.name,
       kind: "loan",
       balanceCents: bal,
-      apr: l.rate,
-      minPaymentCents: l.monthlyPaymentCents,
-      extraPaymentCents: noExtra ? 0 : l.extraPaymentCents,
-      noExtra: noExtra || undefined,
+      apr: rate,
+      minPaymentCents: l.monthlyPaymentCents ?? 0,
+      extraPaymentCents: noExtra || noPayment ? 0 : l.extraPaymentCents,
+      noExtra: noExtra || rateEstimated || noPayment || undefined,
       notes,
       dueDay: l.dueDay,
     });

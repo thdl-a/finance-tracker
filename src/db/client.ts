@@ -43,8 +43,20 @@ export async function pendingMigrationCount(client: Client): Promise<number> {
   return journal.entries.length - Number(applied.rows[0].n);
 }
 
+/**
+ * Apply pending migrations with foreign keys off. Migrations that rebuild a table (DROP + RENAME) run in
+ * a transaction, where SQLite ignores `PRAGMA foreign_keys`, so with keys on, dropping `credit_cards`
+ * would cascade-delete its promotions. Afterwards keys go back on and any broken reference fails loudly.
+ */
 export async function migrateDb(open: OpenDb): Promise<void> {
-  await migrate(open.db, { migrationsFolder: migrationsDir() });
+  await open.client.execute("PRAGMA foreign_keys = OFF");
+  try {
+    await migrate(open.db, { migrationsFolder: migrationsDir() });
+    const broken = await open.client.execute("PRAGMA foreign_key_check");
+    if (broken.rows.length > 0) throw new Error(`Migration left ${broken.rows.length} broken reference(s), first in table ${String(broken.rows[0].table)}`);
+  } finally {
+    await open.client.execute("PRAGMA foreign_keys = ON");
+  }
 }
 
 // ---------------------------------------------------------------- per-profile cache

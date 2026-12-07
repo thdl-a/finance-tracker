@@ -3,6 +3,7 @@
  * activations and promotions. Writes go through change history.
  */
 import { resolvePayStrategy } from "@/core/statements";
+import { cardAprOf } from "@/core/stand-ins";
 import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import type { DB } from "@/db/client";
@@ -57,7 +58,7 @@ export async function loadRewards(db: DB, today: ISODate) {
       payStrategySetting: c.payStrategy ?? "auto",
       payStrategy: resolvePayStrategy(
         c.payStrategy,
-        c.apr,
+        cardAprOf(c).apr,
         promos.filter((p) => p.creditCardId === c.id),
         today,
       ),

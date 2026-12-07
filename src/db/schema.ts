@@ -169,8 +169,10 @@ export const creditCards = sqliteTable("credit_cards", {
     .references(() => accounts.id, { onDelete: "cascade" }),
   cardProductId: integer("card_product_id").references(() => cardProducts.id),
   last4: text("last4").notNull(),
-  creditLimitCents: integer("credit_limit_cents").notNull(),
-  apr: real("apr").notNull(),
+  /** null = not added yet (setup "Add later"). */
+  creditLimitCents: integer("credit_limit_cents"),
+  /** null = not added yet; the plan uses a stand-in (core/stand-ins). */
+  apr: real("apr"),
   statementDay: integer("statement_day"), // 1-31
   dueDay: integer("due_day"), // 1-31
   minPaymentCents: integer("min_payment_cents"),
@@ -246,8 +248,10 @@ export const loans = sqliteTable("loans", {
     .unique()
     .references(() => accounts.id, { onDelete: "cascade" }),
   loanType: text("loan_type", { enum: LOAN_TYPES }).notNull().default("other"),
-  rate: real("rate").notNull(),
-  monthlyPaymentCents: integer("monthly_payment_cents").notNull(),
+  /** null = not added yet (setup "Add later"); the plan uses a stand-in (core/stand-ins). */
+  rate: real("rate"),
+  /** null = not added yet: left out of Must pay, with an alert. */
+  monthlyPaymentCents: integer("monthly_payment_cents"),
   extraPaymentCents: integer("extra_payment_cents").notNull().default(0),
   dueDay: integer("due_day"),
   originalPrincipalCents: integer("original_principal_cents"),
@@ -417,7 +421,8 @@ export const yearlyLimits = sqliteTable(
 export const savingsGoals = sqliteTable("savings_goals", {
   id: id(),
   name: text("name").notNull(),
-  targetCents: integer("target_cents").notNull(),
+  /** null = not added yet (only a reminder: goals are funded by their monthly amount). */
+  targetCents: integer("target_cents"),
   targetDate: text("target_date"),
   linkedAccountId: integer("linked_account_id").references(() => accounts.id, { onDelete: "set null" }),
   monthlyContributionCents: integer("monthly_contribution_cents"),
@@ -428,7 +433,8 @@ export const recurringExpenses = sqliteTable("recurring_expenses", {
   id: id(),
   name: text("name").notNull(),
   kind: text("kind", { enum: ["subscription", "bill"] }).notNull().default("subscription"),
-  amountCents: integer("amount_cents").notNull(),
+  /** null = not added yet: left out of totals, with a note. */
+  amountCents: integer("amount_cents"),
   currency: text("currency", { enum: CURRENCIES }).notNull().default("USD"),
   frequency: text("frequency", { enum: FREQUENCIES }).notNull().default("monthly"),
   nextChargeOn: text("next_charge_on"),
@@ -505,6 +511,22 @@ export const appSettings = sqliteTable("app_settings", {
   key: text("key").primaryKey(),
   value: text("value").notNull(),
 });
+
+/**
+ * Setup fields marked "Skip, doesn't apply" for one record (e.g. a card's yearly fee). Fields left empty
+ * and not listed here show as "Still to add". `kind` is a setup-field kind (core/setup-fields). There is
+ * no foreign key because the record can live in several tables: deleteRecord removes a record's rows.
+ */
+export const skippedFields = sqliteTable(
+  "skipped_fields",
+  {
+    id: id(),
+    kind: text("kind").notNull(),
+    recordId: integer("record_id").notNull(),
+    field: text("field").notNull(),
+  },
+  (t) => [uniqueIndex("skipped_fields_unique").on(t.kind, t.recordId, t.field)],
+);
 
 // ---------------------------------------------------------------- housing
 

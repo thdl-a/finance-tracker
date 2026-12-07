@@ -2,13 +2,13 @@ import Link from "next/link";
 import { ButtonLink, Card } from "@/components/ui";
 import { nextChargeDate } from "@/core/bills";
 import { formatDate, today } from "@/core/dates";
-import { formatMoney, formatPct } from "@/core/money";
+import { formatMoney } from "@/core/money";
 import { requireProfile } from "@/server/profile-context";
 import { loadHousing } from "@/services/housing";
 import type { Overview } from "@/services/overview";
 import type { SetupProgress } from "@/services/setup-progress";
 import { SETUP_STEPS, type DataStepId } from "@/services/setup-progress";
-import { ACCOUNT_TYPE_LABEL, EditLink, FREQ_LABEL, KIND_LABEL, LOAN_TYPE_LABEL, stepHref } from "./shared";
+import { ACCOUNT_TYPE_LABEL, EditLink, FREQ_LABEL, KIND_LABEL, LOAN_TYPE_LABEL, moneyOr, pctOr, stepHref } from "./shared";
 
 interface ReviewItem {
   key: string;
@@ -67,7 +67,7 @@ export async function ReviewStep({ o, progress }: { o: Overview; progress: Setup
     })),
     loans: o.loans.map((l) => ({
       key: `l${l.id}`,
-      text: `${l.account.name} · ${LOAN_TYPE_LABEL[l.loanType] ?? "Loan"} · ${formatMoney(l.account.balanceCents)} owed · ${formatPct(l.rate)} · ${formatMoney(l.monthlyPaymentCents)}/mo`,
+      text: `${l.account.name} · ${LOAN_TYPE_LABEL[l.loanType] ?? "Loan"} · ${formatMoney(l.account.balanceCents)} owed · ${pctOr(l.rate)} · ${l.monthlyPaymentCents == null ? "no payment yet" : `${formatMoney(l.monthlyPaymentCents)}/mo`}`,
       edit: { step: "loans" as const, key: l.id, name: l.account.name },
     })),
     retirement: o.retirement.map((r) => ({
@@ -80,13 +80,13 @@ export async function ReviewStep({ o, progress }: { o: Overview; progress: Setup
       const next = nextChargeDate(r, dueDay, now);
       return {
         key: `b${r.id}`,
-        text: `${r.name} · ${KIND_LABEL[r.kind] ?? "Bill"} · ${formatMoney(r.amountCents, r.currency)} ${FREQ_LABEL[r.frequency]?.toLowerCase()}${next ? ` · next ${formatDate(next)}` : " · no date"}`,
+        text: `${r.name} · ${KIND_LABEL[r.kind] ?? "Bill"} · ${moneyOr(r.amountCents, "no amount yet,", r.currency)} ${FREQ_LABEL[r.frequency]?.toLowerCase()}${next ? ` · next ${formatDate(next)}` : " · no date"}`,
         edit: { step: "recurring" as const, key: r.id, name: r.name },
       };
     }),
     goals: o.goals.map((g) => ({
       key: `g${g.id}`,
-      text: `${g.name} · ${formatMoney(g.targetCents)}${g.targetDate ? ` by ${formatDate(g.targetDate)}` : ""}${g.monthlyContributionCents ? ` · ${formatMoney(g.monthlyContributionCents)}/mo` : ""}`,
+      text: `${g.name} · ${moneyOr(g.targetCents, "no target yet")}${g.targetDate ? ` by ${formatDate(g.targetDate)}` : ""}${g.monthlyContributionCents ? ` · ${formatMoney(g.monthlyContributionCents)}/mo` : ""}`,
       edit: { step: "goals" as const, key: g.id, name: g.name },
     })),
   };

@@ -16,6 +16,7 @@ import {
   FEDERAL_LOAN_TYPES,
   FREQUENCIES,
   PAY_STRATEGIES,
+  housing,
   incomeSources,
   LOAN_TYPES,
   loans,
@@ -23,11 +24,14 @@ import {
   retirementSettings,
   iraContributions,
   savingsGoals,
+  skippedFields,
   VESTING_SCHEDULES,
 } from "@/db/schema";
 import { addDays, today, type ISODate } from "@/core/dates";
 import type { Recorder } from "@/db/history";
 import { nextDueDate, statementCloseDate } from "@/core/statements";
+import { FIELD_KINDS, findField, hasValue, recordNameOf, skipKey, type FieldKind, type FieldRecords } from "@/core/setup-fields";
+import { loadOverview } from "./overview";
 
 const cents = z.number().int();
 const nonNeg = cents.min(0);
@@ -124,8 +128,9 @@ export const CardInput = z.object({
   extraPaymentCents: opt(nonNeg),
   extraRecurring: z.boolean().default(true),
   asOf: isoDate.default(() => today()),
-  creditLimitCents: nonNeg,
-  apr: rate,
+  /** null = add later (the plan uses a stand-in APR and leaves utilization out). */
+  creditLimitCents: nonNeg.nullable(),
+  apr: rate.nullable(),
   statementDay: opt(day),
   dueDay: opt(day),
   minPaymentCents: opt(nonNeg),
@@ -233,6 +238,7 @@ export async function updateCardSettings(db: DB, input: CardSettingsInput) {
     const [snap] = await db.select().from(balanceSnapshots).where(eq(balanceSnapshots.accountId, card.accountId)).orderBy(desc(balanceSnapshots.asOf), desc(balanceSnapshots.id)).limit(1);
     const extra = extraPaymentFields({ extraPaymentCents, extraRecurring }, { ...card, ...v, statementDate, balanceCents: snap?.balanceCents ?? 0 }, today(), card);
     await rec.update(creditCards, cardId, { ...v, statementDate, ...extra });
+    await dropFilledSkips(rec, "card", cardId);
   });
 }
 
@@ -244,8 +250,9 @@ export const LoanInput = z.object({
   loanType: z.enum(LOAN_TYPES).default("other"),
   balanceCents: nonNeg,
   asOf: isoDate.default(() => today()),
-  rate,
-  monthlyPaymentCents: nonNeg,
+  /** null = add later. */
+  rate: rate.nullable(),
+  monthlyPaymentCents: nonNeg.nullable(),
   extraPaymentCents: nonNeg.default(0),
   dueDay: opt(day),
   originalPrincipalCents: opt(nonNeg),
@@ -340,7 +347,8 @@ export async function addRetirementAccount(db: DB, input: RetirementInput) {
 export const RecurringInput = z.object({
   name,
   kind: z.enum(["subscription", "bill"]),
-  amountCents: nonNeg,
+  /** null = add later (left out of totals). */
+  amountCents: nonNeg.nullable(),
   currency: z.enum(["USD", "CAD", "GBP", "EUR"]).default("USD"),
   frequency: z.enum(FREQUENCIES).default("monthly"),
   nextChargeOn: opt(isoDate),
@@ -356,7 +364,8 @@ export async function addRecurring(db: DB, input: RecurringInput) {
 
 export const GoalInput = z.object({
   name,
-  targetCents: nonNeg,
+  /** null = add later (only a reminder: goals are funded by their monthly amount, not the target). */
+  targetCents: nonNeg.nullable(),
   targetDate: opt(isoDate),
   linkedAccountId: opt(z.number().int()),
   monthlyContributionCents: opt(nonNeg),
@@ -397,6 +406,7 @@ export async function updateBalances(db: DB, updates: z.input<typeof BalanceUpda
         statementDate,
         ...(statementDate !== card.statementDate ? { statementFeesCents: null } : {}),
       });
+      await dropFilledSkips(rec, "card", card.id);
     }
   });
 }
@@ -410,9 +420,115 @@ const DELETABLE = {
 } as const;
 export type DeletableKind = keyof typeof DELETABLE;
 
-/** Delete a record (and, for accounts, everything attached). Undoable from History. */
+/** Delete a record (and, for accounts, everything attached, including skipped setup fields). Undoable from History. */
 export async function deleteRecord(db: DB, kind: DeletableKind, id: number, label: string) {
-  return recordChanges(db, `Deleted ${label}`, (rec) => rec.delete(DELETABLE[kind], id));
+  return recordChanges(db, `Deleted ${label}`, async (rec) => {
+    // Skipped fields have no foreign key (see schema), so they're removed here, in the same batch: undo brings them back.
+    for (const [fieldKind, recordId] of await fieldRecordsOf(rec.db, kind, id)) {
+      const rows = await rec.db
+        .select({ id: skippedFields.id })
+        .from(skippedFields)
+        .where(and(eq(skippedFields.kind, fieldKind), eq(skippedFields.recordId, recordId)));
+      for (const row of rows) await rec.delete(skippedFields, row.id);
+    }
+    await rec.delete(DELETABLE[kind], id);
+  });
+}
+
+/**
+ * The setup-field records a delete removes, as [kind, id under which their skipped fields are stored].
+ * An account can be a bank account or a retirement account (both keyed by the account id), or hold a
+ * card or a loan (keyed by the card or loan id).
+ */
+async function fieldRecordsOf(tx: Recorder["db"], kind: DeletableKind, id: number): Promise<[FieldKind, number][]> {
+  switch (kind) {
+    case "account": {
+      const [card] = await tx.select({ id: creditCards.id }).from(creditCards).where(eq(creditCards.accountId, id));
+      const [loan] = await tx.select({ id: loans.id }).from(loans).where(eq(loans.accountId, id));
+      const out: [FieldKind, number][] = [["account", id], ["retirement", id]];
+      if (card) out.push(["card", card.id]);
+      if (loan) out.push(["loan", loan.id]);
+      return out;
+    }
+    case "income":
+    case "recurring":
+    case "goal":
+      return [[kind, id]];
+    case "promotion":
+      return [];
+  }
+}
+
+// ---------------------------------------------------------------- skipped setup fields
+//
+// Skip ("doesn't apply") is stored per record and field; "Add later" isn't stored: the field is just
+// left empty, and core/setup-fields lists it under "Still to add".
+
+type Exec = DB | Recorder["db"];
+
+/** A record in the shape core/setup-fields reads (`loadOverview`'s, or the housing row). Reads inside `exec`'s transaction when given one. */
+async function loadFieldRecord<K extends FieldKind>(exec: Exec, kind: K, id: number): Promise<FieldRecords[K] | undefined> {
+  // A transaction has the same query API as the database.
+  const d = exec as unknown as DB;
+  if (kind === "housing") return (await d.select().from(housing).where(eq(housing.id, id)))[0] as FieldRecords[K] | undefined;
+  const o = await loadOverview(d);
+  const pick: { [P in Exclude<FieldKind, "housing">]: () => FieldRecords[P] | undefined } = {
+    account: () => o.bankAccounts.find((a) => a.id === id),
+    income: () => o.income.find((i) => i.id === id),
+    card: () => o.cards.find((c) => c.id === id),
+    loan: () => o.loans.find((l) => l.id === id),
+    retirement: () => o.retirement.find((r) => r.accountId === id),
+    recurring: () => o.recurring.find((r) => r.id === id),
+    goal: () => o.goals.find((g) => g.id === id),
+  };
+  return pick[kind as Exclude<FieldKind, "housing">]() as FieldRecords[K] | undefined;
+}
+
+/** "Interest rate (APR)" → "interest rate (APR)", but "HOA / condo fees" stays. */
+const lowerFirst = (s: string) => (/^[A-Z][a-z]/.test(s) ? s[0].toLowerCase() + s.slice(1) : s);
+
+/** Skipped fields as `skipKey`s (`${kind}:${recordId}:${field}`). */
+export async function loadSkippedFields(db: DB): Promise<Set<string>> {
+  const rows = await db.select().from(skippedFields);
+  return new Set(rows.filter((r) => (FIELD_KINDS as readonly string[]).includes(r.kind)).map((r) => skipKey(r.kind as FieldKind, r.recordId, r.field)));
+}
+
+/** Mark one field of one record as "doesn't apply" (or undo that). One undoable history entry. */
+export async function setFieldSkipped(db: DB, kind: string, recordId: number, field: string, skipped: boolean) {
+  const k = FIELD_KINDS.find((x) => x === kind);
+  const f = k && findField(k, field);
+  if (!k || !f) throw new Error("That isn't a setup question. Refresh the page and try again.");
+  if (skipped && !f.skippable) throw new Error(`${f.label} can't be skipped. Leave it empty to add it later.`);
+  const record = await loadFieldRecord(db, k, recordId);
+  if (!record) throw new Error("That item isn't there anymore. Refresh the page and try again.");
+  const what = `${lowerFirst(f.label)} for ${recordNameOf(k, record)}`;
+  return recordChanges(db, skipped ? `Skipped ${what}` : `Un-skipped ${what}`, async (rec) => {
+    const [row] = await rec.db
+      .select()
+      .from(skippedFields)
+      .where(and(eq(skippedFields.kind, k), eq(skippedFields.recordId, recordId), eq(skippedFields.field, field)));
+    if (skipped && !row) await rec.insert(skippedFields, { kind: k, recordId, field });
+    if (!skipped && row) await rec.delete(skippedFields, row.id);
+  });
+}
+
+/**
+ * Inside a save's batch: drop the skips of fields that now have a value (filling in a skipped field
+ * un-skips it, so it's reminded again if it's ever cleared). Cheap when the record has no skips.
+ * The update functions here call it; other saves of a setup record (housing) should too.
+ */
+export async function dropFilledSkips(rec: Recorder, kind: FieldKind, recordId: number) {
+  const rows = await rec.db
+    .select()
+    .from(skippedFields)
+    .where(and(eq(skippedFields.kind, kind), eq(skippedFields.recordId, recordId)));
+  if (rows.length === 0) return;
+  const record = await loadFieldRecord(rec.db, kind, recordId);
+  if (!record) return;
+  for (const row of rows) {
+    const f = findField(kind, row.field);
+    if (f && hasValue(f, record)) await rec.delete(skippedFields, row.id);
+  }
 }
 
 // ---------------------------------------------------------------- edits
@@ -445,7 +561,10 @@ async function getOrThrow<T>(rows: Promise<T[]>, what: string): Promise<T> {
 export async function updateIncome(db: DB, id: number, input: IncomeInput) {
   const v = IncomeInput.parse(input);
   await getOrThrow(db.select().from(incomeSources).where(eq(incomeSources.id, id)), "income");
-  return recordChanges(db, `Edited income: ${v.name}`, (rec) => rec.update(incomeSources, id, v));
+  return recordChanges(db, `Edited income: ${v.name}`, async (rec) => {
+    await rec.update(incomeSources, id, v);
+    await dropFilledSkips(rec, "income", id);
+  });
 }
 
 export async function updateAccount(db: DB, id: number, input: AccountInput) {
@@ -454,6 +573,7 @@ export async function updateAccount(db: DB, id: number, input: AccountInput) {
   return recordChanges(db, `Edited account: ${v.name}`, async (rec) => {
     await rec.update(accounts, id, { name: v.name, type: v.type, institution: v.institution, annualRate: v.annualRate, minBalanceCents: v.minBalanceCents });
     await snapshotIfChanged(rec, id, v.balanceCents, v.asOf);
+    await dropFilledSkips(rec, "account", id);
   });
 }
 
@@ -491,6 +611,7 @@ export async function updateCreditCard(db: DB, cardId: number, input: CardEditIn
       annualFeeCents: v.annualFeeCents,
     });
     await snapshotIfChanged(rec, card.accountId, v.balanceCents, v.asOf);
+    await dropFilledSkips(rec, "card", cardId);
   });
 }
 
@@ -516,6 +637,7 @@ export async function updateLoan(db: DB, loanId: number, input: LoanInput) {
       federalLoanType: student && v.studentLoanKind !== "private" ? v.federalLoanType : null,
     });
     await snapshotIfChanged(rec, loan.accountId, v.balanceCents, v.asOf);
+    await dropFilledSkips(rec, "loan", loanId);
   });
 }
 
@@ -530,17 +652,24 @@ export async function updateRetirementAccount(db: DB, accountId: number, input: 
     await rec.update(accounts, accountId, { name: n, institution, annualRate: rest.expectedReturn });
     await rec.update(retirementSettings, settings.id, rest);
     await snapshotIfChanged(rec, accountId, balanceCents, asOf);
+    await dropFilledSkips(rec, "retirement", accountId);
   });
 }
 
 export async function updateRecurring(db: DB, id: number, input: RecurringInput) {
   const v = RecurringInput.parse(input);
   await getOrThrow(db.select().from(recurringExpenses).where(eq(recurringExpenses.id, id)), "bill");
-  return recordChanges(db, `Edited ${v.kind}: ${v.name}`, (rec) => rec.update(recurringExpenses, id, v));
+  return recordChanges(db, `Edited ${v.kind}: ${v.name}`, async (rec) => {
+    await rec.update(recurringExpenses, id, v);
+    await dropFilledSkips(rec, "recurring", id);
+  });
 }
 
 export async function updateSavingsGoal(db: DB, id: number, input: GoalInput) {
   const v = GoalInput.parse(input);
   await getOrThrow(db.select().from(savingsGoals).where(eq(savingsGoals.id, id)), "goal");
-  return recordChanges(db, `Edited goal: ${v.name}`, (rec) => rec.update(savingsGoals, id, v));
+  return recordChanges(db, `Edited goal: ${v.name}`, async (rec) => {
+    await rec.update(savingsGoals, id, v);
+    await dropFilledSkips(rec, "goal", id);
+  });
 }

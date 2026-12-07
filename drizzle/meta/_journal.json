@@ -127,6 +127,13 @@
       "when": 1796518170731,
       "tag": "0017_drop_min_payment_rule",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "6",
+      "when": 1796661259185,
+      "tag": "0018_setup_add_later",
+      "breakpoints": true
     }
   ]
 }

@@ -10,6 +10,7 @@ import { addDays, addMonths, advance, formatDate, formatMonth, nextDayOfMonth, r
 import { formatMoney } from "@/core/money";
 import { buildPlan, DEFAULT_PLAN_SETTINGS, paycheckOn, rothOutlook, regularNetOn, type PlanIncome, type PlanInput, type PlanScheduled, type PlanSettings, type PlanView } from "@/core/plan";
 import { cardMinimumDue, extraPaymentFor, nextStatementAfter, splitPaymentCents, statementPayment } from "@/core/statements";
+import { cardAprOf, missingValueNotes } from "@/core/stand-ins";
 import { buildDebts } from "./debt";
 import { loadOverview } from "./overview";
 import { loadRetirement, resolveLimit } from "./retirement";
@@ -312,7 +313,16 @@ export async function loadPlanInput(db: DB, opts: { today?: ISODate; birthYear?:
     notes.push("Add your next payday under Setup › Income so the plan lines up with your real paydays (until then it assumes today).");
   }
 
-  const activeBills = ov.recurring.filter((r) => r.active);
+  // Values still to add in setup: say what the plan leaves out or estimates (core/stand-ins).
+  for (const n of missingValueNotes({
+    cards: ov.cards.map((c) => ({ name: c.account.name, apr: c.apr, creditLimitCents: c.creditLimitCents })),
+    loans: ov.loans.filter((l) => l.account.balanceCents > 0).map((l) => ({ name: l.account.name, rate: l.rate, monthlyPaymentCents: l.monthlyPaymentCents })),
+    bills: ov.recurring.filter((r) => r.active),
+  }))
+    notes.push(n.text);
+
+  // A bill whose amount isn't added yet is left out (noted above).
+  const activeBills = ov.recurring.filter((r): r is typeof r & { amountCents: number } => r.active && r.amountCents != null);
   const cardAccountIds = new Set(ov.cards.map((c) => c.accountId));
   const spending = await estimateSpending(
     db,
@@ -323,7 +333,9 @@ export async function loadPlanInput(db: DB, opts: { today?: ISODate; birthYear?:
 
   // Dated payments: card statements, loans, and bills paid straight from the bank.
   const scheduled: PlanScheduled[] = [];
-  for (const c of ov.cards) {
+  for (const card of ov.cards) {
+    // An APR not added yet: the stand-in (noted above).
+    const c = { ...card, apr: cardAprOf(card).apr };
     if (!c.dueDay) continue;
     const bal = c.account.balanceCents;
     const chargedHere = activeBills.some((b) => b.paidWithAccountId === c.accountId);
@@ -392,7 +404,8 @@ export async function loadPlanInput(db: DB, opts: { today?: ISODate; birthYear?:
     });
   }
   for (const l of ov.loans) {
-    if (!l.dueDay || l.account.balanceCents <= 0) continue;
+    // A payment not added yet isn't in what you must pay (noted above).
+    if (!l.dueDay || l.account.balanceCents <= 0 || l.monthlyPaymentCents == null) continue;
     scheduled.push({ name: l.account.name, kind: "loan", next: nextDayOfMonth(today, l.dueDay), frequency: "monthly", amountCents: l.monthlyPaymentCents, detail: "Monthly payment" });
   }
   const undated: string[] = [];
@@ -526,7 +539,9 @@ export async function loadPlan(db: DB, view: PlanView, opts: { today?: ISODate; 
 export async function loadSetAside(db: DB, today: ISODate = todayFn()) {
   const ov = await loadOverview(db, today);
   return setAside(
-    ov.recurring.filter((r) => r.active).map((r) => ({ name: r.name, amountCents: r.amountCents, frequency: r.frequency as Frequency, nextChargeOn: r.nextChargeOn })),
+    ov.recurring
+      .filter((r): r is typeof r & { amountCents: number } => r.active && r.amountCents != null)
+      .map((r) => ({ name: r.name, amountCents: r.amountCents, frequency: r.frequency as Frequency, nextChargeOn: r.nextChargeOn })),
     today,
   );
 }

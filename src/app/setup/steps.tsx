@@ -39,7 +39,9 @@ import {
   LOAN_TYPE_LABEL,
   accountOptions,
   dollars,
+  moneyOr,
   numId,
+  pctOr,
   pctVal,
   stepHref,
 } from "./shared";
@@ -413,7 +415,10 @@ export function CardsStep({ o, edit, field }: StepProps & { field?: string }) {
   const now = today();
   const cards = [...o.cards].sort((a, b) => dueSortKey(factsOf(a), now).localeCompare(dueSortKey(factsOf(b), now)) || a.account.name.localeCompare(b.account.name));
   const owed = cards.reduce((sum, c) => sum + Math.max(0, c.account.balanceCents), 0);
-  const limit = cards.reduce((sum, c) => sum + c.creditLimitCents, 0);
+  // Cards whose limit isn't added yet are left out of both totals, so the share used stays right.
+  const withLimit = cards.filter((c) => c.creditLimitCents != null);
+  const owedWithLimit = withLimit.reduce((sum, c) => sum + Math.max(0, c.account.balanceCents), 0);
+  const limit = withLimit.reduce((sum, c) => sum + (c.creditLimitCents ?? 0), 0);
   const soonest = cards.map((c) => ({ c, pay: nextPayment(factsOf(c), now) })).find((x) => x.pay && "dueDate" in x.pay);
   return (
     <div className="grid gap-6">
@@ -428,8 +433,14 @@ export function CardsStep({ o, edit, field }: StepProps & { field?: string }) {
       {cards.length > 0 && (
         <p className="flex flex-wrap gap-x-5 gap-y-1 text-base">
           <span>
-            Total owed <strong className="tabular-nums">{formatMoney(owed)}</strong> of <span className="tabular-nums">{formatMoney(limit)}</span>
-            {limit > 0 ? ` (${Math.round((owed / limit) * 100)}% used)` : ""}
+            Total owed <strong className="tabular-nums">{formatMoney(owed)}</strong>
+            {limit > 0 && (
+              <>
+                {" "}
+                · {Math.round((owedWithLimit / limit) * 100)}% of <span className="tabular-nums">{formatMoney(limit)}</span> in limits used
+                {withLimit.length < cards.length ? " (cards with a limit added)" : ""}
+              </>
+            )}
           </span>
           {soonest?.pay && "dueDate" in soonest.pay && (
             <span>
@@ -520,7 +531,7 @@ export function LoansStep({ o, edit }: StepProps) {
           items={o.loans.map((l) => ({
             key: l.id,
             main: l.account.name,
-            sub: `${LOAN_TYPE_LABEL[l.loanType] ?? "Loan"}${l.federalLoanType ? ` (${FEDERAL_LABEL[l.federalLoanType] ?? "federal"})` : l.studentLoanKind === "private" ? " (private)" : ""}${l.account.institution ? ` · ${l.account.institution}` : ""} · ${formatMoney(l.account.balanceCents)} at ${formatPct(l.rate)} · ${formatMoney(l.monthlyPaymentCents)}/mo`,
+            sub: `${LOAN_TYPE_LABEL[l.loanType] ?? "Loan"}${l.federalLoanType ? ` (${FEDERAL_LABEL[l.federalLoanType] ?? "federal"})` : l.studentLoanKind === "private" ? " (private)" : ""}${l.account.institution ? ` · ${l.account.institution}` : ""} · ${formatMoney(l.account.balanceCents)} at ${pctOr(l.rate)} · ${l.monthlyPaymentCents == null ? "no payment yet" : `${formatMoney(l.monthlyPaymentCents)}/mo`}`,
             actions:
               editing?.id === l.id ? undefined : (
                 <>
@@ -730,7 +741,7 @@ export function RecurringStep({ o, edit }: StepProps) {
           items={o.recurring.map((r) => ({
             key: r.id,
             main: r.name,
-            sub: `${KIND_LABEL[r.kind] ?? "Bill"} · ${formatMoney(r.amountCents, r.currency)} ${FREQ_LABEL[r.frequency]?.toLowerCase()}${nextLabel(r, o)}${
+            sub: `${KIND_LABEL[r.kind] ?? "Bill"} · ${moneyOr(r.amountCents, "no amount yet,", r.currency)} ${FREQ_LABEL[r.frequency]?.toLowerCase()}${nextLabel(r, o)}${
               r.paidWithAccountId ? ` · paid with ${o.accounts.find((a) => a.id === r.paidWithAccountId)?.name ?? "?"}` : ""
             }`,
             actions:
@@ -840,7 +851,7 @@ export function GoalsStep({ o, edit }: StepProps) {
           items={o.goals.map((g) => ({
             key: g.id,
             main: g.name,
-            sub: `${formatMoney(g.targetCents)}${g.targetDate ? ` by ${formatDate(g.targetDate)}` : ""}`,
+            sub: `${moneyOr(g.targetCents, "No target yet")}${g.targetDate ? ` by ${formatDate(g.targetDate)}` : ""}`,
             actions:
               editingGoal?.id === g.id ? undefined : (
                 <>

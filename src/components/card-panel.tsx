@@ -95,9 +95,11 @@ export function CardPanel({
             <span className="text-2xl font-semibold tabular-nums">{formatMoney(Math.max(0, facts.balanceCents))}</span>{" "}
             <span className="text-sm text-slate-600 dark:text-slate-400">owed</span>
           </p>
-          <p className="text-sm text-slate-600 dark:text-slate-400">
-            <span className="tabular-nums">{formatMoney(facts.creditLimitCents)}</span> limit
-          </p>
+          {facts.creditLimitCents != null && (
+            <p className="text-sm text-slate-600 dark:text-slate-400">
+              <span className="tabular-nums">{formatMoney(facts.creditLimitCents)}</span> limit
+            </p>
+          )}
         </div>
         {pct != null && (
           <>

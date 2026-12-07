@@ -23,7 +23,8 @@ export interface AlertInputs {
     id: number;
     name: string;
     balanceCents: number;
-    creditLimitCents: number;
+    /** null = not added yet (no utilization alert). */
+    creditLimitCents: number | null;
     dueDay?: number | null;
     autopay?: boolean;
     apr?: number;
@@ -185,7 +186,7 @@ export function buildAlerts(i: AlertInputs): Alert[] {
         refId: c.id,
       });
     }
-    if (c.creditLimitCents > 0 && c.balanceCents / c.creditLimitCents >= 0.3) {
+    if (c.creditLimitCents != null && c.creditLimitCents > 0 && c.balanceCents / c.creditLimitCents >= 0.3) {
       alerts.push({
         kind: "utilization",
         severity: c.balanceCents / c.creditLimitCents >= 0.5 ? "warning" : "info",

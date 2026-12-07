@@ -65,15 +65,27 @@ export function monthlyNetWorth(accounts: AccountLike[], snapshots: Snapshot[], 
 export interface CardBalance {
   id: number;
   balanceCents: number;
-  creditLimitCents: number;
+  /** null = not added yet. */
+  creditLimitCents: number | null;
 }
 
+/**
+ * Share of credit limits in use. Cards whose limit isn't added yet are left out of the overall figure
+ * (counting their balance with no limit would overstate it); `cardsWithoutLimit` says how many.
+ */
 export function utilization(cards: CardBalance[]) {
-  const perCard = cards.map((c) => ({
+  const known = cards.filter((c): c is CardBalance & { creditLimitCents: number } => c.creditLimitCents != null);
+  const perCard = known.map((c) => ({
     id: c.id,
     utilization: c.creditLimitCents > 0 ? c.balanceCents / c.creditLimitCents : 0,
   }));
-  const totalBal = cards.reduce((s, c) => s + Math.max(0, c.balanceCents), 0);
-  const totalLimit = cards.reduce((s, c) => s + c.creditLimitCents, 0);
-  return { perCard, overall: totalLimit > 0 ? totalBal / totalLimit : 0, totalBalanceCents: totalBal, totalLimitCents: totalLimit };
+  const totalBal = known.reduce((s, c) => s + Math.max(0, c.balanceCents), 0);
+  const totalLimit = known.reduce((s, c) => s + c.creditLimitCents, 0);
+  return {
+    perCard,
+    overall: totalLimit > 0 ? totalBal / totalLimit : 0,
+    totalBalanceCents: totalBal,
+    totalLimitCents: totalLimit,
+    cardsWithoutLimit: cards.length - known.length,
+  };
 }

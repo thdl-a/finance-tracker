@@ -12,7 +12,7 @@ import { regularNetOn } from "@/core/plan";
 import { monthlyCashFlow } from "@/core/cashflow";
 import { daysBetween, monthlyEquivalent, today as todayFn, type ISODate } from "@/core/dates";
 import { latestBalances } from "@/core/networth";
-import { addLoan } from "./setup";
+import { addLoan, dropFilledSkips } from "./setup";
 
 const nonNeg = z.number().int().min(0);
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -167,7 +167,10 @@ export async function saveHousing(db: DB, input: HousingInput) {
         homeValueAccountId,
       };
     }
-    return current ? rec.update(housing, current.id, row) : rec.insert(housing, row);
+    const saved = current ? await rec.update(housing, current.id, row) : await rec.insert(housing, row);
+    // A skipped field that now has a value is reminded again if it's ever cleared.
+    await dropFilledSkips(rec, "housing", saved.id);
+    return saved;
   });
 }
 

@@ -3,6 +3,7 @@ import { deleteRecordAction } from "@/app/actions/setup";
 import { Button, ButtonLink, Empty } from "@/components/ui";
 import { DeleteForm } from "@/components/undo-toast";
 import { FREQUENCY_OPTIONS } from "@/components/field";
+import { formatMoney, formatPct } from "@/core/money";
 import type { Overview } from "@/services/overview";
 
 export const grid = "grid gap-3 sm:grid-cols-2 lg:grid-cols-3";
@@ -17,6 +18,11 @@ export const ACCOUNT_TYPE_LABEL: Record<string, string> = {
   asset: "Car, home or other",
 };
 export const KIND_LABEL: Record<string, string> = { subscription: "Subscription", bill: "Bill" };
+
+/** Money, or `missing` (e.g. "no amount yet") when it isn't added yet. */
+export const moneyOr = (c: number | null | undefined, missing: string, currency?: string) => (c == null ? missing : formatMoney(c, currency));
+/** A rate, or "no rate yet" when it isn't added yet. */
+export const pctOr = (r: number | null | undefined) => (r == null ? "no rate yet" : formatPct(r));
 
 /** Cents → "12.34" for a prefilled money input. */
 export const dollars = (c: number | null | undefined) => (c == null ? undefined : (c / 100).toFixed(2));
