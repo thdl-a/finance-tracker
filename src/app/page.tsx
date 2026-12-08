@@ -136,7 +136,7 @@ type Progress = Awaited<ReturnType<typeof loadSetupProgress>>;
 function Alerts({ plan, progress, closed }: { plan: Plan & { rothOutlook: RothOutlook | null }; progress: Progress; closed: { id: number; name: string; on: string }[] }) {
   const roth = plan.rothOutlook;
   const b = plan.beforeNextPay;
-  const noSpending = plan.spending.source !== "history" && plan.spending.source !== "override";
+  const noSpending = plan.spending.source === "limits" || plan.spending.source === "none";
   const info = "rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-950 dark:border-blue-900 dark:bg-blue-950 dark:text-blue-100";
   const showSetup = !progress.complete && progress.nextStep;
   const toAdd = progress.stillToAdd.length;

@@ -28,8 +28,8 @@ interface Loaded {
 
 const ok = (r: PreviewActionResult | null): r is Extract<PreviewActionResult, { ok: true }> => r?.ok === true;
 
-export function ImportFlow({ accounts, maxBytes }: { accounts: AccountOption[]; maxBytes: number }) {
-  const [accountId, setAccountId] = useState(accounts[0].id);
+export function ImportFlow({ accounts, maxBytes, initialAccountId }: { accounts: AccountOption[]; maxBytes: number; initialAccountId?: number }) {
+  const [accountId, setAccountId] = useState(initialAccountId ?? accounts[0].id);
   const [file, setFile] = useState<Loaded | null>(null);
   const [pasted, setPasted] = useState("");
   const [choice, setChoice] = useState<FormatChoice>("auto");

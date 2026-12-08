@@ -18,6 +18,8 @@ export const CATEGORIES = {
   housing: "Rent / mortgage",
   health: "Health & fitness",
   paypal: "PayPal",
+  cash: "Cash & ATM",
+  p2p: "Payments to people",
   other: "Everything else",
 } as const;
 

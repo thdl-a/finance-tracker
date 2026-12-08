@@ -39,8 +39,8 @@ describe("setup services → dashboard", () => {
       asOf: "2026-12-01",
       promotions: [{ kind: "intro_apr", endsOn: "2027-01-10", promoApr: 0 }],
     });
-    await addLoan(db, { name: "CRI loan 1-01", institution: "CRI", loanType: "student", balanceCents: 1_200_000, rate: 0.045, monthlyPaymentCents: 15_000, asOf: "2026-12-01" });
-    await addRetirementAccount(db, { kind: "roth_ira", name: "Fidelity Roth", balanceCents: 1_000_000, goalCents: 5_000_000, goalDate: "2035-01-01" });
+    await addLoan(db, { name: "Nelnet loan 1-01", institution: "Nelnet", loanType: "student", balanceCents: 1_200_000, rate: 0.045, monthlyPaymentCents: 15_000, asOf: "2026-12-01" });
+    await addRetirementAccount(db, { kind: "roth_ira", name: "Schwab Roth", balanceCents: 1_000_000, goalCents: 5_000_000, goalDate: "2035-01-01" });
     await addIncome(db, { name: "Employer", payFrequency: "biweekly", netPerPaycheckCents: 250_000, grossAnnualCents: 9_000_000 });
     await addRecurring(db, { name: "Netflix", kind: "subscription", amountCents: 1_799, nextChargeOn: "2026-12-22", paidWithAccountId: checking.id });
 

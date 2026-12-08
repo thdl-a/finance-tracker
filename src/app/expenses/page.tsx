@@ -7,6 +7,8 @@ import { clearBudgetAction, setBudgetAction } from "@/app/actions/expenses";
 import { ActionForm } from "@/components/action-form";
 import { MoneyField, SelectField } from "@/components/field";
 import { ExpenseForm } from "./expense-form";
+import { DebitTab } from "./debit-tab";
+import { loadDebitAnalysis, loadMerchantRules } from "@/services/spending-analysis";
 import { DeleteExpenseButton } from "./delete-button";
 import { DeleteForm } from "@/components/undo-toast";
 import {
@@ -61,7 +63,8 @@ async function ExpensesContent({
     rawMonth && /^\d{4}-\d{2}$/.test(rawMonth) ? rawMonth : today.slice(0, 7);
   const accountId = Number(one(sp.account)) || null;
   const category = one(sp.category) || null;
-  const tab = one(sp.tab) === "limits" ? "limits" : "spending";
+  const rawTab = one(sp.tab);
+  const tab = rawTab === "limits" || rawTab === "debit" ? rawTab : "spending";
 
   const [accounts, budgets, data] = await Promise.all([
     expenseAccounts(db),
@@ -74,8 +77,8 @@ async function ExpensesContent({
     }),
   ]);
   const accountName = new Map(accounts.map((a) => [a.id, a.name]));
-  const tabHref = (t: "spending" | "limits") =>
-    `/expenses?month=${month}${t === "limits" ? "&tab=limits" : ""}`;
+  const tabHref = (t: "spending" | "limits" | "debit") =>
+    t === "debit" ? "/expenses?tab=debit" : `/expenses?month=${month}${t === "limits" ? "&tab=limits" : ""}`;
   const qs = (m: string) =>
     `/expenses?month=${m}${accountId ? `&account=${accountId}` : ""}${category ? `&category=${category}` : ""}`;
   const prev = addMonths(`${month}-01`, -1).slice(0, 7);
@@ -104,6 +107,7 @@ async function ExpensesContent({
           [
             ["spending", "Spending"],
             ["limits", "Spending limits"],
+            ["debit", "Debit spending"],
           ] as const
         ).map(([t, text]) => (
           <Link
@@ -116,7 +120,9 @@ async function ExpensesContent({
           </Link>
         ))}
       </nav>
-      {tab === "limits" ? (
+      {tab === "debit" ? (
+        <DebitTab {...(await loadDebitAnalysis(db, accountId, today))} rules={await loadMerchantRules(db)} />
+      ) : tab === "limits" ? (
         <Card title={`Spending limits (${formatMonth(month)})`}>
           {budgets.length === 0 ? (
             <p className="mb-4 text-sm text-slate-600 dark:text-slate-400">

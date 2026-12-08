@@ -3,6 +3,7 @@ import { and, eq, gte, lt } from "drizzle-orm";
 import { z } from "zod";
 import type { DB } from "@/db/client";
 import { recordChanges } from "@/db/history";
+import { debitSpending } from "./spending-analysis";
 import { accounts, appSettings, cardPromotions, categoryBudgets, incomeChanges, incomeSources, paycheckAdjustments, transactions, yearlyLimits } from "@/db/schema";
 import { openIraTaxYears } from "@/core/retirement";
 import { containsWord, setAside } from "@/core/bills";
@@ -151,9 +152,12 @@ export const setCommonBillSkipped = (db: DB, key: string, name: string, skipped:
 // ---------------------------------------------------------------- spending estimate
 
 /**
- * Everyday spending per month: the average of the last 3 full months that have any spending logged
- * (bills and subscriptions are left out, since the plan counts them separately). With no history yet,
- * the total of your spending limits; with neither, nothing.
+ * Everyday spending per month, in two parts:
+ * - debit: checking accounts with imported bank files use the per-category analysis (services/spending-analysis),
+ *   which handles one-offs and swings;
+ * - everything else (card transactions, spending added by hand): the average of the last 3 full months with
+ *   any spending, bills left out (the plan counts them separately).
+ * With neither, the total of your spending limits; with none of those, nothing. Your own figure wins.
  */
 export async function estimateSpending(
   db: DB,
@@ -162,10 +166,13 @@ export async function estimateSpending(
   override: number | null,
 ): Promise<PlanInput["spending"]> {
   if (override != null) return { monthlyCents: override, source: "override", detail: `Your own figure: ${formatMoney(override)} a month` };
+  const debit = await debitSpending(db, today);
+  const debitIds = new Set(debit.parts.map((p) => p.accountId));
+
   const thisMonth = `${today.slice(0, 7)}-01`;
   const from = addMonths(thisMonth, -3);
   const rows = await db
-    .select({ date: transactions.date, cents: transactions.amountUsdCents, merchant: transactions.merchant, description: transactions.description })
+    .select({ date: transactions.date, cents: transactions.amountUsdCents, merchant: transactions.merchant, description: transactions.description, accountId: transactions.accountId, source: transactions.source })
     .from(transactions)
     .where(and(gte(transactions.date, from), lt(transactions.date, thisMonth), eq(transactions.isTransfer, false)));
   const names = billNames.map((n) => n.toLowerCase().trim()).filter((n) => n.length >= 3);
@@ -175,17 +182,25 @@ export async function estimateSpending(
   };
   const byMonth = new Map<string, number>();
   for (const r of rows) {
-    if (r.cents <= 0 || isBill(r)) continue;
+    if (r.cents <= 0 || isBill(r) || (r.source === "csv" && r.accountId != null && debitIds.has(r.accountId))) continue;
     const m = r.date.slice(0, 7);
     byMonth.set(m, (byMonth.get(m) ?? 0) + r.cents);
   }
-  if (byMonth.size > 0) {
-    const months = [...byMonth.keys()].sort();
-    const total = [...byMonth.values()].reduce((s, c) => s + c, 0);
-    const avg = Math.round(total / byMonth.size);
-    const span = months.length === 1 ? formatMonth(months[0]) : `${formatMonth(months[0])} – ${formatMonth(months[months.length - 1])}`;
-    return { monthlyCents: avg, source: "history", detail: `Your average for ${span}, not counting bills` };
+  const months = [...byMonth.keys()].sort();
+  const restCents = byMonth.size ? Math.round([...byMonth.values()].reduce((s, c) => s + c, 0) / byMonth.size) : 0;
+  const span = (ms: string[]) => (ms.length === 1 ? formatMonth(ms[0]) : `${formatMonth(ms[0])} – ${formatMonth(ms[ms.length - 1])}`);
+
+  if (debit.parts.length > 0) {
+    const debitMonths = [...new Set(debit.parts.flatMap((p) => p.months))].sort();
+    const where = `${debit.parts.map((p) => p.name).join(" and ")}, ${span(debitMonths)}${debitMonths.length < 3 ? " (early estimate)" : ""}`;
+    if (restCents === 0) return { monthlyCents: debit.totalCents, source: "debit", label: "Debit spending", detail: `From ${where}` };
+    return {
+      monthlyCents: debit.totalCents + restCents,
+      source: "debit",
+      detail: `Debit ${formatMoney(debit.totalCents)} (from ${where}) + ${formatMoney(restCents)} other spending (your average for ${span(months)}, not counting bills)`,
+    };
   }
+  if (byMonth.size > 0) return { monthlyCents: restCents, source: "history", detail: `Your average for ${span(months)}, not counting bills` };
   const budgets = await db.select().from(categoryBudgets).where(eq(categoryBudgets.active, true));
   const limits = budgets.reduce((s, b) => s + b.monthlyLimitCents, 0);
   if (limits > 0) return { monthlyCents: limits, source: "limits", detail: "The total of your spending limits (no spending history yet)" };

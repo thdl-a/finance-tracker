@@ -7,7 +7,7 @@ import { MAX_IMPORT_BYTES } from "@/services/import";
 import { ImportFlow } from "./import-flow";
 import { PageSkeleton } from "@/components/page-skeleton";
 
-export default function ImportPage() {
+export default function ImportPage({ searchParams }: PageProps<"/import">) {
   return (
     <>
       <PageHeader
@@ -20,13 +20,14 @@ export default function ImportPage() {
         </p>
       </Disclosure>
       <Suspense fallback={<PageSkeleton />}>
-        <ImportContent />
+        <ImportContent searchParams={searchParams} />
       </Suspense>
     </>
   );
 }
 
-async function ImportContent() {
+async function ImportContent({ searchParams }: { searchParams: PageProps<"/import">["searchParams"] }) {
+  const wanted = Number((await searchParams).account);
   const { db } = await requireProfile();
   const rows = await db.select().from(accounts).where(eq(accounts.archived, false)).orderBy(asc(accounts.name));
   const importable = new Set(["credit_card", "checking", "savings", "hysa"]);
@@ -42,5 +43,6 @@ async function ImportContent() {
       </Empty>
     );
   }
-  return <ImportFlow accounts={usable} maxBytes={MAX_IMPORT_BYTES} />;
+  // `?account=<id>` (from Debit spending's Import button) starts on that account.
+  return <ImportFlow accounts={usable} maxBytes={MAX_IMPORT_BYTES} initialAccountId={usable.some((a) => a.id === wanted) ? wanted : undefined} />;
 }

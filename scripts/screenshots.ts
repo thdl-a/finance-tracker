@@ -19,18 +19,21 @@ const PORT = 3290;
 const BASE = `http://127.0.0.1:${PORT}`;
 const OUT = path.resolve("docs/screenshots");
 
-const SHOTS: { file: string; url: string; scrollTo?: string }[] = [
+const SHOTS: { file: string; url: string; scrollTo?: string; phone?: boolean }[] = [
   { file: "dashboard", url: "/" },
-  { file: "setup-cards", url: "/setup?step=cards" },
+  { file: "setup-wizard", url: "/setup?step=cards&screen=1" },
+  { file: "setup-review", url: "/setup?step=review" },
+  { file: "bills", url: "/bills" },
+  { file: "debit-spending", url: "/expenses?tab=debit" },
   { file: "cards", url: "/cards" },
   { file: "cards-rotating", url: "/cards", scrollTo: "Rotating categories" },
   { file: "debt", url: "/debt" },
   { file: "retirement", url: "/retirement" },
-  { file: "currency", url: "/currency" },
+  { file: "plan-settings", url: "/plan-settings" },
   { file: "history", url: "/history" },
   { file: "import", url: "/import" },
-  { file: "expenses", url: "/expenses" },
-  { file: "setup-housing", url: "/setup?step=housing" },
+  { file: "currency", url: "/currency" },
+  { file: "dashboard-phone", url: "/", phone: true },
 ];
 
 async function waitForServer(): Promise<void> {
@@ -66,7 +69,20 @@ async function main() {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: "light" });
     await context.addCookies([{ name: "profile_id", value: profileId, url: BASE }]);
     const page = await context.newPage();
+    const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, colorScheme: "light" });
+    await phone.addCookies([{ name: "profile_id", value: profileId, url: BASE }]);
+    const phonePage = await phone.newPage();
     for (const s of SHOTS) {
+      const page_ = s.phone ? phonePage : page;
+      await page_.goto(BASE + s.url, { waitUntil: "networkidle", timeout: 90_000 });
+      await page_.addStyleTag({ content: "nextjs-portal { display: none !important; }" });
+      if (s.phone) {
+        await page_.waitForTimeout(1500);
+        const file = path.join(OUT, `${s.file}.png`);
+        await page_.screenshot({ path: file });
+        console.log(`captured ${path.relative(process.cwd(), file)}`);
+        continue;
+      }
       await page.goto(BASE + s.url, { waitUntil: "networkidle", timeout: 90_000 });
       // Hide the Next.js dev-mode indicator so it doesn't end up in the images.
       await page.addStyleTag({ content: "nextjs-portal { display: none !important; }" });

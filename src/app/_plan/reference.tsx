@@ -83,7 +83,7 @@ export function MonthlyNumbers({ plan, aside }: { plan: Plan; aside: Awaited<Ret
       <dl className="grid gap-x-8 gap-y-2 text-sm sm:grid-cols-2">
         <Row label="Take-home pay" value={formatMoney(plan.monthlyIncomeCents)} />
         <Row label="Bills & subscriptions" value={formatMoney(plan.expenseParts.billsCents)} />
-        <Row label="Everyday spending" value={formatMoney(plan.expenseParts.spendingCents)} hint={plan.spending.detail} />
+        <Row label={plan.spending.label ?? "Everyday spending"} value={formatMoney(plan.expenseParts.spendingCents)} hint={plan.spending.detail} />
         <Row label="Minimum payments on debts" value={formatMoney(plan.expenseParts.minimumsCents)} />
         <Row label="Monthly expenses" value={formatMoney(plan.monthlyExpensesCents)} strong />
         <Row label="Left over" value={formatMoney(plan.monthlyIncomeCents - plan.monthlyExpensesCents)} strong />
@@ -94,7 +94,7 @@ export function MonthlyNumbers({ plan, aside }: { plan: Plan; aside: Awaited<Ret
           {aside.next && ` (next: ${aside.next.name}, ${formatMoney(aside.next.amountCents)} on ${formatDate(aside.next.date)})`}. It&apos;s already part of the bills line above.
         </p>
       )}
-      {plan.spending.source !== "history" && plan.spending.source !== "override" && (
+      {(plan.spending.source === "limits" || plan.spending.source === "none") && (
         <p className="mt-3 text-sm text-slate-600 dark:text-slate-400">
           Everyday spending is a guess until you log some spending. <Link className="underline" href="/expenses">Add spending</Link> or set your own figure in Plan settings below.
         </p>

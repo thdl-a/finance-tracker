@@ -63,11 +63,11 @@ describe("401(k) vesting", () => {
   });
 
   it("alerts within 90 days of the next step", () => {
-    const vesting = [{ accountName: "Vanguard 401(k)", nextOn: "2027-01-15", nextPct: 0.6, unvestedCents: 60000 }];
+    const vesting = [{ accountName: "Empower 401(k)", nextOn: "2027-01-15", nextPct: 0.6, unvestedCents: 60000 }];
     const a = buildAlerts({ ...noAlerts, today: "2026-12-05", vesting });
     expect(a).toHaveLength(1);
     expect(a[0].message).toBe(
-      "Vanguard 401(k): on Jan 15, 2027 you'll own 60% of your employer's money ($600.00 isn't yours yet). If you're thinking of changing jobs, leaving after that date keeps more.",
+      "Empower 401(k): on Jan 15, 2027 you'll own 60% of your employer's money ($600.00 isn't yours yet). If you're thinking of changing jobs, leaving after that date keeps more.",
     );
     expect(buildAlerts({ ...noAlerts, today: "2026-09-01", vesting })).toHaveLength(0);
   });

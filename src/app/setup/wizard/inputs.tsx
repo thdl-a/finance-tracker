@@ -210,7 +210,7 @@ export function wizardInput<K extends FieldKind>(kind: K, f: SetupField<K>, v: F
     case "retirement.kind":
       return chips("Kind of account", [["401k", "401(k)"], ["roth_ira", "Roth IRA"]], "401k");
     case "retirement.name":
-      return text("Name", { placeholder: "e.g. Vanguard 401(k)", hint: "Leave empty to call it 401(k) or Roth IRA" });
+      return text("Name", { placeholder: "e.g. Empower 401(k)", hint: "Leave empty to call it 401(k) or Roth IRA" });
     case "retirement.balance":
       return one(name, <MoneyField label="Current balance" name={name} required defaultValue={v[name]} />);
     case "retirement.traditionalPct":
@@ -224,7 +224,7 @@ export function wizardInput<K extends FieldKind>(kind: K, f: SetupField<K>, v: F
     case "retirement.annualContribution":
       return money("Amount you plan to put in per year");
     case "retirement.institution":
-      return text("Bank or company", { placeholder: "e.g. Fidelity" });
+      return text("Bank or company", { placeholder: "e.g. Schwab" });
     case "retirement.expectedReturn":
       return percent("Expected growth per year", "7% is a common long-run assumption");
     case "retirement.rothPct":

@@ -9,6 +9,9 @@ import { and, eq, inArray } from "drizzle-orm";
 import type { CategoryKey } from "@/core/categories";
 import type { DB } from "@/db/client";
 import { recordChanges } from "@/db/history";
+import { guessMerchantCategory, merchantKey } from "@/core/merchant-categories";
+import { NOT_SPENDING } from "@/core/spending-analysis";
+import { loadMerchantRules } from "./spending-analysis";
 import { accounts, changeBatches, transactions } from "@/db/schema";
 import {
   PRESETS,
@@ -142,6 +145,22 @@ export function inspectImport(text: string): CsvInspection {
   return inspectCsv(text);
 }
 
+// ---------------------------------------------------------------- categories
+
+/**
+ * A row's category: your rule for that merchant, else the file's own category, else a guess from the
+ * description (checking-account files have no category column). Transfers keep "other".
+ */
+function categorizer(rules: Record<string, string>) {
+  return (t: ParsedTransaction): CategoryKey => {
+    if (t.isTransfer) return t.category ?? "other";
+    const rule = rules[merchantKey(t.merchant || t.description)];
+    if (rule && rule !== NOT_SPENDING) return rule as CategoryKey;
+    if (t.category && t.category !== "other") return t.category;
+    return guessMerchantCategory(`${t.merchant} ${t.description}`);
+  };
+}
+
 // ---------------------------------------------------------------- preview
 
 export async function previewImport(db: DB, text: string, opts: ImportOptions): Promise<ImportPreview> {
@@ -149,13 +168,14 @@ export async function previewImport(db: DB, text: string, opts: ImportOptions): 
   const account = await loadAccount(db, opts.accountId);
   const result = parse(text, account.id, opts);
   const dupes = await existingIds(db, result.transactions.map((t) => t.externalId));
+  const categoryOf = categorizer(await loadMerchantRules(db));
 
   const toRow = (t: ParsedTransaction): PreviewRow => ({
     date: t.date,
     merchant: t.merchant,
     description: t.description,
     amountCents: t.amountCents,
-    category: t.category ?? "other",
+    category: categoryOf(t),
     rawCategory: t.rawCategory ?? null,
     isTransfer: t.isTransfer,
     duplicate: dupes.has(t.externalId),
@@ -188,6 +208,7 @@ export async function commitImport(db: DB, text: string, opts: ImportOptions): P
   const account = await loadAccount(db, opts.accountId);
   const result = parse(text, account.id, opts);
   const source = cleanName(opts.fileName);
+  const categoryOf = categorizer(await loadMerchantRules(db));
 
   let duplicatesSkipped = 0;
   const label = (n: number) => `Imported ${plural(n, "transaction")} from ${source}`;
@@ -208,7 +229,7 @@ export async function commitImport(db: DB, text: string, opts: ImportOptions): P
         fxRate: null,
         merchant: t.merchant,
         description: t.description,
-        category: t.category ?? "other",
+        category: categoryOf(t),
         rawCategory: t.rawCategory ?? null,
         isTransfer: t.isTransfer,
         accountId: account.id,

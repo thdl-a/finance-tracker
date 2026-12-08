@@ -99,7 +99,7 @@ describe("card and loan inputs", () => {
   });
   it("saves the federal loan type, and drops it for private loans", async () => {
     const db = await makeTestDb();
-    const base = { institution: "CRI", loanType: "student" as const, balanceCents: 500_000, rate: 0.045, monthlyPaymentCents: 6_000 };
+    const base = { institution: "Nelnet", loanType: "student" as const, balanceCents: 500_000, rate: 0.045, monthlyPaymentCents: 6_000 };
     await addLoan(db, { ...base, name: "1-01", studentLoanKind: "federal", federalLoanType: "direct_subsidized" });
     await addLoan(db, { ...base, name: "P", studentLoanKind: "private", federalLoanType: "direct_unsubsidized" });
     const rows = await db.select().from(loans);

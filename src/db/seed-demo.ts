@@ -135,13 +135,14 @@ export async function seedDemo(): Promise<{ profileId: string; dataDir: string }
   await setup.addIncome(db, {
     name: "Brightwell Software",
     kind: "salary",
-    grossAnnualCents: usd(92_000),
+    grossAnnualCents: usd(105_000),
     payFrequency: "biweekly",
     nextPayday: ahead(5),
-    netPerPaycheckCents: usd(2_547),
-    pretax401kCents: usd(106.15),
+    // $4,038.46 gross a paycheck, less 3% to the 401(k), health and taxes.
+    netPerPaycheckCents: usd(2_931.85),
+    pretax401kCents: usd(121.15),
     healthCents: usd(85),
-    taxesCents: usd(800),
+    taxesCents: usd(900.46),
     depositAccountId: checking.id,
   });
 
@@ -358,6 +359,14 @@ export async function seedDemo(): Promise<{ profileId: string; dataDir: string }
       }
     }
   });
+
+  // ---------------------------------------------------------------- debit spending (an imported checking file)
+  // Four full months plus a few days of this one, so the Debit spending tab shows steady, rising and
+  // swinging categories and a one-off to decide on.
+  const { commitImport } = await import("@/services/import");
+  const { debitCsv } = await import("@/importers/__fixtures__/debit-csv");
+  const fullMonths = [4, 3, 2, 1].map((k) => addMonths(today, -k).slice(0, 7));
+  await commitImport(db, debitCsv(fullMonths, Number(today.slice(8, 10)) > 2 ? today.slice(0, 7) : undefined, 0.4), { accountId: checking.id, fileName: "everyday-checking.csv" });
 
   // ---------------------------------------------------------------- balance history (4 months of snapshots)
   // Appended as older, dated snapshots; the values entered above stay the "current" ones.

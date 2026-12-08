@@ -170,7 +170,8 @@ export interface PlanInput {
   settings: PlanSettings;
   income: PlanIncome[];
   bills: PlanBill[];
-  spending: { monthlyCents: number; source: "history" | "limits" | "override" | "none"; detail: string };
+  /** `label`: the plan line's name ("Debit spending" when it all comes from checking). */
+  spending: { monthlyCents: number; source: "history" | "debit" | "limits" | "override" | "none"; detail: string; label?: string };
   debts: PlanDebt[];
   scheduled: PlanScheduled[];
   checking: { balanceCents: number; minBalanceCents: number; count: number };
@@ -683,7 +684,7 @@ export function buildPlan(input: PlanInput, view: PlanView, count = 6): Plan {
       if (amt > 0) undatedMins.push({ label: d.name, amountCents: amt, detail: `minimum ${money(Math.min(d.minPaymentCents, d.balanceCents))} a month` });
     }
     if (undatedMins.length) fixed.push({ key: "minimums", label: "Minimum payments on debts", amountCents: total(undatedMins), detail: "No due day set, so this paycheck's share. Add a due day to place them on their date.", items: undatedMins });
-    if (spendingCents > 0) fixed.push({ key: "spending", label: "Everyday spending", amountCents: Math.round(spendingCents * f), detail: input.spending.detail });
+    if (spendingCents > 0) fixed.push({ key: "spending", label: input.spending.label ?? "Everyday spending", amountCents: Math.round(spendingCents * f), detail: input.spending.detail });
 
     // Store financing: extra beyond the minimum so it's cleared before back-interest.
     const deadlinePaid = new Map<string, number>();

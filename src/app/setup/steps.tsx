@@ -605,7 +605,7 @@ function RetirementForm({ kind, r }: { kind: RetirementKind; r?: Overview["retir
       </div>
       <Disclosure summary="More options" open={hasMore}>
         <div className={grid}>
-          <TextField label="Bank or company" name="institution" placeholder={is401k ? "e.g. Vanguard" : "e.g. Fidelity"} defaultValue={r?.account.institution ?? ""} />
+          <TextField label="Bank or company" name="institution" placeholder={is401k ? "e.g. Empower" : "e.g. Schwab"} defaultValue={r?.account.institution ?? ""} />
           {is401k ? (
             <PctField label="% of pay you put in (Roth)" name="rothPct" defaultValue={pctVal(r?.rothPct)} hint="Percent of your pay before taxes" />
           ) : (

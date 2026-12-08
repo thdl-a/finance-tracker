@@ -111,7 +111,7 @@ describe("401(k) vesting", () => {
   it("shows what's yours and alerts before the next step", async () => {
     await addRetirementAccount(db, {
       kind: "401k",
-      name: "Vanguard 401(k)",
+      name: "Empower 401(k)",
       balanceCents: 2_000_000,
       vestingSchedule: "graded",
       vestingYears: 5,

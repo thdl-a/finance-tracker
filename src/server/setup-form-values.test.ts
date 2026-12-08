@@ -161,8 +161,8 @@ describe("setup form values round-trip", () => {
   it("401(k) with vesting", async () => {
     const { result: r } = await addRetirementAccount(db, {
       kind: "401k",
-      name: "Vanguard 401(k)",
-      institution: "Vanguard",
+      name: "Empower 401(k)",
+      institution: "Empower",
       balanceCents: 2_500_000,
       traditionalPct: 0.06,
       rothPct: 0.02,
@@ -188,8 +188,8 @@ describe("setup form values round-trip", () => {
   it("Roth IRA with a goal", async () => {
     const { result: r } = await addRetirementAccount(db, {
       kind: "roth_ira",
-      name: "Fidelity Roth",
-      institution: "Fidelity",
+      name: "Schwab Roth",
+      institution: "Schwab",
       balanceCents: 900_000,
       annualContributionCents: 700_000,
       goalCents: 10_000_000,
