@@ -19,6 +19,23 @@ describe("card panel", () => {
     });
   });
 
+  it("marked paid: what's paid comes off the next payment; paid in full shows as paid, with no due-soon label", () => {
+    // $1,000 statement, closed Nov 20, due Dec 18; the card owed $1,240 before paying.
+    const stmt = { ...base, statementBalanceCents: 100_000, statementDate: "2026-11-20", statementDay: 20, payStrategy: "statement_full" as const, dueDay: 7 };
+    const part = nextPayment({ ...stmt, balanceCents: 84_000, payments: [{ dueOn: "2026-12-07", paidOn: "2026-12-02", amountCents: 40_000 }] }, TODAY);
+    expect(part).toMatchObject({ amountCents: 60_000, paidCents: 40_000, dueDate: "2026-12-07" });
+    // Paid in full; $240 of new charges since are not this statement.
+    const full = { ...stmt, balanceCents: 24_000, payments: [{ dueOn: "2026-12-07", paidOn: "2026-12-02", amountCents: 100_000 }] };
+    expect(nextPayment(full, TODAY)).toMatchObject({ amountCents: 0, paidCents: 100_000 });
+    expect(cardFlags(full, TODAY).map((f) => f.text)).toEqual(["Paid for Dec 7", "Pays in full"]);
+    // Paid before the statement closed: already in its balance, so nothing comes off.
+    expect(nextPayment({ ...stmt, payments: [{ dueOn: "2026-12-07", paidOn: "2026-11-19", amountCents: 40_000 }] }, TODAY)).toMatchObject({ amountCents: 100_000 });
+    // No statement entered: the estimate is from the balance before paying; paying it leaves nothing.
+    const est = { ...base, payStrategy: "minimum" as const, dueDay: 7 };
+    const min = (nextPayment(est, TODAY) as { amountCents: number }).amountCents;
+    expect(nextPayment({ ...est, balanceCents: base.balanceCents - min, payments: [{ dueOn: "2026-12-07", paidOn: TODAY, amountCents: min }] }, TODAY)).toMatchObject({ amountCents: 0, paidCents: min });
+  });
+
   it("labels: missing due day and due soon first, then autopay and how you pay", () => {
     expect(cardFlags({ ...base, dueDay: null }, TODAY)[0]).toEqual({ text: "No due day — add it", tone: "bad", fixField: "dueDay" });
     expect(cardFlags({ ...base, dueDay: 7 }, TODAY)[0]).toEqual({ text: "Due in 2 days", tone: "bad" });

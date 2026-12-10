@@ -4,15 +4,16 @@
  */
 import { resolvePayStrategy } from "@/core/statements";
 import { cardAprOf } from "@/core/stand-ins";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, gte, inArray } from "drizzle-orm";
 import { z } from "zod";
 import type { DB } from "@/db/client";
 import { recordChanges } from "@/db/history";
-import { accounts, balanceSnapshots, cardProducts, cardPromotions, creditCards, rewardRules, transactions } from "@/db/schema";
+import { accounts, balanceSnapshots, cardProducts, cardPromotions, creditCards, payments, rewardRules, transactions } from "@/db/schema";
 import { latestBalances } from "@/core/networth";
-import { today, type ISODate } from "@/core/dates";
+import { addDays, today, type ISODate } from "@/core/dates";
 import { isKnownCategory } from "@/catalog/schema";
 import { PromotionInput } from "./setup";
+import { PAYMENTS_LOOKBACK_DAYS } from "./overview";
 import { activationReminder, quarterBounds, quarterRuleValues } from "@/catalog/rotating";
 
 const isoDateOpt = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional();
@@ -40,13 +41,14 @@ function toRule(r: RuleRow): RewardRule {
 }
 
 export async function loadRewards(db: DB, today: ISODate) {
-  const [cards, accts, products, rules, promos, snaps] = await Promise.all([
+  const [cards, accts, products, rules, promos, snaps, paid] = await Promise.all([
     db.select().from(creditCards),
     db.select().from(accounts),
     db.select().from(cardProducts),
     db.select().from(rewardRules),
     db.select().from(cardPromotions),
     db.select().from(balanceSnapshots),
+    db.select().from(payments).where(gte(payments.dueOn, addDays(today, -PAYMENTS_LOOKBACK_DAYS))),
   ]);
   const acctById = new Map(accts.filter((a) => !a.archived).map((a) => [a.id, a]));
   const productById = new Map(products.map((p) => [p.id, p]));
@@ -56,6 +58,8 @@ export async function loadRewards(db: DB, today: ISODate) {
     .map((c) => ({
       ...c,
       payStrategySetting: c.payStrategy ?? "auto",
+      // Marked paid: the card's panel shows the next payment as paid, or what's left.
+      payments: paid.filter((p) => p.creditCardId === c.id).map((p) => ({ dueOn: p.dueOn, paidOn: p.paidOn, amountCents: p.amountCents })),
       payStrategy: resolvePayStrategy(
         c.payStrategy,
         cardAprOf(c).apr,

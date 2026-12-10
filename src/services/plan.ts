@@ -10,7 +10,7 @@ import { containsWord, setAside } from "@/core/bills";
 import { addDays, addMonths, advance, formatDate, formatMonth, nextDayOfMonth, rollForward, today as todayFn, type Frequency, type ISODate } from "@/core/dates";
 import { formatMoney } from "@/core/money";
 import { buildPlan, DEFAULT_PLAN_SETTINGS, paycheckOn, rothOutlook, regularNetOn, type PlanIncome, type PlanInput, type PlanScheduled, type PlanSettings, type PlanView } from "@/core/plan";
-import { cardMinimumDue, extraPaymentFor, nextStatementAfter, splitPaymentCents, statementPayment } from "@/core/statements";
+import { cardMinimumDue, cardPaidTowardNext, extraPaymentFor, nextStatementAfter, splitPaymentCents, statementPayment, type PaymentMade } from "@/core/statements";
 import { cardAprOf, missingValueNotes } from "@/core/stand-ins";
 import { buildDebts } from "./debt";
 import { loadOverview } from "./overview";
@@ -317,6 +317,13 @@ export async function setPromoSetAside(db: DB, promoId: number, cents: number) {
 const BANK_TYPES = new Set(["checking", "savings", "hysa"]);
 const fmt = (c: number) => formatMoney(c);
 
+/** Payments marked paid, added up by the due date they're for (only those after `after`, when given). */
+function paidByDueDate(list: readonly PaymentMade[], after?: ISODate | null): Record<ISODate, number> {
+  const out: Record<ISODate, number> = {};
+  for (const p of list) if (!after || p.dueOn > after) out[p.dueOn] = (out[p.dueOn] ?? 0) + p.amountCents;
+  return out;
+}
+
 export async function loadPlanInput(db: DB, opts: { today?: ISODate; birthYear?: number | null } = {}): Promise<PlanInput> {
   const today = opts.today ?? todayFn();
   const [ov, settings, ret, adjustments, changes] = await Promise.all([
@@ -364,7 +371,14 @@ export async function loadPlanInput(db: DB, opts: { today?: ISODate; birthYear?:
     // An APR not added yet: the stand-in (noted above).
     const c = { ...card, apr: cardAprOf(card).apr };
     if (!c.dueDay) continue;
-    const bal = c.account.balanceCents;
+    // Paid toward the next due date already: that payment is worked out from the balance before it,
+    // and what's been paid comes off (duesBetween). Early payments toward later due dates come off those.
+    const paidNext = cardPaidTowardNext({ ...c, balanceCents: c.account.balanceCents }, c.payments, today);
+    const bal = paidNext.balanceBeforeCents;
+    const paid = { ...paidByDueDate(c.payments, paidNext.dueDate), ...(paidNext.dueDate && paidNext.paidCents > 0 ? { [paidNext.dueDate]: paidNext.paidCents } : {}) };
+    const ref = `card:${c.id}`;
+    // Later months follow what's owed now, after the payments.
+    const balNow = c.account.balanceCents;
     const chargedHere = activeBills.some((b) => b.paidWithAccountId === c.accountId);
     if (bal <= 0 && !chargedHere) continue;
     const payInFull = c.payStrategy === "statement_full";
@@ -373,12 +387,15 @@ export async function loadPlanInput(db: DB, opts: { today?: ISODate; birthYear?:
     const min = cardMinimumDue({ ...c, balanceCents: bal, today });
     const splitOn = (bill: number, due: ISODate) => Math.min(bal, Math.max(min, splitPaymentCents(c, bill, due, today).totalCents));
     // Later months: the regular part is new spending (counted in everyday spending); the 0% shares still come due.
-    const laterSplit = (due: ISODate) => Math.min(bal, splitPaymentCents(c, 0, due, today).installmentsCents);
+    const laterSplit = (due: ISODate) => Math.min(Math.max(0, balNow), splitPaymentCents(c, 0, due, today).installmentsCents);
     // Extra paid on top: every month, or once (the payment due by `extraPaymentUntil`). Never more than is owed.
     const extraOn = (due: ISODate) => extraPaymentFor(c, due);
     const laterExtra = c.extraPaymentUntil == null ? (c.extraPaymentCents ?? 0) : 0;
+    // A one-time extra for a later due date (the next one was already paid when it was set).
+    const laterOnceExtra = (due: ISODate) =>
+      c.extraPaymentUntil && c.extraPaymentUntil > due ? { dueOn: c.extraPaymentUntil, cents: extraPaymentFor(c, c.extraPaymentUntil) } : undefined;
     const withExtra = (amount: number | null, due: ISODate) => (amount == null ? null : Math.min(Math.max(bal, amount), amount + extraOn(due)));
-    const later = (due: ISODate) => (payInFull ? null : Math.min(Math.max(0, bal), (split ? laterSplit(due) : min) + laterExtra));
+    const later = (due: ISODate) => (payInFull ? null : Math.min(Math.max(0, balNow), (split ? laterSplit(due) : min) + laterExtra));
     const extraNote = (due: ISODate) => (extraOn(due) > 0 ? ` + ${formatMoney(extraOn(due))} extra` : "");
     const splitDetail = "Regular balance in full + this month's share of the 0% balance";
     const sp = statementPayment({ ...c, balanceCents: bal, today });
@@ -396,8 +413,11 @@ export async function loadPlanInput(db: DB, opts: { today?: ISODate; birthYear?:
         minimumCents: min,
         extraCents: extraOn(next.dueDate),
         laterExtraCents: laterExtra,
+        laterOnceExtra: laterOnceExtra(next.dueDate),
         detail: `${payInFull ? "About your current balance" : split ? `About: ${splitDetail.toLowerCase()}` : "Estimated minimum"}${extraNote(next.dueDate)}; last statement was $0, next one closes ${formatDate(next.closeDate, { year: false })}`,
         autopay: c.autopay,
+        ref,
+        paid,
       });
       continue;
     }
@@ -414,6 +434,7 @@ export async function loadPlanInput(db: DB, opts: { today?: ISODate; birthYear?:
       minimumCents: sp ? sp.minimumCents : min,
       extraCents: extraOn(due),
       laterExtraCents: laterExtra,
+      laterOnceExtra: laterOnceExtra(due),
       detail:
         (payInFull
           ? sp
@@ -428,12 +449,19 @@ export async function loadPlanInput(db: DB, opts: { today?: ISODate; birthYear?:
               : "Estimated minimum (no statement entered yet)") +
         extraNote(due),
       autopay: c.autopay,
+      ref,
+      paid,
     });
   }
   for (const l of ov.loans) {
     // A payment not added yet isn't in what you must pay (noted above).
-    if (!l.dueDay || l.account.balanceCents <= 0 || l.monthlyPaymentCents == null) continue;
-    scheduled.push({ name: l.account.name, kind: "loan", next: nextDayOfMonth(today, l.dueDay), frequency: "monthly", amountCents: l.monthlyPaymentCents, detail: "Monthly payment" });
+    if (!l.dueDay || l.monthlyPaymentCents == null) continue;
+    const next = nextDayOfMonth(today, l.dueDay);
+    const paid = paidByDueDate(l.payments);
+    // A loan paid off by its last payment still shows that payment, as paid, and nothing after it.
+    const paidOff = l.account.balanceCents <= 0;
+    if (paidOff && !paid[next]) continue;
+    scheduled.push({ name: l.account.name, kind: "loan", next, frequency: "monthly", amountCents: l.monthlyPaymentCents, detail: "Monthly payment", ref: `loan:${l.id}`, paid, ...(paidOff ? { once: true } : {}) });
   }
   const undated: string[] = [];
   for (const b of activeBills) {
@@ -442,7 +470,15 @@ export async function loadPlanInput(db: DB, opts: { today?: ISODate; birthYear?:
       undated.push(b.name);
       continue;
     }
-    scheduled.push({ name: b.name, kind: "bill", next: rollForward(b.nextChargeOn, b.frequency as Frequency, today), frequency: b.frequency as Frequency, amountCents: b.amountCents });
+    scheduled.push({
+      name: b.name,
+      kind: "bill",
+      next: rollForward(b.nextChargeOn, b.frequency as Frequency, today),
+      frequency: b.frequency as Frequency,
+      amountCents: b.amountCents,
+      ref: `bill:${b.id}`,
+      paid: paidByDueDate(b.payments),
+    });
   }
   if (undated.length) notes.push(`Add a next charge date to ${undated.slice(0, 3).join(", ")}${undated.length > 3 ? ` and ${undated.length - 3} more` : ""} to see ${undated.length === 1 ? "it" : "them"} in your pay-by list.`);
 

@@ -1,18 +1,35 @@
-import type { PlanDue, PlanLine, PlanPeriod, PlanStep } from "@/core/plan";
+import { isPaidDue, type PlanDue, type PlanLine, type PlanPeriod, type PlanStep } from "@/core/plan";
 import { addDays, formatDate } from "@/core/dates";
 import { formatMoney } from "@/core/money";
 import { cx, Disclosure } from "@/components/ui";
+import { MarkPaid, type PayFrom } from "@/components/mark-paid";
 
 const KIND_LABEL: Record<PlanDue["kind"], string> = { card: "Card", loan: "Loan", bill: "Bill" };
 const ITEM_NOUN: Record<string, [string, string]> = { bills: ["bill", "bills"], cards: ["card", "cards"], loans: ["loan", "loans"], minimums: ["debt", "debts"] };
 
-/** Dated payments: "Dec 15 · Chase Freedom · Autopay · $820.00". Long notes sit in a closed "Details" under the row. */
-export function DuesList({ dues, empty, checkingOnly }: { dues: PlanDue[]; empty?: string; /** Show only the part paid from checking (amount minus what comes from a savings set-aside). */ checkingOnly?: boolean }) {
+/**
+ * Dated payments: "Dec 15 · Chase Freedom · Autopay · $820.00". Long notes sit in a closed "Details"
+ * under the row. With `payFrom`, each one not yet paid has "Mark paid"; a paid one shows "Paid ✓".
+ */
+export function DuesList({
+  dues,
+  empty,
+  checkingOnly,
+  payFrom,
+}: {
+  dues: PlanDue[];
+  empty?: string;
+  /** Show only the part paid from checking (amount minus what comes from a savings set-aside). */
+  checkingOnly?: boolean;
+  payFrom?: PayFrom;
+}) {
   if (dues.length === 0) return <p className="text-sm text-slate-600 dark:text-slate-400">{empty ?? "Nothing with a due date in this stretch."}</p>;
   return (
     <ul className="divide-y divide-slate-100 dark:divide-slate-800">
       {dues.map((d, i) => {
         const hasMore = Boolean(d.detail) || Boolean(d.fromSavingsCents);
+        const paid = isPaidDue(d);
+        const canMark = !!payFrom && !!d.ref && !paid;
         return (
           <li key={`${d.date}-${d.name}-${i}`} className="py-2">
             <div className="flex items-baseline gap-x-3">
@@ -31,16 +48,26 @@ export function DuesList({ dues, empty, checkingOnly }: { dues: PlanDue[]; empty
                 )}
               </span>
               <span className="shrink-0 whitespace-nowrap text-right font-medium tabular-nums">
-                {d.amountCents == null ? (
+                {paid ? (
+                  <span className="text-green-800 dark:text-green-300">
+                    Paid ✓ <span className="text-sm font-normal">{formatMoney(d.paidCents ?? 0)}</span>
+                  </span>
+                ) : d.amountCents == null ? (
                   <span className="text-sm font-normal text-slate-600 dark:text-slate-400">statement amount</span>
                 ) : (
                   <>
                     {d.estimated && <span className="text-sm font-normal text-slate-600 dark:text-slate-400">about </span>}
                     {formatMoney(checkingOnly ? d.amountCents - (d.fromSavingsCents ?? 0) : d.amountCents)}
+                    {d.paidCents ? <span className="block text-sm font-normal text-slate-600 dark:text-slate-400">left · {formatMoney(d.paidCents)} paid</span> : null}
                   </>
                 )}
               </span>
             </div>
+            {canMark && (
+              <div className="ml-[4.25rem] mt-1">
+                <MarkPaid itemRef={d.ref!} name={d.name} dueOn={d.date} amountCents={d.amountCents} payFrom={payFrom!} inline />
+              </div>
+            )}
             {hasMore && (
               <Disclosure className="ml-[4.25rem]" summary="Details">
                 <div className="space-y-1 text-sm text-slate-600 dark:text-slate-400">
@@ -123,7 +150,7 @@ function undatedMustPay(p: PlanPeriod) {
 }
 
 /** One paycheck (or month): money in, what's covered first, then where the rest goes, and what's due. */
-export function PeriodPlan({ p, view }: { p: PlanPeriod; view: "paycheck" | "month" }) {
+export function PeriodPlan({ p, view, payFrom }: { p: PlanPeriod; view: "paycheck" | "month"; payFrom?: PayFrom }) {
   const mustRows = undatedMustPay(p);
   const stepsTotal = p.steps.reduce((s, x) => s + x.amountCents, 0);
   const pctOf = (c: number) => (p.incomeCents > 0 ? Math.max(0, Math.min(100, (c / p.incomeCents) * 100)) : 0);
@@ -170,7 +197,7 @@ export function PeriodPlan({ p, view }: { p: PlanPeriod; view: "paycheck" | "mon
       <div>
         <h3 className="text-base font-semibold">Must pay</h3>
         <p className="mb-1 text-sm text-slate-600 dark:text-slate-400">Due {periodRange(p)}. Extra payments below can go with these.</p>
-        <DuesList dues={p.dues} empty="Nothing with a due date in this stretch." checkingOnly />
+        <DuesList dues={p.dues} empty="Nothing with a due date in this stretch." checkingOnly payFrom={payFrom} />
         {mustRows.length > 0 && (
           <ul className="divide-y divide-slate-100 border-t border-slate-100 dark:divide-slate-800 dark:border-slate-800">
             {mustRows.map((r) => (

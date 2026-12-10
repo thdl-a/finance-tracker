@@ -171,11 +171,13 @@ function strategyOf(c: { payStrategy?: PaySetting | PayStrategy | null; apr?: nu
 
 /**
  * The extra the user pays on top of the usual payment, for the payment due on `dueDate`: every month,
- * or once (only up to the due date it was set for).
+ * or once (only up to the due date it was set for), and not before `extraPaymentFrom` (an extra set
+ * after a due date was already paid starts with the next one).
  */
-export function extraPaymentFor(c: { extraPaymentCents?: number | null; extraPaymentUntil?: ISODate | null }, dueDate: ISODate): number {
+export function extraPaymentFor(c: { extraPaymentCents?: number | null; extraPaymentUntil?: ISODate | null; extraPaymentFrom?: ISODate | null }, dueDate: ISODate): number {
   const extra = c.extraPaymentCents ?? 0;
   if (extra <= 0) return 0;
+  if (c.extraPaymentFrom && dueDate < c.extraPaymentFrom) return 0;
   return c.extraPaymentUntil && dueDate > c.extraPaymentUntil ? 0 : extra;
 }
 
@@ -219,6 +221,45 @@ export function nextDueDate(
   return nextDayOfMonth(today, c.dueDay);
 }
 
+/** A payment already made ("Mark paid"), for the payment due `dueOn`. */
+export interface PaymentMade {
+  dueOn: ISODate;
+  paidOn: ISODate;
+  amountCents: number;
+}
+
+/**
+ * What's been paid toward the payment due `dueDate`. When that payment is for an entered statement
+ * (closed on `statementDate`), only payments made after it closed count: earlier ones are already in its balance.
+ */
+export function paidToward(payments: readonly PaymentMade[] | null | undefined, dueDate: ISODate, statementDate?: ISODate | null): number {
+  return (payments ?? []).filter((p) => p.dueOn === dueDate && (!statementDate || p.paidOn > statementDate)).reduce((s, p) => s + p.amountCents, 0);
+}
+
+/**
+ * A card's next due date and what's already been paid toward it. Paying lowers the card's balance, so
+ * the payment due is worked out from the balance before those payments (`balanceBeforeCents`), and
+ * what's been paid comes off it. A card paid down to $0 still shows that due date, as paid.
+ */
+export function cardPaidTowardNext(
+  c: { statementBalanceCents?: number | null; statementDate?: ISODate | null; statementDay?: number | null; dueDay?: number | null; balanceCents: number },
+  payments: readonly PaymentMade[] | null | undefined,
+  today: ISODate,
+): { dueDate: ISODate | null; paidCents: number; balanceBeforeCents: number } {
+  const none = { dueDate: nextDueDate(c, today), paidCents: 0, balanceBeforeCents: c.balanceCents };
+  if (!payments?.length || !c.dueDay) return none;
+  // The due date as if something were still owed (a payment may have brought the balance to $0).
+  const dueDate = nextDueDate({ ...c, balanceCents: Math.max(1, c.balanceCents) }, today);
+  if (!dueDate) return none;
+  const forStatement = !!c.statementBalanceCents && c.statementBalanceCents > 0 && !!c.statementDate && statementDueDate(c.statementDate, c.dueDay) === dueDate;
+  const after = forStatement ? c.statementDate : null;
+  const paidCents = paidToward(payments, dueDate, after);
+  // Paid ahead toward later due dates: that money also lowered the balance, but isn't for this payment.
+  const aheadCents = payments.filter((p) => p.dueOn > dueDate && (!after || p.paidOn > after)).reduce((s, p) => s + p.amountCents, 0);
+  if (paidCents <= 0 && aheadCents <= 0) return none;
+  return { dueDate, paidCents, balanceBeforeCents: c.balanceCents + paidCents + aheadCents };
+}
+
 /**
  * What to pay by the next due date, or null when there is nothing to show (no statement, paid off,
  * already past due). `amountCents` avoids interest; `minimumCents` is the least that avoids a late fee.
@@ -239,7 +280,8 @@ export function statementPayment(c: {
   const daysLeft = daysBetween(c.today, dueDate);
   if (daysLeft < 0) return null;
   // Paying the statement (fully or partly) lowers the current balance; never ask for more than is owed now.
-  // New charges after a payment can't be told apart from an unpaid statement, so "mark paid" clears it.
+  // New charges after a payment can't be told apart from an unpaid statement, so payments marked paid
+  // are handled by the caller: it passes the balance before them (cardPaidTowardNext) and takes them off.
   const amountCents = Math.min(c.statementBalanceCents, c.balanceCents);
   const minimumCents = Math.min(
     amountCents,

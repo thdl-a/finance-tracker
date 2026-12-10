@@ -161,8 +161,16 @@ export interface PlanScheduled {
   /** Cards: extra paid on top, included in `amountCents` (first payment) and `laterAmountCents` (later ones). */
   extraCents?: number;
   laterExtraCents?: number;
+  /** Cards: a one-time extra for a later due date (set after the next one was already paid). */
+  laterOnceExtra?: { dueOn: ISODate; cents: number };
   /** Display only: paid automatically (cards with autopay). Unknown (undefined) for loans and bills. */
   autopay?: boolean;
+  /** What it is, for "Mark paid": "card:3", "loan:1", "bill:7". */
+  ref?: string;
+  /** Already paid toward a due date (marked paid), by due date. Comes off that date's amount. */
+  paid?: Record<ISODate, number>;
+  /** Only the first date (a loan paid off by its last payment). */
+  once?: boolean;
 }
 
 export interface PlanInput {
@@ -234,7 +242,14 @@ export interface PlanDue {
   extraCents?: number;
   /** Display only: paid automatically. Undefined = not known. */
   autopay?: boolean;
+  /** What it is, for "Mark paid" (see PlanScheduled). */
+  ref?: string;
+  /** Already paid toward this due date; `amountCents` is what's left (0 = paid). */
+  paidCents?: number;
 }
+
+/** A dated payment with something paid toward it and nothing left (an amount not known yet isn't "nothing"). */
+export const isPaidDue = (d: PlanDue) => (d.paidCents ?? 0) > 0 && d.amountCents === 0;
 
 export interface PlanPeriod {
   key: string;
@@ -338,18 +353,26 @@ export function duesBetween(items: PlanScheduled[], from: ISODate, to: ISODate):
     let d = it.next;
     let first = true;
     for (let n = 0; d < to && n < 1000; n++) {
+      const once = !first && it.laterOnceExtra?.dueOn === d ? it.laterOnceExtra.cents : 0;
+      const base = first || it.laterAmountCents === undefined ? it.amountCents : it.laterAmountCents;
+      const amount = base == null ? null : base + once;
+      const paid = it.paid?.[d] ?? 0;
       if (d >= from)
         out.push({
           date: d,
           name: it.name,
           kind: it.kind,
-          amountCents: first || it.laterAmountCents === undefined ? it.amountCents : it.laterAmountCents,
+          // What's been paid toward this date comes off (a card statement still to come: shown as paid).
+          amountCents: amount == null ? (paid > 0 ? 0 : null) : Math.max(0, amount - paid),
+          ...(paid > 0 ? { paidCents: paid } : {}),
+          ref: it.ref,
           detail: it.detail,
           estimated: first ? it.estimated : it.laterAmountCents == null ? undefined : it.estimated || undefined,
           minimumCents: it.minimumCents,
-          extraCents: (first ? it.extraCents : it.laterExtraCents) || undefined,
+          extraCents: (first ? it.extraCents : (it.laterExtraCents ?? 0) + once) || undefined,
           autopay: it.autopay,
         });
+      if (it.once) break;
       d = advance(d, it.frequency);
       first = false;
     }
@@ -385,7 +408,8 @@ function withPayoffs(dues: PlanDue[], debts: SimDebt[], from: ISODate, to: ISODa
       if (due) {
         due.amountCents = whole ? d.balanceCents : (due.amountCents ?? 0) + d.balanceCents - Math.min(d.minPaymentCents, d.balanceCents);
         due.detail = payoffDetail;
-        due.fromSavingsCents = (due.fromSavingsCents ?? 0) + fromSavings;
+        // Never more from savings than the payment itself (part of it may be marked paid already).
+        due.fromSavingsCents = Math.min(due.amountCents, (due.fromSavingsCents ?? 0) + fromSavings);
         due.autopay = false; // a one-time payoff isn't what autopay sends: you make this payment
       } else {
         out.push({ date: d.zero.payoffBy, name: card, kind: "card", amountCents: d.balanceCents, detail: payoffDetail, fromSavingsCents: fromSavings, autopay: false });
@@ -398,7 +422,7 @@ function withPayoffs(dues: PlanDue[], debts: SimDebt[], from: ISODate, to: ISODa
         if (whole) {
           const minimum = Math.min(due.minimumCents ?? d.minPaymentCents, d.balanceCents);
           const extra = Math.min(due.extraCents ?? 0, d.balanceCents - minimum);
-          due.amountCents = minimum + extra;
+          due.amountCents = Math.max(0, minimum + extra - (due.paidCents ?? 0));
           due.detail = `Minimum ${money(minimum)}${extra > 0 ? ` + ${money(extra)} extra` : ""} · ${note}`;
         } else due.detail = `${due.detail ? `${due.detail} · ` : ""}${d.name}: ${note}`;
       }
@@ -661,7 +685,14 @@ export function buildPlan(input: PlanInput, view: PlanView, count = 6): Plan {
     const dueItem = (d: PlanDue) => ({
       label: d.name,
       amountCents: (d.amountCents ?? 0) - (d.fromSavingsCents ?? 0),
-      detail: [`due ${formatDate(d.date, { year: false })}`, d.detail, d.fromSavingsCents ? `${money(d.fromSavingsCents)} more from your set-aside in savings` : null].filter(Boolean).join(" · "),
+      detail: [
+        `due ${formatDate(d.date, { year: false })}`,
+        d.paidCents ? (isPaidDue(d) ? `paid (${money(d.paidCents)})` : `${money(d.paidCents)} paid already`) : null,
+        d.detail,
+        d.fromSavingsCents ? `${money(d.fromSavingsCents)} more from your set-aside in savings` : null,
+      ]
+        .filter(Boolean)
+        .join(" · "),
     });
     const total = (items: { amountCents: number }[]) => items.reduce((s, x) => s + x.amountCents, 0);
 

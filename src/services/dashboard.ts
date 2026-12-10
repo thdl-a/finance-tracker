@@ -13,21 +13,24 @@ import {
   rewardRules,
   retirementSettings,
   incomeChanges,
+  payments,
 } from "@/db/schema";
+import { gte } from "drizzle-orm";
 import { latestBalances, monthlyNetWorth, netWorth, utilization } from "@/core/networth";
 import { monthlyCashFlow } from "@/core/cashflow";
 import { buildAlerts } from "@/core/alerts";
-import { today as todayFn } from "@/core/dates";
+import { addDays, today as todayFn } from "@/core/dates";
 import { nextChargeDate, setAside } from "@/core/bills";
 import { budgetsNeedingAttention } from "@/core/budgets";
-import { cardMinimumDue, nextDueDate, resolvePayStrategy, splitPaymentCents, statementPayment } from "@/core/statements";
+import { cardMinimumDue, cardPaidTowardNext, nextDueDate, paidToward, resolvePayStrategy, splitPaymentCents, statementPayment } from "@/core/statements";
 import { cardAprOf } from "@/core/stand-ins";
 import { loadBudgetStatuses } from "./budgets";
 import { vestingFor } from "./retirement";
 import { currentNetCents } from "./plan";
+import { PAYMENTS_LOOKBACK_DAYS } from "./overview";
 
 export async function loadDashboard(db: DB, today = todayFn()) {
-  const [accts, snaps, cards, products, loanRows, income, recurring, promos, rules, retire, payChanges] = await Promise.all([
+  const [accts, snaps, cards, products, loanRows, income, recurring, promos, rules, retire, payChanges, paidRows] = await Promise.all([
     db.select().from(accounts),
     db.select().from(balanceSnapshots),
     db.select().from(creditCards),
@@ -39,7 +42,10 @@ export async function loadDashboard(db: DB, today = todayFn()) {
     db.select().from(rewardRules),
     db.select().from(retirementSettings),
     db.select().from(incomeChanges),
+    db.select().from(payments).where(gte(payments.dueOn, addDays(today, -PAYMENTS_LOOKBACK_DAYS))),
   ]);
+  const paidFor = (key: "creditCardId" | "recurringExpenseId", id: number) =>
+    paidRows.filter((p) => p[key] === id).map((p) => ({ dueOn: p.dueOn, paidOn: p.paidOn, amountCents: p.amountCents }));
   const live = accts.filter((a) => !a.archived);
   const latest = latestBalances(snaps);
   const bal = (accountId: number) => latest.get(accountId)?.balanceCents ?? 0;
@@ -61,6 +67,7 @@ export async function loadDashboard(db: DB, today = todayFn()) {
       apr: c.apr,
       aprEstimated: c.aprEstimated,
       dueDay: c.dueDay,
+      statementDay: c.statementDay,
       autopay: c.autopay,
       // What goes out each month toward the balance: the minimum, or (split) each 0% part's share.
       minPaymentCents:
@@ -79,8 +86,14 @@ export async function loadDashboard(db: DB, today = todayFn()) {
         feeMonth: c.annualFeeMonth,
         openedOn: c.openedOn,
       },
+      payments: paidFor("creditCardId", c.id),
     }))
-    .map((c) => ({ ...c, statementPayment: statementPayment({ ...c, today }) }));
+    .map((c) => {
+      // Marked paid: the statement from the balance before the payment, with what's paid alongside.
+      const paid = cardPaidTowardNext(c, c.payments, today);
+      const sp = statementPayment({ ...c, balanceCents: paid.balanceBeforeCents, today });
+      return { ...c, statementPayment: sp && { ...sp, paidCents: paid.dueDate === sp.dueDate ? paid.paidCents : 0 } };
+    });
 
   const nw = netWorth(live, snaps);
   const util = utilization(cardViews);
@@ -124,7 +137,10 @@ export async function loadDashboard(db: DB, today = todayFn()) {
       retroApr: p.retroApr,
       startsOn: p.startsOn,
     })),
-    recurring: pricedBills.map((r) => ({ id: r.id, name: r.name, amountCents: r.amountCents, nextChargeOn: nextChargeDate(r, dueDayByAccount.get(r.paidWithAccountId ?? -1), today) })),
+    recurring: pricedBills.map((r) => {
+      const nextChargeOn = nextChargeDate(r, dueDayByAccount.get(r.paidWithAccountId ?? -1), today);
+      return { id: r.id, name: r.name, amountCents: r.amountCents, nextChargeOn, paidCents: nextChargeOn ? paidToward(paidFor("recurringExpenseId", r.id), nextChargeOn) : 0 };
+    }),
     vesting: retire.flatMap((r) => {
       const a = acctById.get(r.accountId);
       const v = a?.type === "401k" ? vestingFor(r, today) : null;

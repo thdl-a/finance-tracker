@@ -132,6 +132,8 @@ const LABELS: Record<string, string> = {
   rewardsCash: "Cash back balance",
   score: "Score",
   checkedOn: "Date checked",
+  paidOn: "Date paid",
+  fromAccountId: "Paid from",
 };
 
 const RATE_KEYS = new Set(["expectedReturn", "apr", "rate", "promoApr", "retroApr", "annualRate", "apy", "traditionalPct", "rothPct", "matchUpToPct", "expectedReturn", "vestedPct", "savingsRate", "retirementPct"]);

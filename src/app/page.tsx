@@ -13,6 +13,8 @@ import type { Plan, PlanView, RothOutlook } from "@/core/plan";
 import { ButtonLink, Card, cx, Disclosure, Empty, PageHeader } from "@/components/ui";
 import { PageSkeleton } from "@/components/page-skeleton";
 import { DuesList, PeriodPlan } from "./_plan/period";
+import type { PayFrom } from "@/components/mark-paid";
+import { payFromOf } from "@/services/payments";
 import { ZeroOffers } from "./_plan/zero-offers";
 
 export default function PlanPage({ searchParams }: PageProps<"/">) {
@@ -81,6 +83,7 @@ async function PlanContent({ searchParams }: { searchParams: PageProps<"/">["sea
     );
   }
 
+  const payFrom = payFromOf(overview, now);
   const [first, ...rest] = plan.periods;
   return (
     <>
@@ -88,11 +91,11 @@ async function PlanContent({ searchParams }: { searchParams: PageProps<"/">["sea
       <div className="grid gap-6">
         <Alerts plan={plan} progress={progress} closed={closed} />
 
-        <BeforeNextPay plan={plan} />
+        <BeforeNextPay plan={plan} payFrom={payFrom} />
 
         {first && (
           <Card title={first.label}>
-            <PeriodPlan p={first} view={view} />
+            <PeriodPlan p={first} view={view} payFrom={payFrom} />
           </Card>
         )}
 
@@ -113,7 +116,7 @@ async function PlanContent({ searchParams }: { searchParams: PageProps<"/">["sea
                     </span>
                   }
                 >
-                  <PeriodPlan p={p} view={view} />
+                  <PeriodPlan p={p} view={view} payFrom={payFrom} />
                 </Disclosure>
               </div>
             ))}
@@ -262,13 +265,13 @@ function Alerts({ plan, progress, closed }: { plan: Plan & { rothOutlook: RothOu
   );
 }
 
-function BeforeNextPay({ plan }: { plan: Plan }) {
+function BeforeNextPay({ plan, payFrom }: { plan: Plan; payFrom: PayFrom }) {
   const b = plan.beforeNextPay;
   if (!b.until) return null;
   const hasSomething = b.dues.length > 0 || b.moveToSavingsCents > 0;
   return (
     <Card title={`Now – ${formatDate(addDays(b.until, -1), { year: false })}: paid from checking`}>
-      <DuesList dues={b.dues} empty="Nothing with a due date in this stretch." />
+      <DuesList dues={b.dues} empty="Nothing with a due date in this stretch." payFrom={payFrom} />
       {b.moveToSavingsCents > 0 && (
         <p className="mt-3 rounded-lg bg-green-50 px-3 py-2 text-sm text-green-900 dark:bg-green-950 dark:text-green-200">
           Checking has more than you need. Move <strong>{formatMoney(b.moveToSavingsCents)}</strong> to savings. That still leaves your {formatMoney(plan.cushion.targetCents)} cushion and what&apos;s due above.

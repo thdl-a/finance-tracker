@@ -1,0 +1,1 @@
+ALTER TABLE `credit_cards` ADD `extra_payment_from` text;

@@ -5,7 +5,20 @@
 import { nextAnnualFee } from "./annual-fee";
 import { daysBetween, formatDate, formatMonth, monthsBetween, nextDayOfMonth, type ISODate } from "./dates";
 import { formatMoney } from "./money";
-import { cardMinimumDue, extraPaymentFor, liveRatePromos, nextDueDate, nextStatementAfter, paymentsUntil, splitPaymentCents, statementPayment, type PaySetting, type PayStrategy } from "./statements";
+import {
+  cardMinimumDue,
+  cardPaidTowardNext,
+  extraPaymentFor,
+  liveRatePromos,
+  nextDueDate,
+  nextStatementAfter,
+  paymentsUntil,
+  splitPaymentCents,
+  statementPayment,
+  type PaySetting,
+  type PaymentMade,
+  type PayStrategy,
+} from "./statements";
 import { cardAprOf } from "./stand-ins";
 
 export interface CardFacts {
@@ -27,6 +40,7 @@ export interface CardFacts {
   minPaymentCents?: number | null;
   extraPaymentCents?: number | null;
   extraPaymentUntil?: ISODate | null;
+  extraPaymentFrom?: ISODate | null;
   statementBalanceCents?: number | null;
   statementDate?: ISODate | null;
   statementFeesCents?: number | null;
@@ -35,6 +49,8 @@ export interface CardFacts {
   annualFeeCents: number;
   annualFeeMonth?: number | null;
   promotions: { kind: string; startsOn?: ISODate | null; endsOn?: ISODate | null; balanceCents?: number | null; promoApr?: number | null; completed?: boolean | null }[];
+  /** Payments marked paid (recent ones are enough): what's been paid comes off the next payment. */
+  payments?: readonly PaymentMade[];
 }
 
 export interface NextPayment {
@@ -45,6 +61,13 @@ export interface NextPayment {
   detail: string;
   /** The extra payment included in `amountCents` (or on top of the statement balance). */
   extraCents: number;
+  /** Already paid toward this due date (marked paid); `amountCents` is what's left. */
+  paidCents?: number;
+}
+
+/** Paid in full for its due date: nothing left, or a statement-balance payment with something paid toward it. */
+export function isPaid(p: NextPayment): boolean {
+  return (p.paidCents ?? 0) > 0 && (p.amountCents == null || p.amountCents <= 0);
 }
 
 export type Tone = "neutral" | "good" | "warn" | "bad";
@@ -58,8 +81,22 @@ export interface CardFlag {
 
 const SPECIAL = new Set(["intro_apr", "balance_transfer", "deferred_interest"]);
 
-/** The next payment: from the last statement when there is one, else an estimate from the due day. Includes any extra payment. */
+/**
+ * The next payment: from the last statement when there is one, else an estimate from the due day.
+ * Includes any extra payment, less what's already been paid toward that due date.
+ */
 export function nextPayment(c: CardFacts, today: ISODate): NextPayment | { nothingDue: string } | null {
+  const paid = cardPaidTowardNext(c, c.payments, today);
+  const pay = paymentDue({ ...c, balanceCents: paid.balanceBeforeCents }, today);
+  if (paid.paidCents <= 0 || !pay || !("dueDate" in pay) || pay.dueDate !== paid.dueDate) return pay;
+  const paidNote = `${formatMoney(paid.paidCents)} paid`;
+  if (pay.amountCents == null) return { ...pay, paidCents: paid.paidCents, detail: paidNote };
+  const left = Math.max(0, pay.amountCents - paid.paidCents);
+  return { ...pay, amountCents: left, paidCents: paid.paidCents, detail: left > 0 ? `left to pay: ${pay.detail} · ${paidNote} already` : paidNote };
+}
+
+/** The next payment before anything paid toward it comes off. */
+function paymentDue(c: CardFacts, today: ISODate): NextPayment | { nothingDue: string } | null {
   const sp = statementPayment({ ...c, today });
   const plus = (extra: number) => (extra > 0 ? ` · includes ${formatMoney(extra)} extra` : "");
   if (sp) {
@@ -143,7 +180,7 @@ export function paymentToClearPromo(regularCents: number, regularApr: number, pr
 export function promoPayoffAdvice(c: CardFacts, today: ISODate): PayoffAdvice[] {
   if (c.payStrategy === "statement_full" || c.balanceCents <= 0) return [];
   const pay = nextPayment(c, today);
-  const paying = pay && "dueDate" in pay ? pay.amountCents : null;
+  const paying = pay && "dueDate" in pay && pay.amountCents != null ? pay.amountCents + (pay.paidCents ?? 0) : null;
   const live = liveRatePromos(c.promotions, today);
   const parts = live.filter((p) => p.balanceCents != null);
   const partsTotal = Math.min(c.balanceCents, parts.reduce((s, p) => s + p.balanceCents!, 0));
@@ -184,7 +221,8 @@ export function cardFlags(c: CardFacts, today: ISODate): CardFlag[] {
   if (c.aprEstimated) urgent.push({ text: "No interest rate yet — add it", tone: "warn", fixField: "apr" });
   if (c.creditLimitCents == null && !c.limitSkipped) info.push({ text: "No credit limit yet — add it", tone: "neutral", fixField: "limit" });
   const pay = nextPayment(c, today);
-  if (pay && "dueDate" in pay && !c.autopay) {
+  if (pay && "dueDate" in pay && isPaid(pay)) info.push({ text: `Paid for ${formatDate(pay.dueDate, { year: false })}`, tone: "good" });
+  else if (pay && "dueDate" in pay && !c.autopay) {
     const days = daysBetween(today, pay.dueDate);
     if (days <= 7) urgent.push({ text: days <= 0 ? "Due today" : `Due in ${days} day${days === 1 ? "" : "s"}`, tone: days <= 2 ? "bad" : "warn" });
   }

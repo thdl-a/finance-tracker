@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { cardFlags, nextPayment, promoPayoffAdvice, specialRateLines, utilizationOf, type CardFacts, type Tone } from "@/core/card-panel";
+import { cardFlags, isPaid, nextPayment, promoPayoffAdvice, specialRateLines, utilizationOf, type CardFacts, type Tone } from "@/core/card-panel";
 import { formatDate, formatMonth, type ISODate } from "@/core/dates";
 import { formatMoney, formatPct } from "@/core/money";
 import { cardAge } from "@/core/annual-fee";
@@ -126,6 +126,10 @@ export function CardPanel({
             <span className="text-slate-600 dark:text-slate-400">Add a due day to see it</span>
           ) : "nothingDue" in pay ? (
             <span className="font-normal">{pay.nothingDue}</span>
+          ) : isPaid(pay) ? (
+            <span className="text-green-800 dark:text-green-300">
+              Paid ✓ <span className="tabular-nums">{formatMoney(pay.paidCents ?? 0)}</span> for {formatDate(pay.dueDate)}
+            </span>
           ) : (
             <>
               {pay.amountCents != null ? <span className="tabular-nums">{formatMoney(pay.amountCents)}</span> : "Statement balance"} by {formatDate(pay.dueDate)}
@@ -153,7 +157,7 @@ export function CardPanel({
             {!a.onTrack && pay && "dueDate" in pay && pay.amountCents != null && (
               <>
                 {" "}
-                · that&apos;s <span className="tabular-nums">{formatMoney(a.monthlyCents - pay.amountCents)}</span> more than your next payment
+                · that&apos;s <span className="tabular-nums">{formatMoney(a.monthlyCents - pay.amountCents - (pay.paidCents ?? 0))}</span> more than your next payment
               </>
             )}
             .

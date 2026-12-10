@@ -10,7 +10,7 @@
  *  - Card data is limited to issuer/product/network/last4. Never full PANs or CVVs.
  */
 import { sql } from "drizzle-orm";
-import { index, integer, real, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { index, integer, real, sqliteTable, text, uniqueIndex, type AnySQLiteColumn } from "drizzle-orm/sqlite-core";
 
 const id = () => integer("id").primaryKey({ autoIncrement: true });
 const createdAt = () =>
@@ -70,6 +70,8 @@ export const balanceSnapshots = sqliteTable(
     balanceCents: integer("balance_cents").notNull(),
     /** For credit cards: statement balance, if known (balanceCents = current balance). */
     statementBalanceCents: integer("statement_balance_cents"),
+    /** Set when the app wrote this balance for a payment marked paid (not one the user entered). */
+    paymentId: integer("payment_id").references((): AnySQLiteColumn => payments.id, { onDelete: "set null" }),
     createdAt: createdAt(),
   },
   (t) => [index("balance_snapshots_account_date").on(t.accountId, t.asOf)],
@@ -189,6 +191,8 @@ export const creditCards = sqliteTable("credit_cards", {
   extraPaymentCents: integer("extra_payment_cents"),
   /** A one-time extra: the due date it's for. null = every month. */
   extraPaymentUntil: text("extra_payment_until"),
+  /** The first due date the extra is for: set when it was added or changed after the next due date was already paid. null = from the next payment. */
+  extraPaymentFrom: text("extra_payment_from"),
   /** Month (1–12) the yearly fee is charged. null = the month the card was opened. */
   annualFeeMonth: integer("annual_fee_month"),
   /** This card's yearly fee when it differs from the card's terms (or the card isn't in the list). null = use the terms. */
@@ -474,6 +478,34 @@ export const transactions = sqliteTable(
     index("transactions_date").on(t.date),
     uniqueIndex("transactions_source_external").on(t.source, t.externalId),
   ],
+);
+
+// ---------------------------------------------------------------- payments made
+
+export const PAYMENT_KINDS = ["card", "loan", "bill"] as const;
+
+/**
+ * A payment the user marked as made ("Mark paid"): a card, loan or bill, for the payment due `dueOn`.
+ * Saving one also lowers the paying account and the card or loan (new balance snapshots, same history
+ * entry), so the plan sees what's left of that due date and what's in the bank now.
+ */
+export const payments = sqliteTable(
+  "payments",
+  {
+    id: id(),
+    kind: text("kind", { enum: PAYMENT_KINDS }).notNull(),
+    creditCardId: integer("credit_card_id").references(() => creditCards.id, { onDelete: "cascade" }),
+    loanId: integer("loan_id").references(() => loans.id, { onDelete: "cascade" }),
+    recurringExpenseId: integer("recurring_expense_id").references(() => recurringExpenses.id, { onDelete: "cascade" }),
+    /** The due date this payment is for (an early payment is for a later one). */
+    dueOn: text("due_on").notNull(),
+    paidOn: text("paid_on").notNull(),
+    amountCents: integer("amount_cents").notNull(),
+    /** The bank account it came out of; null = not from an account in the app. */
+    fromAccountId: integer("from_account_id").references(() => accounts.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("payments_due_on").on(t.dueOn)],
 );
 
 // ---------------------------------------------------------------- change history (undo)

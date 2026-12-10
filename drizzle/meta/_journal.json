@@ -134,6 +134,20 @@
       "when": 1796661259185,
       "tag": "0018_setup_add_later",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "6",
+      "when": 1796823650184,
+      "tag": "0019_payments",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "6",
+      "when": 1796829473389,
+      "tag": "0020_card_extra_from",
+      "breakpoints": true
     }
   ]
 }

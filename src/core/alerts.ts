@@ -1,6 +1,6 @@
 /** Rule-based alerts derived from current data. Pure: give it the facts and today's date. */
 import { deferredInterestCharge, deferredPromoMonths } from "./payoff";
-import { statementPayment } from "./statements";
+import { cardMinimumDue, cardPaidTowardNext, statementPayment, type PaymentMade, type RatePromo } from "./statements";
 import { categoryLabel } from "./categories";
 import { daysBetween, formatDate, formatMonth, monthsBetween, nextDayOfMonth, type ISODate } from "./dates";
 import { nextAnnualFee, type AnnualFeeFacts } from "./annual-fee";
@@ -34,6 +34,9 @@ export interface AlertInputs {
     payStrategy?: "statement_full" | "minimum" | "split" | null;
     /** Yearly fee: amount, month charged (null = month opened) and open date. */
     annualFee?: AnnualFeeFacts;
+    /** Payments marked paid: a due date paid for raises no reminder. */
+    payments?: readonly PaymentMade[];
+    promotions?: readonly RatePromo[];
   }[];
   /** 401(k)s with a vesting schedule: the next step up. */
   vesting?: { accountName: string; nextOn: ISODate; nextPct: number; unvestedCents: number | null }[];
@@ -67,7 +70,8 @@ export interface AlertInputs {
     retroApr?: number | null;
     startsOn?: string | null;
   }[];
-  recurring: { id: number; name: string; amountCents: number; nextChargeOn?: ISODate | null }[];
+  /** `paidCents`: marked paid toward `nextChargeOn`. */
+  recurring: { id: number; name: string; amountCents: number; nextChargeOn?: ISODate | null; paidCents?: number }[];
 }
 
 const money = (c: number) => `$${(c / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -146,14 +150,27 @@ export function buildAlerts(i: AlertInputs): Alert[] {
   }
 
   for (const c of i.cards) {
-    const stmt = statementPayment({ ...c, today });
-    const stmtAlert = !!stmt && !c.autopay && stmt.daysLeft <= 7;
+    // Marked paid: the statement is worked out from the balance before the payment, which comes off.
+    const paidNext = cardPaidTowardNext(c, c.payments, today);
+    const stmt = statementPayment({ ...c, balanceCents: paidNext.balanceBeforeCents, today });
+    const paidNow = stmt && paidNext.dueDate === stmt.dueDate ? paidNext.paidCents : 0;
+    // Nothing left for the next due date: no reminder about it. With no statement entered, a card paid in
+    // full is settled by any payment (the amount isn't known); otherwise it takes the estimated minimum.
+    const settled =
+      paidNext.paidCents > 0 &&
+      (stmt
+        ? paidNow >= stmt.plannedCents
+        : c.payStrategy === "statement_full" ||
+          paidNext.paidCents >= cardMinimumDue({ ...c, apr: c.apr ?? 0, balanceCents: paidNext.balanceBeforeCents, today }));
+    const stmtAlert = !!stmt && !c.autopay && stmt.daysLeft <= 7 && !settled;
     if (stmt && stmtAlert) {
       alerts.push({
         kind: "statement_due",
         severity: stmt.daysLeft <= 2 ? "critical" : "warning",
         message: `${c.name}: ${
-          stmt.strategy === "split" && stmt.plannedCents < stmt.amountCents
+          paidNow > 0
+            ? `${money(stmt.plannedCents - paidNow)} left to pay by ${formatDate(stmt.dueDate)} (${money(paidNow)} paid)`
+            : stmt.strategy === "split" && stmt.plannedCents < stmt.amountCents
             ? `pay ${money(stmt.plannedCents)} by ${formatDate(stmt.dueDate)}: the regular balance plus this month's share of the 0% balance`
             : stmt.payInFull || stmt.minimumCents >= stmt.amountCents
             ? `pay ${money(stmt.amountCents)} by ${formatDate(stmt.dueDate)} to avoid interest`
@@ -163,7 +180,7 @@ export function buildAlerts(i: AlertInputs): Alert[] {
         refId: c.id,
       });
     }
-    if (!stmtAlert && c.dueDay && c.balanceCents > 0) {
+    if (!stmtAlert && !settled && c.dueDay && c.balanceCents > 0) {
       const due = nextDayOfMonth(today, c.dueDay);
       const days = daysBetween(today, due);
       if (days <= 7) {
@@ -197,7 +214,7 @@ export function buildAlerts(i: AlertInputs): Alert[] {
   }
 
   for (const r of i.recurring) {
-    if (!r.nextChargeOn) continue;
+    if (!r.nextChargeOn || (r.paidCents ?? 0) >= r.amountCents) continue;
     const days = daysBetween(today, r.nextChargeOn);
     if (days >= 0 && days <= 7) {
       alerts.push({

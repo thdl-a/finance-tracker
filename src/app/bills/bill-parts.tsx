@@ -7,7 +7,9 @@ import { FREQUENCY_OPTIONS, MoneyField, SelectField, TextField } from "@/compone
 import { Button, ButtonLink, Disclosure } from "@/components/ui";
 import { nextChargeDate } from "@/core/bills";
 import { CATEGORIES } from "@/core/categories";
-import { formatDate, today } from "@/core/dates";
+import { advance, formatDate, today, type Frequency } from "@/core/dates";
+import { paidToward } from "@/core/statements";
+import { MarkPaid, type PayFrom } from "@/components/mark-paid";
 import type { Overview } from "@/services/overview";
 import type { SetupProgress } from "@/services/setup-progress";
 import { accountOptions, anchorId, DeleteButton, dollars, EditingTitle, FREQ_LABEL, grid, KIND_LABEL, List, moneyOr, RecordChips } from "@/app/setup/shared";
@@ -18,12 +20,27 @@ const year = () => new Date().getFullYear();
 /** `base` with `?edit=<id>` (or `&edit=`) added. */
 const withEdit = (base: string, id: number) => `${base}${base.includes("?") ? "&" : "?"}edit=${id}#${anchorId(id)}`;
 
-/** " · next <date>", using the paying card's due date when the bill has no date of its own. */
-export function nextLabel(r: Bill, o: Overview) {
+/** The next charge, and what's been marked paid toward it (bills paid from the bank). */
+function nextCharge(r: Bill, o: Overview) {
   const dueDay = o.cards.find((c) => c.accountId === r.paidWithAccountId)?.dueDay;
   const next = nextChargeDate(r, dueDay, today());
+  return { next, paidCents: next ? paidToward(r.payments, next) : 0 };
+}
+
+/** " · next <date>", using the paying card's due date when the bill has no date of its own; " · paid ✓ for <date>" once paid. */
+export function nextLabel(r: Bill, o: Overview) {
+  const { next, paidCents } = nextCharge(r, o);
   if (!next) return "";
+  if (paidCents > 0 && r.amountCents != null && paidCents >= r.amountCents) return ` · paid ✓ for ${formatDate(next)} · next ${formatDate(advance(next, r.frequency as Frequency))}`;
   return r.nextChargeOn ? ` · next ${formatDate(next)}` : ` · next ${formatDate(next)} (card due date)`;
+}
+
+/** "Mark paid" for a bill paid from the bank (one on a card is paid with the card), while its next charge isn't paid yet. */
+function BillMarkPaid({ r, o, payFrom }: { r: Bill; o: Overview; payFrom: PayFrom }) {
+  if (!r.active || r.amountCents == null || o.cards.some((c) => c.accountId === r.paidWithAccountId)) return null;
+  const { next, paidCents } = nextCharge(r, o);
+  if (!next || paidCents >= r.amountCents) return null;
+  return <MarkPaid itemRef={`bill:${r.id}`} name={r.name} dueOn={next} amountCents={r.amountCents - paidCents} payFrom={payFrom} />;
 }
 
 /**
@@ -92,7 +109,7 @@ function PauseButton({ bill }: { bill: Bill }) {
  * Bills and subscriptions with Edit, Pause/Resume and Delete; the one being edited (`editId`) shows its
  * form in place. Paused bills come last. `base`: the page's own address.
  */
-export function BillList({ o, editId, base, progress, empty }: { o: Overview; editId: number | null; base: string; progress?: SetupProgress; empty: ReactNode }) {
+export function BillList({ o, editId, base, progress, empty, payFrom }: { o: Overview; editId: number | null; base: string; progress?: SetupProgress; empty: ReactNode; /** Show "Mark paid" (the Bills page). */ payFrom?: PayFrom }) {
   const bills = [...o.recurring].sort((a, b) => Number(b.active) - Number(a.active));
   return (
     <List
@@ -115,6 +132,7 @@ export function BillList({ o, editId, base, progress, empty }: { o: Overview; ed
         actions:
           editId === r.id ? undefined : (
             <>
+              {payFrom && <BillMarkPaid r={r} o={o} payFrom={payFrom} />}
               <ButtonLink variant="secondary" size="sm" href={withEdit(base, r.id)} aria-label={`Edit ${r.name}`}>
                 Edit
               </ButtonLink>

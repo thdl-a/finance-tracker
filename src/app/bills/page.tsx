@@ -6,6 +6,8 @@ import { PageSkeleton } from "@/components/page-skeleton";
 import { monthlyEquivalent, type Frequency } from "@/core/dates";
 import { formatMoney } from "@/core/money";
 import { numId } from "@/app/setup/shared";
+import { today } from "@/core/dates";
+import { payFromOf } from "@/services/payments";
 import { BillForm, BillList } from "./bill-parts";
 
 export default function BillsPage({ searchParams }: PageProps<"/bills">) {
@@ -40,7 +42,7 @@ async function BillsContent({ searchParams }: { searchParams: PageProps<"/bills"
             {paused > 0 ? ` · ${paused} paused` : ""}.
           </p>
         )}
-        <BillList o={o} editId={editId} base="/bills" empty="No bills yet. Add rent, phone, streaming, insurance: anything that charges you on a schedule." />
+        <BillList o={o} editId={editId} base="/bills" payFrom={payFromOf(o, today())} empty="No bills yet. Add rent, phone, streaming, insurance: anything that charges you on a schedule." />
       </Card>
       {editId == null && (
         <section id="add-bill" className="scroll-mt-4">

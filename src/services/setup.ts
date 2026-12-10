@@ -16,6 +16,7 @@ import {
   FEDERAL_LOAN_TYPES,
   FREQUENCIES,
   PAY_STRATEGIES,
+  payments,
   housing,
   incomeSources,
   LOAN_TYPES,
@@ -27,7 +28,7 @@ import {
   skippedFields,
   VESTING_SCHEDULES,
 } from "@/db/schema";
-import { addDays, today, type ISODate } from "@/core/dates";
+import { addDays, nextDayOfMonth, today, type ISODate } from "@/core/dates";
 import type { Recorder } from "@/db/history";
 import { nextDueDate, statementCloseDate } from "@/core/statements";
 import { FIELD_KINDS, findField, hasValue, recordNameOf, skipKey, type FieldKind, type FieldRecords } from "@/core/setup-fields";
@@ -197,18 +198,35 @@ function extraPaymentFields(
   v: { extraPaymentCents?: number | null; extraRecurring: boolean },
   card: Parameters<typeof nextDueDate>[0],
   asOf: ISODate,
-  prev?: { extraPaymentCents: number | null; extraPaymentUntil: ISODate | null },
-): { extraPaymentCents: number | null; extraPaymentUntil: ISODate | null } {
+  prev?: { extraPaymentCents: number | null; extraPaymentUntil: ISODate | null; extraPaymentFrom: ISODate | null },
+  /** Due dates with a payment marked paid toward them: an extra added or changed now starts after them. */
+  paidDueDates: ReadonlySet<ISODate> = new Set(),
+): { extraPaymentCents: number | null; extraPaymentUntil: ISODate | null; extraPaymentFrom: ISODate | null } {
   const extra = v.extraPaymentCents && v.extraPaymentCents > 0 ? v.extraPaymentCents : null;
-  if (extra == null || v.extraRecurring) return { extraPaymentCents: extra, extraPaymentUntil: null };
+  if (extra == null) return { extraPaymentCents: null, extraPaymentUntil: null, extraPaymentFrom: null };
   // From today at the earliest: a card entered "as of" an earlier date still pays its next bill from now on.
   const from = asOf > today() ? asOf : today();
+  // The payment it starts with: the next one not already paid (without a due day, within a month).
+  let first = nextDueDate(card, from);
+  for (let i = 0; first && card.dueDay && paidDueDates.has(first) && i < 12; i++) first = nextDayOfMonth(addDays(first, 1), card.dueDay);
+  const startsLater = first != null && first !== nextDueDate(card, from) ? first : null;
+  if (v.extraRecurring) {
+    // Unchanged: keep when it starts, so editing something else doesn't move it.
+    if (prev && prev.extraPaymentUntil == null && prev.extraPaymentCents === extra) return { extraPaymentCents: extra, extraPaymentUntil: null, extraPaymentFrom: prev.extraPaymentFrom };
+    return { extraPaymentCents: extra, extraPaymentUntil: null, extraPaymentFrom: startsLater };
+  }
   // Still waiting on the payment it was set for: keep that date. Once that's passed, entering it again is a new one.
   if (prev?.extraPaymentUntil && prev.extraPaymentCents === extra && prev.extraPaymentUntil >= from) {
-    return { extraPaymentCents: extra, extraPaymentUntil: prev.extraPaymentUntil };
+    return { extraPaymentCents: extra, extraPaymentUntil: prev.extraPaymentUntil, extraPaymentFrom: prev.extraPaymentFrom };
   }
-  // Without a due day, the next payment is within a month.
-  return { extraPaymentCents: extra, extraPaymentUntil: nextDueDate(card, from) ?? addDays(from, 31) };
+  const until = first ?? addDays(from, 31);
+  return { extraPaymentCents: extra, extraPaymentUntil: until, extraPaymentFrom: startsLater };
+}
+
+/** Due dates a card has payments marked paid toward. */
+async function paidDueDatesOf(db: Recorder["db"] | DB, cardId: number): Promise<Set<ISODate>> {
+  const rows = await db.select({ dueOn: payments.dueOn }).from(payments).where(eq(payments.creditCardId, cardId));
+  return new Set(rows.map((r) => r.dueOn));
 }
 
 export const CardSettingsInput = z.object({
@@ -236,7 +254,7 @@ export async function updateCardSettings(db: DB, input: CardSettingsInput) {
         ? statementCloseDate(card.statementDate, v.statementDay)
         : card.statementDate;
     const [snap] = await db.select().from(balanceSnapshots).where(eq(balanceSnapshots.accountId, card.accountId)).orderBy(desc(balanceSnapshots.asOf), desc(balanceSnapshots.id)).limit(1);
-    const extra = extraPaymentFields({ extraPaymentCents, extraRecurring }, { ...card, ...v, statementDate, balanceCents: snap?.balanceCents ?? 0 }, today(), card);
+    const extra = extraPaymentFields({ extraPaymentCents, extraRecurring }, { ...card, ...v, statementDate, balanceCents: snap?.balanceCents ?? 0 }, today(), card, await paidDueDatesOf(rec.db, cardId));
     await rec.update(creditCards, cardId, { ...v, statementDate, ...extra });
     await dropFilledSkips(rec, "card", cardId);
   });
@@ -605,7 +623,7 @@ export async function updateCreditCard(db: DB, cardId: number, input: CardEditIn
       statementDate,
       statementFeesCents: v.statementFeesCents,
       payStrategy: v.payStrategy,
-      ...extraPaymentFields(v, { ...v, statementDate }, v.asOf, card),
+      ...extraPaymentFields(v, { ...v, statementDate }, v.asOf, card, await paidDueDatesOf(rec.db, cardId)),
       openedOn: v.openedOn,
       annualFeeMonth: v.annualFeeMonth,
       annualFeeCents: v.annualFeeCents,
