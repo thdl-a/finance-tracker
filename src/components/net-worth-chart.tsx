@@ -41,8 +41,8 @@ export function NetWorthChart({ data }: { data: NetWorthPoint[] }) {
             <XAxis dataKey="month" tick={{ fontSize: 11 }} minTickGap={24} />
             <YAxis tick={{ fontSize: 11 }} width={64} tickFormatter={(v: number) => formatMoney(v * 100, "USD", { compact: true })} />
             <Tooltip formatter={(v, name) => [formatMoney(Math.round(Number(v) * 100)), name === "netWorth" ? "Net worth" : "Total debt"]} />
-            <Line type="monotone" dataKey="debt" stroke="#94a3b8" strokeOpacity={0.6} strokeWidth={1.5} dot={false} isAnimationActive={false} />
-            <Line type="monotone" dataKey="netWorth" stroke="#2563eb" strokeWidth={2} dot={rows.length < 6} isAnimationActive={false} />
+            <Line type="monotone" dataKey="debt" stroke="var(--chart-muted)" strokeOpacity={0.6} strokeWidth={1.5} dot={false} isAnimationActive={false} />
+            <Line type="monotone" dataKey="netWorth" stroke="var(--chart-main)" strokeWidth={2} dot={rows.length < 6} isAnimationActive={false} />
           </LineChart>
         </ResponsiveContainer>
       </div>

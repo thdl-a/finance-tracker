@@ -209,7 +209,7 @@ export function LookupClient({ hasApiKey }: { hasApiKey: boolean }) {
             </datalist>
             <div className="overflow-x-auto">
               <table className="w-full min-w-[56rem] text-sm">
-                <thead className="text-left text-xs uppercase text-slate-500 dark:text-slate-400">
+                <thead className="text-left text-xs text-slate-500 dark:text-slate-400">
                   <tr>
                     <th className="pb-1 pr-2">Type</th>
                     <th className="pb-1 pr-2">Category</th>
@@ -410,7 +410,7 @@ function DraftBanner({ meta, form }: { meta: Meta; form: DraftForm }) {
   return (
     <Card title="What we found">
       <div className="flex flex-wrap items-center gap-3 text-sm">
-        <span className={cx("rounded-full px-2.5 py-0.5 text-xs font-semibold uppercase tracking-wide", CONFIDENCE_STYLE[form.confidence])}>{form.confidence}</span>
+        <span className={cx("rounded-full px-2.5 py-0.5 text-xs font-semibold", CONFIDENCE_STYLE[form.confidence])}>{form.confidence}</span>
         {form.verifiedAt && <span className="text-slate-500 dark:text-slate-400">checked {formatDate(form.verifiedAt)}</span>}
       </div>
       {meta.warnings.length > 0 && (
@@ -420,7 +420,7 @@ function DraftBanner({ meta, form }: { meta: Meta; form: DraftForm }) {
           ))}
         </ul>
       )}
-      <h3 className="mb-1 mt-4 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Sources</h3>
+      <h3 className="mb-1 mt-4 text-xs font-semibold text-slate-500 dark:text-slate-400">Sources</h3>
       {meta.sources.length === 0 ? (
         <p className="text-sm text-slate-500 dark:text-slate-400">No pages were retrieved.</p>
       ) : (

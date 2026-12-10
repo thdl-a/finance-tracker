@@ -49,13 +49,12 @@ export async function Sidebar() {
   return (
     <SidebarShell>
       <div>
-        <div className="mb-1 text-xs font-medium uppercase text-slate-500 dark:text-slate-400">Profile</div>
         {active ? (
           <details className="group">
-            <summary className="flex cursor-pointer list-none items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800">
+            <summary className="flex cursor-pointer list-none items-center gap-2 rounded-lg border border-white/15 px-2 py-1.5 hover:bg-rail-hover">
               <Dot color={active.color} />
               <span className="truncate font-medium">{active.name}</span>
-              <span className="ml-auto text-xs text-slate-500 dark:text-slate-400">switch</span>
+              <span className="ml-auto text-xs text-blue-200">switch</span>
             </summary>
             <div className="mt-1 flex flex-col">
               {profiles
@@ -63,12 +62,12 @@ export async function Sidebar() {
                 .map((p) => (
                   <form key={p.id} action={switchProfileAction}>
                     <input type="hidden" name="id" value={p.id} />
-                    <button className="flex w-full items-center gap-2 rounded-lg px-2 py-1 text-left text-sm hover:bg-slate-100 dark:hover:bg-slate-800">
+                    <button className="flex w-full items-center gap-2 rounded-lg px-2 py-1 text-left text-sm hover:bg-rail-hover">
                       <Dot color={p.color} /> {p.name}
                     </button>
                   </form>
                 ))}
-              <Link href="/profiles" className="rounded-lg px-2 py-1 text-sm text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800">
+              <Link href="/profiles" className="rounded-lg px-2 py-1 text-sm text-blue-200 hover:bg-rail-hover">
                 Manage profiles…
               </Link>
             </div>
@@ -87,14 +86,14 @@ export async function Sidebar() {
           {undo && (
             <form action={undoLatestAction}>
               <button title={undo.title} className={HISTORY_BUTTON}>
-                ↶ Undo <span className="text-slate-500 dark:text-slate-400">{undo.title}</span>
+                ↶ Undo <span className="text-blue-200">{undo.title}</span>
               </button>
             </form>
           )}
           {redo && (
             <form action={redoLatestAction}>
               <button title={redo.title} className={HISTORY_BUTTON}>
-                ↷ Redo <span className="text-slate-500 dark:text-slate-400">{redo.title}</span>
+                ↷ Redo <span className="text-blue-200">{redo.title}</span>
               </button>
             </form>
           )}
@@ -105,8 +104,8 @@ export async function Sidebar() {
 }
 
 const HISTORY_BUTTON =
-  "w-full truncate rounded-lg border border-slate-300 px-2 py-1.5 text-left text-sm hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-900";
+  "w-full truncate rounded-lg border border-white/25 px-2 py-1.5 text-left text-sm hover:bg-rail-hover";
 
 export function SidebarSkeleton() {
-  return <aside className="hidden w-60 shrink-0 border-r border-slate-200 md:block dark:border-slate-800" />;
+  return <aside className="hidden w-60 shrink-0 bg-rail md:block" />;
 }

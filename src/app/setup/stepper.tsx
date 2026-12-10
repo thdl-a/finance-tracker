@@ -44,7 +44,7 @@ function StepList({ step, progress }: { step: SetupStepId; progress: SetupProgre
                 aria-hidden
                 className={cx(
                   "grid h-5 w-5 shrink-0 place-items-center rounded-full border text-xs",
-                  st.done ? "border-green-600 bg-green-600 text-white dark:border-green-500 dark:bg-green-500" : here ? "border-current" : "border-slate-400 dark:border-slate-600",
+                  st.done ? "border-blue-600 bg-blue-600 text-white dark:border-green-500 dark:bg-green-500" : here ? "border-current" : "border-slate-400 dark:border-slate-600",
                 )}
               >
                 {st.done ? "✓" : st.skipped ? "–" : ""}
@@ -80,7 +80,7 @@ function Bar({ progress }: { progress: SetupProgress }) {
         aria-valuetext={`${progress.doneCount} of ${progress.totalCount} steps done`}
         className="h-2 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800"
       >
-        <div className="h-full rounded-full bg-green-600 transition-all dark:bg-green-500" style={{ width: `${(progress.doneCount / progress.totalCount) * 100}%` }} />
+        <div className="h-full rounded-full bg-blue-600 transition-all dark:bg-green-500" style={{ width: `${(progress.doneCount / progress.totalCount) * 100}%` }} />
       </div>
     </div>
   );

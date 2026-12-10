@@ -13,7 +13,7 @@ export function buttonClass(variant: ButtonVariant = "primary", size: ButtonSize
     size === "sm" && "px-2.5 py-1 text-sm",
     size === "md" && "px-4 py-2 text-sm",
     size === "lg" && "px-5 py-2.5 text-base",
-    variant === "primary" && "bg-blue-600 text-white shadow-sm hover:bg-blue-700 dark:bg-blue-500 dark:hover:bg-blue-400",
+    variant === "primary" && "bg-blue-600 text-white shadow-sm hover:bg-blue-700 dark:bg-blue-500 dark:hover:bg-blue-600",
     variant === "secondary" &&
       "border border-slate-300 bg-white text-slate-800 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100 dark:hover:bg-slate-800",
     variant === "danger" && "bg-rose-600 text-white hover:bg-rose-700",

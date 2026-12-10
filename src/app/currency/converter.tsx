@@ -63,7 +63,7 @@ export function Converter({ rates }: { rates: UsdRates }) {
         <div className="overflow-x-auto">
           <table className="w-full text-sm tabular-nums">
             <thead>
-              <tr className="text-left text-xs uppercase text-slate-500 dark:text-slate-400">
+              <tr className="text-left text-xs text-slate-500 dark:text-slate-400">
                 <th className="py-1 pr-4 font-medium">1</th>
                 {table.header.map((c) => <th key={c} className="px-3 py-1 text-right font-medium">{c}</th>)}
               </tr>

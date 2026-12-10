@@ -70,7 +70,7 @@ function BestCards({ data }: { data: RewardsData }) {
     <Card title={`Best card to use today (${formatDate(data.today)})`}>
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
-          <thead className="text-left text-xs uppercase text-slate-500 dark:text-slate-400">
+          <thead className="text-left text-xs text-slate-500 dark:text-slate-400">
             <tr>
               <th className="py-2">Category</th>
               <th>Use</th>

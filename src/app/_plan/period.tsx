@@ -92,12 +92,36 @@ export function DuesList({
   );
 }
 
-function Line({ n, line, tone }: { n?: number; line: PlanLine | PlanStep; tone: "fixed" | "step" }) {
+/** A step's colour on the money strip and its number: darkest first, lightest last. */
+function stepColors(i: number, count: number) {
+  const t = count > 1 ? i / (count - 1) : 0;
+  return { background: `color-mix(in oklab, var(--tape-from) ${Math.round((1 - t) * 100)}%, var(--tape-to))`, color: t < 0.4 ? "var(--tape-ink)" : "#072119" };
+}
+
+/** Where this pay goes, in proportion: must-pay first, then each numbered step. The list below says the same in words. */
+function MoneyStrip({ p }: { p: PlanPeriod }) {
+  return (
+    <div aria-hidden className="flex h-9 gap-0.5 overflow-hidden rounded-md bg-slate-100 text-xs font-bold dark:bg-slate-800">
+      {p.fixedCents > 0 && (
+        <div className="flex min-w-0 items-center overflow-hidden whitespace-nowrap bg-[var(--tape-fixed)] text-white dark:text-slate-950" style={{ flex: `${p.fixedCents} 1 0%` }}>
+          {p.fixedCents / p.incomeCents > 0.2 && <span className="px-2">Must pay</span>}
+        </div>
+      )}
+      {p.steps.map((s, i) => (
+        <div key={s.key} className="flex min-w-5 items-center justify-center" style={{ flex: `${s.amountCents} 1 0%`, ...stepColors(i, p.steps.length) }}>
+          {i + 1}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Line({ n, line, tone, color, leftCents }: { n?: number; line: PlanLine | PlanStep; tone: "fixed" | "step"; color?: React.CSSProperties; leftCents?: number }) {
   const payroll = "payroll" in line && line.payroll;
   return (
     <li className="flex gap-3 py-2.5">
       {tone === "step" && (
-        <span aria-hidden className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-blue-600 text-xs font-semibold text-white">
+        <span aria-hidden className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-sm text-xs font-bold" style={color}>
           {n}
         </span>
       )}
@@ -107,9 +131,10 @@ function Line({ n, line, tone }: { n?: number; line: PlanLine | PlanStep; tone: 
             {line.label}
             {payroll && <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-xs font-medium text-amber-900 dark:bg-amber-900 dark:text-amber-100">at work</span>}
           </span>
-          <span className="tabular-nums font-semibold">{formatMoney(line.amountCents)}</span>
+          <span className="figure text-lg font-semibold tabular-nums">{formatMoney(line.amountCents)}</span>
         </div>
         {line.detail && <p className="mt-0.5 text-sm text-slate-600 dark:text-slate-400">{line.detail}</p>}
+        {leftCents != null && <p className="mt-1 text-right text-sm tabular-nums text-slate-500 dark:text-slate-400">{formatMoney(leftCents)} left</p>}
         {"items" in line && line.items && line.items.length > 0 && (
           <Disclosure className="mt-1" summary={`See all ${line.items.length} ${ITEM_NOUN[line.key]?.[line.items.length === 1 ? 0 : 1] ?? "items"}`}>
             <ul className="divide-y divide-slate-100 rounded-lg border border-slate-100 px-3 text-sm dark:divide-slate-800 dark:border-slate-800">
@@ -149,43 +174,55 @@ function undatedMustPay(p: PlanPeriod) {
   return rows;
 }
 
-/** One paycheck (or month): money in, what's covered first, then where the rest goes, and what's due. */
-export function PeriodPlan({ p, view, payFrom }: { p: PlanPeriod; view: "paycheck" | "month"; payFrom?: PayFrom }) {
+/** One paycheck (or month): money in, what's covered first, then where the rest goes, and what's due. With `title`, drawn as a pay stub. */
+export function PeriodPlan({ p, view, payFrom, title }: { p: PlanPeriod; view: "paycheck" | "month"; payFrom?: PayFrom; title?: string }) {
   const mustRows = undatedMustPay(p);
-  const stepsTotal = p.steps.reduce((s, x) => s + x.amountCents, 0);
-  const pctOf = (c: number) => (p.incomeCents > 0 ? Math.max(0, Math.min(100, (c / p.incomeCents) * 100)) : 0);
-  return (
+  const takeHome = (
+    <>
+      {view === "paycheck" ? "Take-home pay" : "Take-home pay this month"}
+      {p.incomeParts.length > 1 && ` (${p.incomeParts.map((x) => `${x.name} ${formatDate(x.date, { year: false })}`).join(", ")})`}
+    </>
+  );
+  // What remains of this pay after each step, like a cheque register.
+  const leftAfter = p.steps.map((_, i) => p.spareCents - p.steps.slice(0, i + 1).reduce((sum, x) => sum + x.amountCents, 0));
+  const body = (
     <div className="grid gap-5">
       <div>
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <p className="text-sm text-slate-600 dark:text-slate-400">
-            {view === "paycheck" ? "Take-home pay" : "Take-home pay this month"}
-            {p.incomeParts.length > 1 && ` (${p.incomeParts.map((x) => `${x.name} ${formatDate(x.date, { year: false })}`).join(", ")})`}
-          </p>
-          <p className="text-2xl font-semibold tabular-nums">{formatMoney(p.incomeCents)}</p>
-        </div>
+        {!title && (
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <p className="text-sm text-slate-600 dark:text-slate-400">{takeHome}</p>
+            <p className="figure text-2xl font-semibold tabular-nums">{formatMoney(p.incomeCents)}</p>
+          </div>
+        )}
         {p.incomeParts
           .filter((x) => x.note)
           .map((x) => (
-            <p key={`${x.name}-${x.scheduled}`} className="mt-1 text-sm text-amber-800 dark:text-amber-300">
+            <p key={`${x.name}-${x.scheduled}`} className="mb-2 text-sm text-amber-800 dark:text-amber-300">
               {x.name}: {x.note}
               {x.amountCents !== x.regularCents && ` (usually ${formatMoney(x.regularCents)})`}.
             </p>
           ))}
         {p.incomeCents > 0 &&
           (p.spareCents < 0 ? (
-            <div role="img" aria-label={`Short by ${formatMoney(-p.spareCents)}: what's due is more than this pay`} className="mt-2 h-2.5 overflow-hidden rounded-full bg-rose-600 dark:bg-rose-500" />
+            <div role="img" aria-label={`Short by ${formatMoney(-p.spareCents)}: what's due is more than this pay`} className="mt-2 h-9 rounded-md bg-rose-600 dark:bg-rose-500" />
           ) : (
-            <div className="mt-2 flex h-2.5 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800" aria-hidden>
-              <div className="bg-slate-400 dark:bg-slate-500" style={{ width: `${pctOf(p.fixedCents)}%` }} />
-              <div className="bg-blue-600" style={{ width: `${pctOf(stepsTotal)}%` }} />
+            <div className="mt-2">
+              <MoneyStrip p={p} />
             </div>
           ))}
-        <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">Covers {periodRange(p)}</p>
-        <p className="mt-1 text-sm tabular-nums text-slate-700 dark:text-slate-300">
-          Pay in {formatMoney(p.incomeCents)} · Must pay {formatMoney(p.fixedCents)} ·{" "}
-          {p.spareCents < 0 ? <span className="font-medium text-rose-700 dark:text-rose-300">Short {formatMoney(-p.spareCents)}</span> : <>Left over {formatMoney(p.spareCents)}</>}
-        </p>
+        <div className="mt-2 flex flex-wrap justify-between gap-x-4 text-sm tabular-nums">
+          <span>
+            Must pay <strong>{formatMoney(p.fixedCents)}</strong>
+          </span>
+          {p.spareCents < 0 ? (
+            <span className="font-semibold text-rose-700 dark:text-rose-300">Short {formatMoney(-p.spareCents)}</span>
+          ) : (
+            <span>
+              Left over <strong>{formatMoney(p.spareCents)}</strong>
+            </span>
+          )}
+        </div>
+        {!title && <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">Covers {periodRange(p)}</p>}
       </div>
 
       {p.spareCents < 0 && (
@@ -201,12 +238,12 @@ export function PeriodPlan({ p, view, payFrom }: { p: PlanPeriod; view: "paychec
         {mustRows.length > 0 && (
           <ul className="divide-y divide-slate-100 border-t border-slate-100 dark:divide-slate-800 dark:border-slate-800">
             {mustRows.map((r) => (
-              <li key={r.key} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 py-2">
+              <li key={r.key} className="flex items-baseline justify-between gap-x-4 py-2">
                 <span className="min-w-0">
                   <span className="font-medium">{r.label}</span>
                   {r.detail && <span className="block text-sm text-slate-600 dark:text-slate-400">{r.detail}</span>}
                 </span>
-                <span className="tabular-nums font-medium">{formatMoney(r.amountCents)}</span>
+                <span className="shrink-0 tabular-nums font-medium">{formatMoney(r.amountCents)}</span>
               </li>
             ))}
           </ul>
@@ -225,11 +262,27 @@ export function PeriodPlan({ p, view, payFrom }: { p: PlanPeriod; view: "paychec
           <h3 className="text-base font-semibold">Then, in this order</h3>
           <ol className="divide-y divide-slate-100 dark:divide-slate-800">
             {p.steps.map((s, i) => (
-              <Line key={s.key} n={i + 1} line={s} tone="step" />
+              <Line key={s.key} n={i + 1} line={s} tone="step" color={stepColors(i, p.steps.length)} leftCents={leftAfter[i]} />
             ))}
           </ol>
         </div>
       )}
     </div>
+  );
+  if (!title) return body;
+  return (
+    <>
+      <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2 rounded-t-[0.4375rem] bg-rail px-5 py-4 text-white">
+        <div>
+          <h2 className="text-xl font-semibold">{title}</h2>
+          <p className="text-sm text-blue-200">Covers {periodRange(p)}</p>
+        </div>
+        <div className="text-right">
+          <p className="figure text-4xl font-bold tabular-nums sm:text-5xl">{formatMoney(p.incomeCents)}</p>
+          <p className="text-sm text-blue-200">{takeHome}</p>
+        </div>
+      </header>
+      <div className="p-5">{body}</div>
+    </>
   );
 }

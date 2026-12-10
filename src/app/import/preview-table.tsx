@@ -33,7 +33,7 @@ export function PreviewTable({ preview }: { preview: ImportPreview }) {
     <div className="grid gap-3">
       <div className="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-800">
         <table className="w-full text-sm">
-          <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500 dark:text-slate-400 dark:bg-slate-900">
+          <thead className="bg-slate-50 text-left text-xs text-slate-500 dark:text-slate-400 dark:bg-slate-900">
             <tr>
               <th className="px-3 py-2">Date</th>
               <th className="px-3 py-2">Description</th>

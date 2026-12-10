@@ -27,7 +27,7 @@ export function NavLinks({ groups }: { groups: NavGroup[] }) {
     <nav className="flex flex-col gap-5" aria-label="Main">
       {groups.map((g, gi) => (
         <div key={g.title ?? gi}>
-          {g.title && <h2 className="mb-1 px-3 text-xs font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-400">{g.title}</h2>}
+          {g.title && <h2 className="mb-1 border-t border-white/15 px-3 pt-4 text-sm font-medium text-blue-200">{g.title}</h2>}
           <ul className="flex flex-col gap-0.5">
             {g.items.map((n) => (
               <li key={n.href}>
@@ -38,9 +38,10 @@ export function NavLinks({ groups }: { groups: NavGroup[] }) {
                     "block rounded-lg px-3",
                     g.title ? "py-1.5 text-sm" : "py-2.5 text-base",
                     FOCUS_RING,
+                    "focus-visible:outline-white",
                     n.href === active
-                      ? "bg-blue-50 font-semibold text-blue-800 dark:bg-blue-950 dark:text-blue-200"
-                      : "text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800",
+                      ? "bg-white font-semibold text-blue-900"
+                      : "text-white/85 hover:bg-rail-hover hover:text-white",
                   )}
                 >
                   {n.label}

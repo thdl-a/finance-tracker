@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { Sidebar, SidebarSkeleton } from "@/components/sidebar";
 import { UndoToastProvider } from "@/components/undo-toast";
+import "@fontsource-variable/archivo/wdth.css";
 import "./globals.css";
 
 export const metadata: Metadata = {

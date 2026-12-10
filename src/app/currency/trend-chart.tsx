@@ -41,7 +41,7 @@ export function TrendChart({ histories }: { histories: Histories }) {
                 <XAxis dataKey="date" tick={{ fontSize: 11 }} minTickGap={32} />
                 <YAxis domain={["auto", "auto"]} tick={{ fontSize: 11 }} width={48} tickFormatter={(v: number) => v.toFixed(3)} />
                 <Tooltip formatter={(v) => [formatRate(Number(v)), `${cur} per USD`]} />
-                <Line type="monotone" dataKey="rate" stroke="#2563eb" strokeWidth={2} dot={false} isAnimationActive={false} />
+                <Line type="monotone" dataKey="rate" stroke="var(--chart-main)" strokeWidth={2} dot={false} isAnimationActive={false} />
               </LineChart>
             </ResponsiveContainer>
           </div>

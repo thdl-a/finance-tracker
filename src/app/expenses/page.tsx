@@ -315,7 +315,7 @@ async function ExpensesContent({
                   ))}
                 </ul>
                 <aside>
-                  <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                  <h3 className="mb-2 text-xs font-semibold text-slate-500 dark:text-slate-400">
                     By category
                   </h3>
                   <ul className="grid gap-1 text-sm">

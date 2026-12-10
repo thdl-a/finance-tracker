@@ -5,8 +5,8 @@ import { buttonClass, FOCUS_RING, type ButtonSize, type ButtonVariant } from "./
 export { Button } from "./button";
 
 export const PROFILE_COLOR_CLASS: Record<string, string> = {
-  slate: "bg-slate-500",
-  blue: "bg-blue-500",
+  slate: "bg-gray-500",
+  blue: "bg-sky-500",
   green: "bg-green-600",
   amber: "bg-amber-500",
   rose: "bg-rose-500",
@@ -22,7 +22,7 @@ export function PageHeader({ title, subtitle, actions }: { title: string; subtit
   return (
     <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
+        <h1 className="text-3xl font-bold tracking-tight">{title}</h1>
         {subtitle && <p className="mt-1 max-w-3xl text-base text-slate-600 dark:text-slate-400">{subtitle}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
@@ -32,7 +32,7 @@ export function PageHeader({ title, subtitle, actions }: { title: string; subtit
 
 export function Card({ title, children, className, actions, id }: { title?: ReactNode; children: ReactNode; className?: string; actions?: ReactNode; id?: string }) {
   return (
-    <section id={id} className={cx("scroll-mt-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900", className)}>
+    <section id={id} className={cx("scroll-mt-4 rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900", className)}>
       {(title || actions) && (
         <div className="mb-4 flex items-center justify-between gap-2">
           {title && <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">{title}</h2>}

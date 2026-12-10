@@ -38,8 +38,8 @@ export function SidebarShell({ children }: { children: React.ReactNode }) {
 
   return (
     <>
-      <div className="sticky top-0 z-30 flex items-center justify-between border-b border-slate-200 bg-white px-4 py-2 md:hidden dark:border-slate-800 dark:bg-slate-950">
-        <span className="text-lg font-semibold tracking-tight">Finance</span>
+      <div className="sticky top-0 z-30 flex items-center justify-between bg-rail px-4 py-2 text-white md:hidden">
+        <span className="figure text-xl font-bold tracking-tight">Finance</span>
         <button
           ref={menuRef}
           type="button"
@@ -47,8 +47,9 @@ export function SidebarShell({ children }: { children: React.ReactNode }) {
           aria-controls={NAV_ID}
           onClick={() => setOpenPath(path)}
           className={cx(
-            "rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-medium hover:bg-slate-50 dark:border-slate-600 dark:hover:bg-slate-800",
+            "rounded-lg border border-white/30 px-3 py-1.5 text-sm font-medium hover:bg-rail-hover",
             FOCUS_RING,
+            "focus-visible:outline-white",
           )}
         >
           Menu
@@ -59,21 +60,22 @@ export function SidebarShell({ children }: { children: React.ReactNode }) {
         id={NAV_ID}
         aria-label="Site navigation"
         className={cx(
-          "w-60 shrink-0 flex-col gap-6 border-r border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-950",
+          "w-60 shrink-0 flex-col gap-6 bg-rail p-4 text-white",
           open
             ? "fixed inset-y-0 left-0 z-50 flex w-72 max-w-[85%] overflow-y-auto shadow-xl md:static md:w-60 md:max-w-none md:shadow-none"
             : "hidden md:flex",
         )}
       >
         <div className="flex items-center justify-between">
-          <div className="text-lg font-semibold tracking-tight">Finance</div>
+          <div className="figure px-2 text-2xl font-bold tracking-tight">Finance</div>
           <button
             ref={closeRef}
             type="button"
             onClick={close}
             className={cx(
-              "rounded-lg border border-slate-300 px-3 py-1 text-sm font-medium hover:bg-slate-50 md:hidden dark:border-slate-600 dark:hover:bg-slate-800",
+              "rounded-lg border border-white/30 px-3 py-1 text-sm font-medium hover:bg-rail-hover md:hidden",
               FOCUS_RING,
+            "focus-visible:outline-white",
             )}
           >
             Close

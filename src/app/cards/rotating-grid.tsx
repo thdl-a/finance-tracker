@@ -68,7 +68,7 @@ function GridTable({
     <div className="overflow-x-auto">
       <table className={cx("w-full table-fixed border-separate border-spacing-1 text-sm", cols.length > 1 ? "min-w-[56rem]" : "min-w-[28rem]")}>
         <thead>
-          <tr className="text-left text-xs uppercase text-slate-500 dark:text-slate-400">
+          <tr className="text-left text-xs text-slate-500 dark:text-slate-400">
             <th className="w-44 px-2">Card</th>
             {cols.map((c) => {
               const current = c.start <= today && today <= c.end;

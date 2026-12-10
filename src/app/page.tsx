@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Suspense } from "react";
+import { Suspense, type ReactNode } from "react";
 import { requireProfile } from "@/server/profile-context";
 import { loadPlan } from "@/services/plan";
 import { loadSetupProgress } from "@/services/setup-progress";
@@ -88,46 +88,50 @@ async function PlanContent({ searchParams }: { searchParams: PageProps<"/">["sea
   return (
     <>
       {header}
-      <div className="grid gap-6">
+      {/* Wide screens: the plan on the left, what needs attention beside it. Narrower: attention first. */}
+      <div className="grid items-start gap-6 xl:has-[>[data-attention]]:grid-cols-[minmax(0,1fr)_20rem]">
         <Alerts plan={plan} progress={progress} closed={closed} />
 
-        <BeforeNextPay plan={plan} payFrom={payFrom} />
+        <div className="grid min-w-0 gap-6 xl:col-start-1 xl:row-start-1">
+          <BeforeNextPay plan={plan} payFrom={payFrom} />
 
-        {first && (
-          <Card title={first.label}>
-            <PeriodPlan p={first} view={view} payFrom={payFrom} />
-          </Card>
-        )}
+          {first && (
+            <section className="rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+              <PeriodPlan title={first.label} p={first} view={view} payFrom={payFrom} />
+            </section>
+          )}
 
-        {rest.length > 0 && (
-          <section aria-labelledby="later" className="grid gap-3">
-            <h2 id="later" className="text-lg font-semibold">
-              {view === "paycheck" ? "Next paychecks" : "Next months"}
-            </h2>
-            {rest.map((p) => (
-              <div key={p.key} className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-                <Disclosure
-                  summary={
-                    <span>
-                      {p.label} · {formatMoney(p.incomeCents)} in
-                      <span className={cx("font-normal tabular-nums", p.spareCents < 0 ? "text-rose-700 dark:text-rose-300" : "text-slate-600 dark:text-slate-400")}>
-                        {p.spareCents < 0 ? ` · ${formatMoney(-p.spareCents)} short` : ` · ${formatMoney(p.spareCents)} left over`}
+          {rest.length > 0 && (
+            <section aria-labelledby="later" className="grid gap-3">
+              <h2 id="later" className="text-lg font-semibold">
+                {view === "paycheck" ? "Next paychecks" : "Next months"}
+              </h2>
+              {rest.map((p) => (
+                <div key={p.key} className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+                  <Disclosure
+                    className="[&>summary]:flex"
+                    summary={
+                      <span className="flex flex-1 flex-wrap items-baseline justify-between gap-x-4">
+                        <span className="text-base font-semibold">{p.label}</span>
+                        <span className={cx("font-normal tabular-nums", p.spareCents < 0 ? "text-rose-700 dark:text-rose-300" : "text-slate-600 dark:text-slate-400")}>
+                          {formatMoney(p.incomeCents)} in, {p.spareCents < 0 ? `${formatMoney(-p.spareCents)} short` : `${formatMoney(p.spareCents)} left over`}
+                        </span>
                       </span>
-                    </span>
-                  }
-                >
-                  <PeriodPlan p={p} view={view} payFrom={payFrom} />
-                </Disclosure>
-              </div>
-            ))}
-          </section>
-        )}
+                    }
+                  >
+                    <PeriodPlan p={p} view={view} payFrom={payFrom} />
+                  </Disclosure>
+                </div>
+              ))}
+            </section>
+          )}
 
-        {plan.zeroOffers.length > 0 && (
-          <Card title="0% offers">
-            <ZeroOffers offers={plan.zeroOffers} />
-          </Card>
-        )}
+          {plan.zeroOffers.length > 0 && (
+            <Card title="0% offers">
+              <ZeroOffers offers={plan.zeroOffers} />
+            </Card>
+          )}
+        </div>
       </div>
     </>
   );
@@ -140,127 +144,141 @@ function Alerts({ plan, progress, closed }: { plan: Plan & { rothOutlook: RothOu
   const roth = plan.rothOutlook;
   const b = plan.beforeNextPay;
   const noSpending = plan.spending.source === "limits" || plan.spending.source === "none";
-  const info = "rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-950 dark:border-blue-900 dark:bg-blue-950 dark:text-blue-100";
   const showSetup = !progress.complete && progress.nextStep;
   const toAdd = progress.stillToAdd.length;
-  // Missing amounts the plan leaves out of Must pay: worth more than a blue note.
+  // Missing amounts the plan leaves out of Must pay: worth more than an accuracy note.
   const mustPayNotes = plan.notes.filter(isMustPayNote);
   const notes = plan.notes.filter((n) => !isMustPayNote(n));
   const notInMustPay = progress.stillToAdd.filter((f) => (f.kind === "loan" && f.field === "payment") || (f.kind === "recurring" && f.field === "amount"));
   if (!(b.until && b.shortCents > 0) && plan.flags.length === 0 && !roth && !showSetup && !toAdd && plan.notes.length === 0 && !noSpending && closed.length === 0) return null;
   return (
-    <div className="grid gap-3">
-      {b.until && b.shortCents > 0 && (
-        <p role="alert" className="rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-sm text-rose-900 dark:border-rose-800 dark:bg-rose-950 dark:text-rose-200">
-          <span className="font-semibold">Checking has {formatMoney(b.checkingCents)} but {formatMoney(b.knownCents)} is due.</span> Move {formatMoney(b.shortCents)} from savings, or pay the minimum on a card for now.
-        </p>
-      )}
-      {plan.flags.length > 0 && (
-        <div role="status" className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100">
-          <p className="font-semibold">0% ending soon</p>
-          <ul className="mt-1 list-disc space-y-1 pl-5">
+    <section data-attention aria-labelledby="attention" className="rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900 xl:col-start-2 xl:row-start-1">
+      <h2 id="attention" className="border-b border-slate-200 px-5 py-3 text-lg font-semibold dark:border-slate-800">
+        Needs attention
+      </h2>
+      <div className="divide-y divide-slate-100 dark:divide-slate-800">
+        {b.until && b.shortCents > 0 && (
+          <Notice tone="urgent" role="alert">
+            <span className="font-semibold">Checking has {formatMoney(b.checkingCents)} but {formatMoney(b.knownCents)} is due.</span> Move {formatMoney(b.shortCents)} from savings, or pay the minimum on a card for now.
+          </Notice>
+        )}
+        {plan.flags.length > 0 && (
+          <Notice tone="warn" role="status">
+            <p className="font-semibold">0% ending soon</p>
             {plan.flags.map((f) => (
-              <li key={f}>{f}</li>
+              <p key={f}>{f}</p>
             ))}
-          </ul>
-        </div>
-      )}
-      {roth && (
-        <p
-          role="status"
-          className={cx(
-            "rounded-xl border px-4 py-3 text-sm",
-            roth.shortCents > 0
-              ? "border-amber-300 bg-amber-50 text-amber-950 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100"
-              : "border-green-300 bg-green-50 text-green-950 dark:border-green-800 dark:bg-green-950 dark:text-green-100",
-          )}
-        >
-          <span className="font-semibold">
-            {roth.taxYear} Roth IRA: {formatMoney(roth.contributedCents)} of {formatMoney(roth.limitCents)} so far.
-          </span>{" "}
-          {roth.shortCents > 0
-            ? `Following this plan adds ${formatMoney(roth.plannedCents)} by ${formatDate(roth.deadline)}: ${formatMoney(roth.shortCents)} short. Cover the rest from savings or extra pay.`
-            : `On track: this plan fills it on ${formatDate(roth.fullBy)}, before the ${formatDate(roth.deadline)} deadline.`}{" "}
-          <Link className="underline" href="/retirement">
-            Update what you&apos;ve put in
-          </Link>
-        </p>
-      )}
-      {showSetup && (
-        <div className={cx(info, "flex flex-wrap items-center justify-between gap-3")}>
-          <p>
+          </Notice>
+        )}
+        {roth && (
+          <Notice tone={roth.shortCents > 0 ? "warn" : "good"} role="status">
             <span className="font-semibold">
-              Finish setup ({progress.doneCount}/{progress.totalCount})
+              {roth.taxYear} Roth IRA: {formatMoney(roth.contributedCents)} of {formatMoney(roth.limitCents)} so far.
             </span>{" "}
-            — the more you add, the more accurate this plan is.
-            {toAdd > 0 && ` Plus ${toAdd} detail${toAdd === 1 ? "" : "s"} still to add.`}
-          </p>
-          <ButtonLink size="sm" href={`/setup?step=${progress.nextStep}`}>
-            Continue setup
-          </ButtonLink>
-        </div>
-      )}
-      {closed.length > 0 && (
-        <div role="status" className={cx(info, "flex flex-wrap items-center justify-between gap-3")}>
-          <div>
+            {roth.shortCents > 0
+              ? `Following this plan adds ${formatMoney(roth.plannedCents)} by ${formatDate(roth.deadline)}: ${formatMoney(roth.shortCents)} short. Cover the rest from savings or extra pay.`
+              : `On track: this plan fills it on ${formatDate(roth.fullBy)}, before the ${formatDate(roth.deadline)} deadline.`}{" "}
+            <Link className="underline" href="/retirement">
+              Update what you&apos;ve put in
+            </Link>
+          </Notice>
+        )}
+        {mustPayNotes.length > 0 && (
+          <Notice
+            tone="warn"
+            role="status"
+            action={
+              <ButtonLink size="sm" variant="secondary" href={notInMustPay.length === 1 ? notInMustPay[0].href : "/setup?step=review"}>
+                {notInMustPay.length === 1 ? "Add it" : "Add them"}
+              </ButtonLink>
+            }
+          >
+            <p className="font-semibold">Not in Must pay yet</p>
+            {mustPayNotes.map((n) => (
+              <p key={n}>{n}</p>
+            ))}
+          </Notice>
+        )}
+        {closed.length > 0 && (
+          <Notice
+            role="status"
+            action={
+              <div className="flex flex-wrap items-center gap-3">
+                <Link className="underline" href="/import">
+                  Import spending
+                </Link>
+                <ButtonLink size="sm" href="/balances">
+                  Update balances
+                </ButtonLink>
+              </div>
+            }
+          >
             <p className="font-semibold">New card statement{closed.length === 1 ? "" : "s"} to enter</p>
             {closed.map((c) => (
               <p key={c.id}>
                 {c.name} closed {formatDate(c.on)}.
               </p>
             ))}
-          </div>
-          <div className="flex flex-wrap items-center gap-3">
-            <Link className="underline" href="/import">
-              Import spending
-            </Link>
-            <ButtonLink size="sm" href="/balances">
-              Update balances
-            </ButtonLink>
-          </div>
-        </div>
-      )}
-      {mustPayNotes.length > 0 && (
-        <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100">
-          <div>
-            <p className="font-semibold">Not in Must pay yet</p>
-            {mustPayNotes.map((n) => (
-              <p key={n}>{n}</p>
-            ))}
-          </div>
-          <ButtonLink size="sm" variant="secondary" href={notInMustPay.length === 1 ? notInMustPay[0].href : "/setup?step=review"}>
-            {notInMustPay.length === 1 ? "Add it" : "Add them"}
-          </ButtonLink>
-        </div>
-      )}
-      {!showSetup && toAdd > 0 && (
-        <div className={cx(info, "flex flex-wrap items-center justify-between gap-3")}>
-          <p>
+          </Notice>
+        )}
+        {showSetup && (
+          <Notice
+            action={
+              <ButtonLink size="sm" href={`/setup?step=${progress.nextStep}`}>
+                Continue setup
+              </ButtonLink>
+            }
+          >
+            <span className="font-semibold">
+              Finish setup ({progress.doneCount}/{progress.totalCount})
+            </span>
+            . The more you add, the more accurate this plan is.
+            {toAdd > 0 && ` Plus ${toAdd} detail${toAdd === 1 ? "" : "s"} still to add.`}
+          </Notice>
+        )}
+        {!showSetup && toAdd > 0 && (
+          <Notice
+            action={
+              <ButtonLink size="sm" variant="secondary" href="/setup?step=review">
+                See what&apos;s left
+              </ButtonLink>
+            }
+          >
             <span className="font-semibold">
               {toAdd} detail{toAdd === 1 ? "" : "s"} still to add
-            </span>{" "}
-            — things you left for later in setup.
-          </p>
-          <ButtonLink size="sm" variant="secondary" href="/setup?step=review">
-            See what&apos;s left
-          </ButtonLink>
-        </div>
-      )}
-      {noSpending && (
-        <p className={info}>
-          Everyday spending is $0 until you log some or set a figure. <Link className="underline" href="/expenses">Add spending</Link> or <Link className="underline" href="/plan-settings">set your own figure</Link>.
-        </p>
-      )}
-      {notes.length > 0 && (
-        <div className={info}>
-          <p className="font-semibold">To make this plan more accurate</p>
-          <ul className="mt-1 list-disc space-y-1 pl-5">
+            </span>
+            , left for later in setup.
+          </Notice>
+        )}
+        {noSpending && (
+          <Notice>
+            Everyday spending is $0 until you log some or set a figure. <Link className="underline" href="/expenses">Add spending</Link> or <Link className="underline" href="/plan-settings">set your own figure</Link>.
+          </Notice>
+        )}
+        {notes.length > 0 && (
+          <Notice>
+            <p className="font-semibold">To make this plan more accurate</p>
             {notes.map((n) => (
-              <li key={n}>{n}</li>
+              <p key={n}>{n}</p>
             ))}
-          </ul>
-        </div>
-      )}
+          </Notice>
+        )}
+      </div>
+    </section>
+  );
+}
+
+const NOTICE_MARK = { urgent: "bg-rose-600", warn: "bg-amber-400", good: "bg-blue-500", note: "bg-slate-300 dark:bg-slate-600" };
+
+/** One row under "Needs attention": a mark showing how urgent it is, the message, and its button. */
+function Notice({ tone = "note", role, action, children }: { tone?: keyof typeof NOTICE_MARK; role?: "alert" | "status"; action?: ReactNode; children: ReactNode }) {
+  return (
+    <div role={role} className={cx("flex flex-wrap items-center justify-between gap-3 px-5 py-3 text-sm", tone === "urgent" && "bg-rose-50 text-rose-900 dark:bg-rose-950 dark:text-rose-200")}>
+      <div className="flex min-w-0 flex-1 basis-72 gap-3">
+        <span aria-hidden className={cx("mt-1.5 h-2.5 w-2.5 shrink-0 rounded-[2px]", NOTICE_MARK[tone])} />
+        <div className="min-w-0">{children}</div>
+      </div>
+      {action}
     </div>
   );
 }

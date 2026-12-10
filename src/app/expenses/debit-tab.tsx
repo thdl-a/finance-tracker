@@ -131,7 +131,7 @@ export function DebitTab({
       )}
 
       <Card title="Plan by category">
-        <div className="hidden grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,0.8fr)_minmax(0,1.6fr)] gap-3 border-b border-slate-200 pb-2 text-xs font-medium uppercase text-slate-500 sm:grid dark:border-slate-800 dark:text-slate-400" aria-hidden>
+        <div className="hidden grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,0.8fr)_minmax(0,1.6fr)] gap-3 border-b border-slate-200 pb-2 text-xs font-medium text-slate-500 sm:grid dark:border-slate-800 dark:text-slate-400" aria-hidden>
           <span>Category</span>
           <span>Monthly range</span>
           <span>Typical</span>

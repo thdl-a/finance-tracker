@@ -30,7 +30,7 @@ function editHref(id: string | number): string | null {
 function Stat({ label, value, hint }: { label: string; value: string; hint?: string }) {
   return (
     <Card>
-      <p className="text-xs font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">{label}</p>
+      <p className="text-xs font-medium text-slate-500 dark:text-slate-400">{label}</p>
       <p className="mt-1 text-2xl font-semibold tabular-nums">{value}</p>
       {hint && <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{hint}</p>}
     </Card>
@@ -271,7 +271,7 @@ export function DebtPlanner({ debts, today }: { debts: DebtItem[]; today: ISODat
                         name={STRATEGY_LABEL.avalanche}
                         type="monotone"
                         dataKey="avalanche"
-                        stroke="#2563eb"
+                        stroke="var(--chart-main)"
                         strokeWidth={2}
                         dot={false}
                         isAnimationActive={false}
@@ -280,7 +280,7 @@ export function DebtPlanner({ debts, today }: { debts: DebtItem[]; today: ISODat
                         name={STRATEGY_LABEL.snowball}
                         type="monotone"
                         dataKey="snowball"
-                        stroke="#d97706"
+                        stroke="var(--color-amber-500)"
                         strokeWidth={2}
                         strokeDasharray="5 3"
                         dot={false}
@@ -343,7 +343,7 @@ function StrategyCard({
               <dd className="font-semibold tabular-nums">{money(r.totalInterestCents)}</dd>
             </div>
           </dl>
-          <h3 className="mt-4 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Payoff order</h3>
+          <h3 className="mt-4 text-xs font-semibold text-slate-500 dark:text-slate-400">Payoff order</h3>
           <ol className="mt-1 grid gap-1 text-sm">
             {r.order.map((o, i) => (
               <li key={o.id} className="flex justify-between gap-2">

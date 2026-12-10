@@ -79,9 +79,9 @@ function Inner({ seed, seeds, now, onSelect }: { seed: ProjectionSeed; seeds: Pr
             <XAxis dataKey="year" tick={{ fontSize: 11 }} />
             <YAxis tick={{ fontSize: 11 }} width={64} tickFormatter={(v: number) => formatMoney(v * 100, "USD", { compact: true })} />
             <Tooltip formatter={(v, name) => [formatMoney(Math.round(Number(v) * 100)), name === "balance" ? "Projected balance" : "Money you put in"]} />
-            {seed.goalCents ? <ReferenceLine y={seed.goalCents / 100} stroke="#16a34a" strokeDasharray="4 4" label={{ value: "Goal", fontSize: 11, fill: "#16a34a" }} /> : null}
-            <Line type="monotone" dataKey="contributed" stroke="#94a3b8" strokeWidth={2} dot={false} isAnimationActive={false} />
-            <Line type="monotone" dataKey="balance" stroke="#2563eb" strokeWidth={2} dot={false} isAnimationActive={false} />
+            {seed.goalCents ? <ReferenceLine y={seed.goalCents / 100} stroke="var(--color-amber-600)" strokeDasharray="4 4" label={{ value: "Goal", fontSize: 11, fill: "var(--color-amber-600)" }} /> : null}
+            <Line type="monotone" dataKey="contributed" stroke="var(--chart-muted)" strokeWidth={2} dot={false} isAnimationActive={false} />
+            <Line type="monotone" dataKey="balance" stroke="var(--chart-main)" strokeWidth={2} dot={false} isAnimationActive={false} />
           </LineChart>
         </ResponsiveContainer>
       </div>
