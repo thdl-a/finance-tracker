@@ -9,6 +9,7 @@ import { openIraTaxYears } from "@/core/retirement";
 import { containsWord, setAside } from "@/core/bills";
 import { addDays, addMonths, advance, formatDate, formatMonth, nextDayOfMonth, rollForward, today as todayFn, type Frequency, type ISODate } from "@/core/dates";
 import { formatMoney } from "@/core/money";
+import type { DepositPlan, DepositSplit } from "@/core/deposits";
 import { buildPlan, DEFAULT_PLAN_SETTINGS, paycheckOn, rothOutlook, regularNetOn, type PlanIncome, type PlanInput, type PlanScheduled, type PlanSettings, type PlanView } from "@/core/plan";
 import { cardMinimumDue, cardPaidTowardNext, extraPaymentFor, nextStatementAfter, splitPaymentCents, statementPayment, type PaymentMade } from "@/core/statements";
 import { cardAprOf, missingValueNotes } from "@/core/stand-ins";
@@ -218,7 +219,25 @@ export function currentNetCents(i: IncomeRow, changes: ChangeRow[], on: ISODate)
   return regularNetOn({ netPerPaycheckCents: i.netPerPaycheckCents ?? 0, changes: changes.filter((c) => c.incomeSourceId === i.id) }, on);
 }
 
-function toPlanIncome(i: IncomeRow, adjustments: AdjustmentRow[], changes: ChangeRow[] = []): PlanIncome {
+const SAVINGS_TYPES = new Set(["savings", "hysa"]);
+
+/** Where a paycheck is deposited, from the income's main account and its split accounts (core/deposits). */
+export function depositPlanOf(i: IncomeRow, accts: readonly { id: number; name: string; type: string }[]): DepositPlan | null {
+  const acct = (id: number | null) => (id == null ? undefined : accts.find((a) => a.id === id));
+  const main = acct(i.depositAccountId);
+  const splits: DepositSplit[] = [];
+  for (const [id, amountCents, pct] of [
+    [i.deposit2AccountId, i.deposit2AmountCents, i.deposit2Pct],
+    [i.deposit3AccountId, i.deposit3AmountCents, i.deposit3Pct],
+  ] as const) {
+    const a = acct(id);
+    if (a && (amountCents != null || pct != null)) splits.push({ name: a.name, toSavings: SAVINGS_TYPES.has(a.type), amountCents, pct });
+  }
+  if (!main && splits.length === 0) return null;
+  return { main: { name: main?.name ?? null, toSavings: !!main && SAVINGS_TYPES.has(main.type) }, splits };
+}
+
+function toPlanIncome(i: IncomeRow, adjustments: AdjustmentRow[], changes: ChangeRow[] = [], accts: readonly { id: number; name: string; type: string }[] = []): PlanIncome {
   return {
     name: i.name,
     netPerPaycheckCents: i.netPerPaycheckCents ?? 0,
@@ -229,6 +248,7 @@ function toPlanIncome(i: IncomeRow, adjustments: AdjustmentRow[], changes: Chang
     paydayShift: i.paydayShift,
     adjustments: adjustments.filter((a) => a.incomeSourceId === i.id),
     changes: changes.filter((c) => c.incomeSourceId === i.id),
+    deposit: depositPlanOf(i, accts),
   };
 }
 
@@ -337,7 +357,7 @@ export async function loadPlanInput(db: DB, opts: { today?: ISODate; birthYear?:
 
   const income = ov.income
     .filter((i) => i.active && (i.netPerPaycheckCents ?? 0) > 0)
-    .map((i) => toPlanIncome(i, adjustments, changes));
+    .map((i) => toPlanIncome(i, adjustments, changes, ov.accounts));
   for (const i of ov.income.filter((x) => x.active && x.irregular && (x.netPerPaycheckCents ?? 0) > 0)) {
     notes.push(
       `Your pay from ${i.name} changes from paycheck to paycheck, so the plan counts ${formatMoney(currentNetCents(i, changes, today))} per paycheck, a low, typical amount. When one comes in bigger, enter what you actually got under Setup › Income › Upcoming paychecks, and the extra goes to your next step.`,

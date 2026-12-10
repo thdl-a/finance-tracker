@@ -148,6 +148,13 @@
       "when": 1796829473389,
       "tag": "0020_card_extra_from",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "6",
+      "when": 1796939363594,
+      "tag": "0021_deposit_splits",
+      "breakpoints": true
     }
   ]
 }

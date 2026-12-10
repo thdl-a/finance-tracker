@@ -144,6 +144,9 @@ export async function seedDemo(): Promise<{ profileId: string; dataDir: string }
     healthCents: usd(85),
     taxesCents: usd(900.46),
     depositAccountId: checking.id,
+    // 10% of each paycheck goes straight to savings; checking gets the rest.
+    deposit2AccountId: hysa.id,
+    deposit2Pct: 0.1,
   });
 
   // ---------------------------------------------------------------- cards (from the bundled catalog)

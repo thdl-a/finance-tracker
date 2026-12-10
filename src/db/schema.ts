@@ -290,7 +290,18 @@ export const incomeSources = sqliteTable("income_sources", {
   hsaFsaCents: integer("hsa_fsa_cents"),
   taxesCents: integer("taxes_cents"),
   otherDeductionsCents: integer("other_deductions_cents"),
+  /** The main account: it gets whatever isn't split off to the accounts below. */
   depositAccountId: integer("deposit_account_id").references(() => accounts.id),
+  /**
+   * Up to two more accounts each paycheck is split into, by a fixed amount or a share of take-home
+   * pay (one of the two is set). Applied in order, then the main account gets the rest (core/deposits).
+   */
+  deposit2AccountId: integer("deposit2_account_id").references(() => accounts.id),
+  deposit2AmountCents: integer("deposit2_amount_cents"),
+  deposit2Pct: real("deposit2_pct"),
+  deposit3AccountId: integer("deposit3_account_id").references(() => accounts.id),
+  deposit3AmountCents: integer("deposit3_amount_cents"),
+  deposit3Pct: real("deposit3_pct"),
   active: integer("active", { mode: "boolean" }).notNull().default(true),
   /** First day of work, when it's recent: the first paycheck only covers the days worked. */
   startDate: text("start_date"),

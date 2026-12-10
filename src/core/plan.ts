@@ -20,6 +20,10 @@
  *  12. Debts charging more than savings pays but no more than the expected return.
  *  13. Anything left: extra savings. Debts charging no more than savings pays only get their minimum.
  *
+ * A paycheck split so part of it lands in savings (core/deposits): that part covers Must pay only when
+ * what lands in checking can't (the plan says to move it), and otherwise pays for the savings steps
+ * (4, 6, 7, 8, 13) first, wherever they are in the list. The other steps use what lands in checking.
+ *
  * Fixed costs scale with each paycheck's share of monthly take-home pay, so a year of paychecks covers
  * a year of costs. Debts are simulated forward (interest, minimums, extra payments), so a debt paid
  * off in one period frees its minimum in the next.
@@ -28,6 +32,7 @@ import { addDays, addMonths, advance, daysBetween, formatDate, formatMonth, mont
 import { payPeriodFor, shiftPayday, startShare, type PaydayShift } from "./paydays";
 import { formatMoney } from "./money";
 import { paymentToPayOffBy } from "./payoff";
+import { toSavingsCents, type DepositPlan } from "./deposits";
 
 export interface PlanSettings {
   /** Expected yearly return on retirement investing; debts above it are paid before investing more. */
@@ -75,6 +80,8 @@ export interface PlanIncome {
   adjustments?: { payDate: ISODate; netCents: number; note?: string | null }[];
   /** Raises and other lasting changes: from the payday `effectiveOn` on, take-home is the new amount. */
   changes?: PayChange[];
+  /** Where each paycheck is deposited, when part of it goes to savings. Absent: all to checking. */
+  deposit?: DepositPlan | null;
 }
 
 export interface PayChange {
@@ -107,6 +114,10 @@ export interface PayPart {
   scheduled: ISODate;
   /** Why this paycheck is different: first paycheck, one-time amount, moved for a holiday. */
   note?: string;
+  /** The part that's deposited straight into savings (a split paycheck). */
+  toSavingsCents?: number;
+  /** The savings accounts it goes to. */
+  savingsTo?: string[];
 }
 
 export interface PlanBill {
@@ -226,6 +237,8 @@ export interface PlanStep extends PlanLine {
   kind: StepKind;
   /** Done through payroll at work, not by moving money from this paycheck. */
   payroll?: boolean;
+  /** Paid by the part of the paycheck deposited straight into savings. */
+  fromSplitCents?: number;
 }
 export interface PlanDue {
   date: ISODate;
@@ -263,6 +276,11 @@ export interface PlanPeriod {
   fixedCents: number;
   /** Left after fixed costs (negative = short). */
   spareCents: number;
+  /** Deposited straight into savings (a split paycheck), and the accounts it goes to. */
+  toSavingsCents: number;
+  savingsTo: string[];
+  /** What lands in checking doesn't cover Must pay: move this much from savings before the due dates. */
+  moveFromSavingsCents: number;
   steps: PlanStep[];
   dues: PlanDue[];
 }
@@ -297,6 +315,15 @@ const AVG_DAYS_PER_MONTH = 365.25 / 12;
 
 /** One paycheck: a one-time amount if set, else the share of the period worked after a recent start. */
 export function paycheckOn(i: PlanIncome, scheduled: ISODate): PayPart {
+  const part = paycheckAmount(i, scheduled);
+  const toSavings = toSavingsCents(part.amountCents, i.deposit);
+  if (toSavings <= 0) return part;
+  const d = i.deposit!;
+  const savingsTo = [...(d.main.toSavings && d.main.name ? [d.main.name] : []), ...d.splits.filter((x) => x.toSavings).map((x) => x.name)];
+  return { ...part, toSavingsCents: toSavings, savingsTo };
+}
+
+function paycheckAmount(i: PlanIncome, scheduled: ISODate): PayPart {
   const date = shiftPayday(scheduled, i.paydayShift ?? "before");
   const moved = date !== scheduled ? `moved from ${formatDate(scheduled, { year: false })} (${isBusinessDayLabel(scheduled)})` : null;
   const change = changeOn(i.changes, scheduled);
@@ -748,14 +775,31 @@ export function buildPlan(input: PlanInput, view: PlanView, count = 6): Plan {
     const fixedCents = fixed.reduce((s, x) => s + x.amountCents, 0);
     const spareCents = incomeCents - fixedCents;
 
-    // Spare money, in priority order.
-    let spare = Math.max(0, spareCents);
+    // A split paycheck: the part deposited into savings covers Must pay only when what lands in checking
+    // can't (moved from savings); the rest of it pays for the savings steps first.
+    const directCents = r.parts.reduce((sum, x) => sum + (x.toSavingsCents ?? 0), 0);
+    const savingsTo = [...new Set(r.parts.flatMap((x) => x.savingsTo ?? []))];
+    const moveFromSavingsCents = spareCents >= 0 ? Math.max(0, fixedCents - (incomeCents - directCents)) : 0;
+    let direct = spareCents >= 0 ? directCents - moveFromSavingsCents : 0;
+
+    // Spare money, in priority order. `spare` is what's left in checking; `direct`, in savings.
+    let spare = Math.max(0, spareCents) - direct;
     const steps: PlanStep[] = [];
-    const take = (want: number) => {
-      const x = Math.max(0, Math.min(spare, Math.round(want)));
+    let fromSplit = 0;
+    /** Takes up to `want`; a savings step (`toSavings`) takes from what's already in savings first. */
+    const take = (want: number, toSavings = false) => {
+      let w = Math.max(0, Math.round(want));
+      fromSplit = toSavings ? Math.min(direct, w) : 0;
+      direct -= fromSplit;
+      w -= fromSplit;
+      const x = Math.min(spare, w);
       spare -= x;
-      return x;
+      return fromSplit + x;
     };
+    const where = savingsTo.length ? savingsTo.join(" and ") : "savings";
+    /** The last savings step's share from the split, for its step. */
+    const split = (x: number) =>
+      fromSplit > 0 ? { fromSplitCents: fromSplit, note: fromSplit >= x ? ` It already goes to ${where} from your paycheck.` : ` ${money(fromSplit)} of it already goes to ${where} from your paycheck.` } : { note: "" };
     const extraPaid = new Map<string, number>();
     const payDebt = (d: SimDebt, kind: StepKind, label: string, detail: string) => {
       const owed = d.balanceCents - (deadlinePaid.get(d.id) ?? 0) - Math.round(Math.min(d.minPaymentCents, d.balanceCents) * f);
@@ -816,7 +860,8 @@ export function buildPlan(input: PlanInput, view: PlanView, count = 6): Plan {
     // 4. Starter emergency fund: the first month of expenses, before debts.
     const starterGap = Math.max(0, starterTarget - (emergencyTarget - emergencyGap));
     if (starterGap > 0) {
-      const x = take(starterGap);
+      const x = take(starterGap, true);
+      const sp = split(x);
       emergencyGap -= x;
       if (x > 0)
         steps.push({
@@ -824,10 +869,11 @@ export function buildPlan(input: PlanInput, view: PlanView, count = 6): Plan {
           kind: "emergency",
           label: "Move to savings (starter emergency fund)",
           amountCents: x,
+          fromSplitCents: sp.fromSplitCents,
           detail:
-            x < starterGap
+            (x < starterGap
               ? `${money(starterGap - x)} more to reach ${money(starterTarget)}.`
-              : `Reaches ${money(starterTarget)}.${starterTarget < emergencyTarget ? ` The rest of your ${money(emergencyTarget)} emergency fund comes later in this list.` : ""}`,
+              : `Reaches ${money(starterTarget)}.${starterTarget < emergencyTarget ? ` The rest of your ${money(emergencyTarget)} emergency fund comes later in this list.` : ""}`) + sp.note,
         });
     }
     // 5. Debts costing more than investing earns.
@@ -838,13 +884,23 @@ export function buildPlan(input: PlanInput, view: PlanView, count = 6): Plan {
     }
     // 6. The rest of the emergency fund.
     if (emergencyGap > 0) {
-      const x = take(emergencyGap);
+      const x = take(emergencyGap, true);
+      const sp = split(x);
       emergencyGap -= x;
-      if (x > 0) steps.push({ key: "emergency", kind: "emergency", label: "Move to savings (emergency fund)", amountCents: x, detail: emergencyGap > 0 ? `${money(emergencyGap)} more to reach ${money(emergencyTarget)}.` : `Reaches your ${money(emergencyTarget)} emergency fund.` });
+      if (x > 0)
+        steps.push({
+          key: "emergency",
+          kind: "emergency",
+          label: "Move to savings (emergency fund)",
+          amountCents: x,
+          fromSplitCents: sp.fromSplitCents,
+          detail: (emergencyGap > 0 ? `${money(emergencyGap)} more to reach ${money(emergencyTarget)}.` : `Reaches your ${money(emergencyTarget)} emergency fund.`) + sp.note,
+        });
     }
     // 7. 0% offers: the set-aside for the payoff, on schedule. What's skipped is made up later.
     for (const { d, amt } of setAsideWants) {
-      const x = take(amt);
+      const x = take(amt, true);
+      const sp = split(x);
       if (x <= 0) continue;
       setAsideNow.set(d.id, x);
       steps.push({
@@ -852,13 +908,15 @@ export function buildPlan(input: PlanInput, view: PlanView, count = 6): Plan {
         kind: "setaside",
         label: `Set aside for ${d.name} payoff`,
         amountCents: x,
-        detail: `${x < amt ? `${money(amt - x)} less than the ${money(amt)} on schedule; later paychecks make it up. ` : ""}Keep it in savings, apart from your emergency fund, so the ${money(d.balanceCents)} balance can be paid off by ${formatDate(d.zero!.payoffBy)}, a month before the 0% ends. Pay just the minimum until then.`,
+        fromSplitCents: sp.fromSplitCents,
+        detail: `${x < amt ? `${money(amt - x)} less than the ${money(amt)} on schedule; later paychecks make it up. ` : ""}Keep it in savings, apart from your emergency fund, so the ${money(d.balanceCents)} balance can be paid off by ${formatDate(d.zero!.payoffBy)}, a month before the 0% ends. Pay just the minimum until then.${sp.note}`,
       });
     }
     // 8. Your own savings goals (the monthly amount you set).
     for (const g of goals) {
-      const x = take(g.monthlyCents * f);
-      if (x > 0) steps.push({ key: `goal-${g.name}`, kind: "goal", label: `Savings goal: ${g.name}`, amountCents: x, detail: `${money(g.monthlyCents)} a month, as you set it.` });
+      const x = take(g.monthlyCents * f, true);
+      const sp = split(x);
+      if (x > 0) steps.push({ key: `goal-${g.name}`, kind: "goal", label: `Savings goal: ${g.name}`, amountCents: x, fromSplitCents: sp.fromSplitCents, detail: `${money(g.monthlyCents)} a month, as you set it.${sp.note}` });
     }
     // 9. Roth IRA, spread evenly from Apr 16 to each year's Apr 15 deadline.
     for (const [taxYear, room] of openRooms) {
@@ -911,7 +969,11 @@ export function buildPlan(input: PlanInput, view: PlanView, count = 6): Plan {
       payDebt(d, "debt_low", `Extra on ${d.name}`, `${pct(aprOn(d, r.start))} interest is less than investing is expected to earn, so this comes after investing.`);
     }
     // 13. The rest.
-    if (spare > 0) steps.push({ key: "extra", kind: "extra", label: "Extra savings", amountCents: take(spare), detail: "Everything above is covered. Keep it in savings, or spend some on something you've planned." });
+    if (spare + direct > 0) {
+      const x = take(spare + direct, true);
+      const sp = split(x);
+      steps.push({ key: "extra", kind: "extra", label: "Extra savings", amountCents: x, fromSplitCents: sp.fromSplitCents, detail: `Everything above is covered. Keep it in savings, or spend some on something you've planned.${sp.note}` });
+    }
 
     // Move debts forward through the period: paid on payday, then interest on what's left.
     const months = Math.max(0, daysBetween(r.start, r.end)) / AVG_DAYS_PER_MONTH;
@@ -945,6 +1007,9 @@ export function buildPlan(input: PlanInput, view: PlanView, count = 6): Plan {
       fixed,
       fixedCents,
       spareCents,
+      toSavingsCents: directCents,
+      savingsTo,
+      moveFromSavingsCents,
       steps,
       dues: periodDues,
     });

@@ -129,3 +129,35 @@ test("income: a recent start date makes the first paycheck smaller; one payday c
   await page.goto("/");
   await expect(page.getByText(/first paycheck: \d+ of 10 workdays/).first()).toBeVisible();
 });
+
+test("income: split a paycheck between accounts by percent; the plan counts what lands in savings", async ({ page }) => {
+  await page.goto("/setup?step=accounts");
+  await page.getByRole("link", { name: "＋ Yes, add another" }).click();
+  await page.getByText("High-yield savings", { exact: true }).click();
+  await page.getByLabel("Name", { exact: true }).fill("Ally HYSA");
+  await page.getByLabel("Current balance (or value)").fill("0");
+  await page.getByRole("button", { name: "Add account & continue" }).click();
+  await expect(page.getByText("Ally HYSA saved.")).toBeVisible();
+
+  await page.goto("/setup?step=income");
+  await page.getByRole("link", { name: "Edit Acme" }).click();
+  await page.getByLabel("Deposited into").selectOption({ label: "TD Checking" });
+  await page.getByRole("button", { name: "Split it between accounts" }).click();
+  await page.getByRole("combobox", { name: /^Second account/ }).selectOption({ label: "Ally HYSA" });
+  await page.getByRole("group", { name: /for the second account/ }).getByText("Percent", { exact: true }).click();
+  const pct = page.getByLabel("Percent to the second account");
+  // All of it to another account leaves nothing for the main one.
+  await pct.fill("100");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByText(/percentage must be less than 100%/)).toBeVisible();
+  await expect(pct).toHaveValue("100");
+  await pct.fill("25");
+  await expect(page.getByText(/Ally HYSA gets \$500\.00, and TD Checking gets the rest, \$1,500\.00/)).toBeVisible();
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByText("Income saved.")).toBeVisible();
+  await expect(page.getByRole("listitem").filter({ hasText: "Acme" }).first()).toContainText("deposited into TD Checking (the rest), 25% to Ally HYSA");
+
+  await page.goto("/");
+  await expect(page.getByText(/of it is deposited straight into Ally HYSA/).first()).toBeVisible();
+  await expect(page.getByText("direct deposit", { exact: true }).first()).toBeVisible();
+});

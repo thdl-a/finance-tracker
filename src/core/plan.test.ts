@@ -246,3 +246,49 @@ describe("retirement share and HSA", () => {
     expect(none.periods.flatMap((p) => p.steps).some((s) => s.kind === "hsa")).toBe(false);
   });
 });
+
+describe("split paycheck", () => {
+  // No cushion or emergency fund yet: checking and savings at $0.
+  const empty = { checking: { balanceCents: 0, minBalanceCents: 0, count: 1 }, savings: { balanceCents: 0, minBalanceCents: 0, count: 1 } };
+  const job = (deposit: NonNullable<PlanInput["income"][number]["deposit"]>) => [{ name: "Job", netPerPaycheckCents: 200_000, payFrequency: "biweekly" as const, nextPayday: "2026-12-11", deposit }];
+  const toHysa = (pct: number) => ({ main: { name: "Checking", toSavings: false }, splits: [{ name: "Ally HYSA", toSavings: true, pct }] });
+
+  it("the part deposited into savings pays the savings steps; the rest of the list uses checking", () => {
+    const without = buildPlan(base(empty), "paycheck").periods[0];
+    expect(without.steps.map((x) => x.kind)).toEqual(["cushion"]); // the cushion takes all of it
+    const p = buildPlan(base({ ...empty, income: job(toHysa(0.25)) }), "paycheck").periods[0];
+    expect(p.toSavingsCents).toBe(50_000);
+    expect(p.savingsTo).toEqual(["Ally HYSA"]);
+    expect(p.moveFromSavingsCents).toBe(0);
+    const cushion = p.steps.find((x) => x.kind === "cushion")!;
+    const starter = p.steps.find((x) => x.key === "emergency-starter")!;
+    expect(cushion.amountCents).toBe(200_000 - 50_000 - p.fixedCents);
+    expect(cushion.fromSplitCents).toBeUndefined();
+    expect(starter.amountCents).toBe(50_000);
+    expect(starter.fromSplitCents).toBe(50_000);
+    expect(starter.detail).toMatch(/It already goes to Ally HYSA from your paycheck\./);
+    expect(p.fixedCents + stepTotal(p)).toBe(p.incomeCents);
+  });
+
+  it("when what lands in checking doesn't cover Must pay, says to move the difference from savings", () => {
+    const p = buildPlan(base({ ...empty, income: job(toHysa(0.6)) }), "paycheck").periods[0];
+    expect(p.moveFromSavingsCents).toBe(p.fixedCents - 80_000);
+    expect(p.steps.find((x) => x.kind === "cushion")).toBeUndefined(); // nothing left in checking
+    expect(p.steps[0].fromSplitCents).toBe(120_000 - p.moveFromSavingsCents);
+    expect(p.fixedCents + stepTotal(p)).toBe(p.incomeCents);
+  });
+
+  it("money left in savings after the savings steps is extra savings, not moved back to checking", () => {
+    const p = buildPlan(base({ income: job(toHysa(0.25)) }), "paycheck").periods[0]; // emergency fund already full
+    const extra = p.steps.find((x) => x.kind === "extra")!;
+    expect(extra.fromSplitCents).toBe(50_000);
+    expect(p.fixedCents + stepTotal(p)).toBe(p.incomeCents);
+  });
+
+  it("a main account in savings with a fixed amount to checking counts the rest as savings", () => {
+    const p = buildPlan(base({ ...empty, income: job({ main: { name: "Ally HYSA", toSavings: true }, splits: [{ name: "Checking", toSavings: false, amountCents: 150_000 }] }) }), "paycheck").periods[0];
+    expect(p.toSavingsCents).toBe(50_000);
+    expect(p.savingsTo).toEqual(["Ally HYSA"]);
+  });
+});
+

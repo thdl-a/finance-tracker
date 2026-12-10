@@ -36,6 +36,11 @@ export function accountOptions(o: Overview, types?: string[]) {
   return [["", "—"] as const, ...o.accounts.filter((a) => !types || types.includes(a.type)).map((a) => [String(a.id), a.name] as const)];
 }
 
+/** Accounts a paycheck can be deposited into, and whether each is savings (for the paycheck split). */
+export function depositAccounts(o: Overview) {
+  return o.accounts.filter((a) => ["checking", "savings", "hysa"].includes(a.type)).map((a) => ({ id: a.id, name: a.name, savings: a.type !== "checking" }));
+}
+
 export function stepHref(step: string, edit?: string | number) {
   return `/setup?step=${step}${edit != null ? `&edit=${edit}` : ""}`;
 }

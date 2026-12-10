@@ -14,7 +14,9 @@ import { PayFields } from "@/components/pay-fields";
 import type { FieldKind, FieldRecords, SetupField } from "@/core/setup-fields";
 import type { FormValues } from "@/server/setup-form-values";
 import type { Overview } from "@/services/overview";
-import { ACCOUNT_TYPE_LABEL, accountOptions } from "../shared";
+import { DepositFields } from "@/components/deposit-fields";
+import { DEPOSIT_FIELD_NAMES } from "@/core/deposits";
+import { ACCOUNT_TYPE_LABEL, accountOptions, depositAccounts } from "../shared";
 
 export interface WizardInput {
   node: ReactNode;
@@ -74,8 +76,11 @@ export function wizardInput<K extends FieldKind>(kind: K, f: SetupField<K>, v: F
       return check("My pay changes from paycheck to paycheck (tips, commission, changing hours)");
     case "income.nextPayday":
       return date("Next payday", y - 1, y + 1, "If it falls on a holiday, enter the usual date");
-    case "income.depositAccountId":
-      return select("Deposited into", accountOptions(o, ["checking", "savings", "hysa"]), o.bankAccounts.length ? undefined : "Add an account in step 1 to pick it here");
+    case "income.depositAccountId": {
+      if (!o.bankAccounts.length) return select("Deposited into", accountOptions(o, ["checking", "savings", "hysa"]), "Add an account in step 1 to pick it here");
+      const net = (record as FieldRecords["income"] | undefined)?.netPerPaycheckCents;
+      return { node: <DepositFields accounts={depositAccounts(o)} values={v} netCents={net} />, names: DEPOSIT_FIELD_NAMES };
+    }
     case "income.gross":
       return money("Yearly pay before taxes", "Works out your 401(k) match and Roth IRA limit");
     case "income.kind":

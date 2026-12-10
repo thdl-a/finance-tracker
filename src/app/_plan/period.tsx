@@ -118,6 +118,7 @@ function MoneyStrip({ p }: { p: PlanPeriod }) {
 
 function Line({ n, line, tone, color, leftCents }: { n?: number; line: PlanLine | PlanStep; tone: "fixed" | "step"; color?: React.CSSProperties; leftCents?: number }) {
   const payroll = "payroll" in line && line.payroll;
+  const fromSplit = "fromSplitCents" in line && (line.fromSplitCents ?? 0) > 0;
   return (
     <li className="flex gap-3 py-2.5">
       {tone === "step" && (
@@ -130,6 +131,7 @@ function Line({ n, line, tone, color, leftCents }: { n?: number; line: PlanLine 
           <span className="font-medium">
             {line.label}
             {payroll && <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-xs font-medium text-amber-900 dark:bg-amber-900 dark:text-amber-100">at work</span>}
+            {fromSplit && <span className="ml-2 whitespace-nowrap rounded bg-blue-100 px-1.5 py-0.5 text-xs font-medium text-blue-900 dark:bg-blue-900 dark:text-blue-100">direct deposit</span>}
           </span>
           <span className="figure text-lg font-semibold tabular-nums">{formatMoney(line.amountCents)}</span>
         </div>
@@ -222,8 +224,20 @@ export function PeriodPlan({ p, view, payFrom, title }: { p: PlanPeriod; view: "
             </span>
           )}
         </div>
+        {p.toSavingsCents > 0 && (
+          <p className="mt-1 text-sm text-slate-700 dark:text-slate-300">
+            {formatMoney(p.toSavingsCents)} of it is deposited straight into {p.savingsTo.join(" and ") || "savings"}.
+          </p>
+        )}
         {!title && <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">Covers {periodRange(p)}</p>}
       </div>
+
+      {p.moveFromSavingsCents > 0 && (
+        <p role="alert" className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100">
+          Only {formatMoney(p.incomeCents - p.toSavingsCents)} of this pay lands in checking, but Must pay is {formatMoney(p.fixedCents)}. Move {formatMoney(p.moveFromSavingsCents)} from{" "}
+          {p.savingsTo.join(" or ") || "savings"} to checking before the due dates, or send less to savings with your payroll.
+        </p>
+      )}
 
       {p.spareCents < 0 && (
         <p role="alert" className="rounded-lg border border-rose-300 bg-rose-50 px-3 py-2 text-sm text-rose-900 dark:border-rose-800 dark:bg-rose-950 dark:text-rose-200">

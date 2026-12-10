@@ -30,7 +30,20 @@ export function incomeFromForm(fd: FormData): IncomeInput {
     startDate: s(fd, "startDate"),
     paydayShift: (s(fd, "paydayShift") ?? "before") as "before",
     irregular: bool(fd, "irregular"),
+    ...depositRow(fd, 2),
+    ...depositRow(fd, 3),
   };
+}
+
+/** The second or third account a paycheck is split into: the account, and dollars or a percentage. */
+function depositRow<N extends 2 | 3>(fd: FormData, n: N) {
+  const byPct = s(fd, `deposit${n}By`) === "pct";
+  const row = {
+    accountId: int(fd, `deposit${n}Account`),
+    amountCents: byPct ? null : money(fd, `deposit${n}Value`),
+    pct: byPct ? pct(fd, `deposit${n}Value`) : null,
+  };
+  return { [`deposit${n}AccountId`]: row.accountId, [`deposit${n}AmountCents`]: row.amountCents, [`deposit${n}Pct`]: row.pct } as Record<`deposit${N}AccountId` | `deposit${N}AmountCents` | `deposit${N}Pct`, number | null>;
 }
 
 export function accountFromForm(fd: FormData): AccountInput {

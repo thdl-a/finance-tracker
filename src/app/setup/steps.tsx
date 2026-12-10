@@ -15,6 +15,9 @@ import { MONTH_OPTIONS, PAY_FREQUENCY_OPTIONS, MoneyField, PctField, SelectField
 import { Card, Disclosure, Empty, Input } from "@/components/ui";
 import { CardPanel } from "@/components/card-panel";
 import { PayFields } from "@/components/pay-fields";
+import { DepositFields } from "@/components/deposit-fields";
+import { splitLabel } from "@/core/deposits";
+import { incomeValues } from "@/server/setup-form-values";
 import { cardFactsFrom, dueSortKey, nextPayment } from "@/core/card-panel";
 import { Button } from "@/components/ui";
 import { missingCommonBills } from "@/core/bills";
@@ -40,6 +43,7 @@ import {
   List,
   LOAN_TYPE_LABEL,
   accountOptions,
+  depositAccounts,
   dollars,
   moneyOr,
   numId,
@@ -115,14 +119,8 @@ function IncomeForm({ income, o }: { income?: Overview["income"][number]; o: Ove
         </div>
       </div>
       <div className="grid gap-1">
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          <SelectField
-            label="Deposited into"
-            name="depositAccountId"
-            defaultValue={income?.depositAccountId != null ? String(income.depositAccountId) : ""}
-            options={depositOptions}
-            hint="One of the accounts from step 1"
-          />
+        <div className="max-w-2xl">
+          <DepositFields accounts={depositAccounts(o)} values={income ? incomeValues(income) : {}} netCents={income?.netPerPaycheckCents} />
         </div>
         {depositOptions.length === 1 && (
           <p className={hint}>
@@ -167,6 +165,20 @@ function IncomeForm({ income, o }: { income?: Overview["income"][number]; o: Ove
   );
 }
 
+/** "deposited into TD Checking (the rest), 20% to Ally Savings". */
+function depositSummary(i: Overview["income"][number], o: Overview): string | null {
+  const name = (id: number | null) => (id == null ? null : (o.accounts.find((a) => a.id === id)?.name ?? "an account"));
+  const splits = [
+    [i.deposit2AccountId, i.deposit2AmountCents, i.deposit2Pct],
+    [i.deposit3AccountId, i.deposit3AmountCents, i.deposit3Pct],
+  ]
+    .filter(([id]) => id != null)
+    .map(([id, amountCents, pct]) => `${splitLabel({ amountCents, pct })} to ${name(id)}`);
+  const main = name(i.depositAccountId);
+  if (!main) return null;
+  return splits.length ? `deposited into ${main} (the rest), ${splits.join(", ")}` : `deposited into ${main}`;
+}
+
 export function IncomeStep({ o, edit, add, progress }: StepProps) {
   const editId = numId(edit);
   const editing = o.income.find((i) => i.id === editId);
@@ -185,7 +197,7 @@ export function IncomeStep({ o, edit, add, progress }: StepProps) {
                 `${i.netPerPaycheckCents != null ? formatMoney(i.netPerPaycheckCents) : "—"} take-home${i.irregular ? " (amount varies)" : ""}, ${FREQ_LABEL[i.payFrequency]?.toLowerCase()}`,
                 i.grossAnnualCents ? `${formatMoney(i.grossAnnualCents)} a year before taxes` : null,
                 i.nextPayday ? `next payday ${formatDate(i.nextPayday)}` : null,
-                i.depositAccountId ? `deposited into ${o.accounts.find((a) => a.id === i.depositAccountId)?.name ?? "an account"}` : null,
+                depositSummary(i, o),
                 i.payLagDays ? `each paycheck is ${LAG_LABEL[i.payLagDays] ?? `${i.payLagDays} days`} behind` : null,
                 i.startDate ? `started ${formatDate(i.startDate)}` : null,
               ]

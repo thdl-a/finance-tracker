@@ -33,6 +33,7 @@ import {
 import { isFieldKind, type FieldKind } from "@/core/setup-fields";
 import type { DB } from "@/db/client";
 import { today } from "@/core/dates";
+import { DEPOSIT_FIELD_NAMES } from "@/core/deposits";
 import { loadHousing, saveHousing } from "@/services/housing";
 import { loadOverview } from "@/services/overview";
 import { addIraContribution } from "@/services/retirement";
@@ -220,6 +221,8 @@ export async function saveWizardScreenAction(_: ActionState, fd: FormData): Prom
   const fields = list(fd, "__fields");
   // "Add these later" leaves the whole screen as it is.
   const keep = new Set(fd.get("__allLater") ? fields : [...list(fd, "__later"), ...list(fd, "__skip")]);
+  // Add later / Skip on "Deposited into" leaves the whole split as it is.
+  if (keep.has("depositAccountId")) for (const f of DEPOSIT_FIELD_NAMES) keep.add(f);
   if (id == null && fd.get("__allLater")) return { error: "Fill in this first screen to add it, or go back." };
 
   let merged: FormData;

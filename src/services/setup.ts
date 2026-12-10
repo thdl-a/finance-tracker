@@ -3,7 +3,7 @@
  * writes through `recordChanges`, so each user action is one undoable history entry.
  */
 import { ensureActivationReminders } from "@/catalog/rotating";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, or } from "drizzle-orm";
 import { z } from "zod";
 import type { DB } from "@/db/client";
 import { recordChanges } from "@/db/history";
@@ -29,6 +29,7 @@ import {
   VESTING_SCHEDULES,
 } from "@/db/schema";
 import { addDays, nextDayOfMonth, today, type ISODate } from "@/core/dates";
+import { splitProblem } from "@/core/deposits";
 import type { Recorder } from "@/db/history";
 import { nextDueDate, statementCloseDate } from "@/core/statements";
 import { FIELD_KINDS, findField, hasValue, recordNameOf, skipKey, type FieldKind, type FieldRecords } from "@/core/setup-fields";
@@ -62,6 +63,18 @@ export const IncomeInput = z.object({
   startDate: opt(isoDate),
   paydayShift: z.enum(["before", "after", "none"]).default("before"),
   irregular: z.boolean().default(false),
+  deposit2AccountId: opt(z.number().int()),
+  deposit2AmountCents: opt(z.number().int()),
+  deposit2Pct: opt(z.number()),
+  deposit3AccountId: opt(z.number().int()),
+  deposit3AmountCents: opt(z.number().int()),
+  deposit3Pct: opt(z.number()),
+}).superRefine((v, ctx) => {
+  const problem = splitProblem(v.netPerPaycheckCents, v.depositAccountId, [
+    { accountId: v.deposit2AccountId, amountCents: v.deposit2AmountCents, pct: v.deposit2Pct },
+    { accountId: v.deposit3AccountId, amountCents: v.deposit3AmountCents, pct: v.deposit3Pct },
+  ]);
+  if (problem) ctx.addIssue({ code: "custom", message: problem.message, path: [problem.field] });
 });
 export type IncomeInput = z.input<typeof IncomeInput>;
 
@@ -448,6 +461,16 @@ export async function deleteRecord(db: DB, kind: DeletableKind, id: number, labe
         .from(skippedFields)
         .where(and(eq(skippedFields.kind, fieldKind), eq(skippedFields.recordId, recordId)));
       for (const row of rows) await rec.delete(skippedFields, row.id);
+    }
+    // Paychecks deposited into this account no longer are (a step of the same batch, so undo puts it back).
+    if (kind === "account") {
+      for (const i of await rec.db.select().from(incomeSources).where(or(eq(incomeSources.depositAccountId, id), eq(incomeSources.deposit2AccountId, id), eq(incomeSources.deposit3AccountId, id)))) {
+        await rec.update(incomeSources, i.id, {
+          ...(i.depositAccountId === id && { depositAccountId: null }),
+          ...(i.deposit2AccountId === id && { deposit2AccountId: null, deposit2AmountCents: null, deposit2Pct: null }),
+          ...(i.deposit3AccountId === id && { deposit3AccountId: null, deposit3AmountCents: null, deposit3Pct: null }),
+        });
+      }
     }
     await rec.delete(DELETABLE[kind], id);
   });
