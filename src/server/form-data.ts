@@ -2,6 +2,7 @@
  * FormData parsing for server actions, with error messages a non-technical person can act on:
  * every message names the field (as labelled on screen) and says how to fix it.
  */
+import { unstable_rethrow } from "next/navigation";
 import { ZodError } from "zod";
 import { toCents } from "@/core/money";
 
@@ -270,6 +271,8 @@ export async function deleted(message: string, fn: () => Promise<{ batchId: numb
 
 /** What a form action returns when it fails: the message, and which fields to outline. */
 export function failure(err: unknown): ActionResult {
+  // A redirect (e.g. to sign-in) or other Next.js control flow is not an error to show in the form.
+  unstable_rethrow(err);
   const fields = errorFields(err);
   return fields.length ? { error: friendlyError(err), fields } : { error: friendlyError(err) };
 }

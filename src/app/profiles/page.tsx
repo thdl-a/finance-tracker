@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { listDeletedProfiles, listProfiles, PROFILE_COLORS } from "@/profiles";
 import { getActiveProfile } from "@/server/profile-context";
+import { requireSession } from "@/server/auth";
 import {
   createProfileAction,
   deleteProfileAction,
@@ -45,6 +46,7 @@ function ColorSelect({ defaultValue }: { defaultValue?: string }) {
 }
 
 async function ProfilesContent({ searchParams }: { searchParams: PageProps<"/profiles">["searchParams"] }) {
+  await requireSession();
   const welcome = (await searchParams).welcome === "1";
   const profiles = listProfiles();
   const deleted = listDeletedProfiles();

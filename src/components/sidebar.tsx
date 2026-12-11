@@ -2,6 +2,8 @@ import Link from "next/link";
 import { listProfiles } from "@/profiles";
 import { undoRedoTargets } from "@/db/history";
 import { getActiveProfile } from "@/server/profile-context";
+import { hasSession, passcodeIsSet } from "@/server/auth";
+import { signOutAction } from "@/app/sign-in/actions";
 import { openProfileDb } from "@/profiles";
 import { switchProfileAction } from "@/app/actions/profiles";
 import { redoLatestAction, undoLatestAction } from "@/app/actions/history";
@@ -42,6 +44,8 @@ const NAV_GROUPS: NavGroup[] = [
 ];
 
 export async function Sidebar() {
+  // Signed out (the sign-in page): show the rail only, no profiles or navigation.
+  if (!(await hasSession())) return <SidebarSkeleton />;
   const active = await getActiveProfile();
   const profiles = listProfiles();
   const { undo, redo } = active ? await undoRedoTargets((await openProfileDb(active.id)).db) : {};
@@ -81,7 +85,7 @@ export async function Sidebar() {
 
       <NavLinks groups={NAV_GROUPS} />
 
-      {(undo || redo) && (
+      {(undo || redo || passcodeIsSet()) && (
         <div className="mt-auto grid gap-2">
           {undo && (
             <form action={undoLatestAction}>
@@ -95,6 +99,11 @@ export async function Sidebar() {
               <button title={redo.title} className={HISTORY_BUTTON}>
                 ↷ Redo <span className="text-blue-200">{redo.title}</span>
               </button>
+            </form>
+          )}
+          {passcodeIsSet() && (
+            <form action={signOutAction}>
+              <button className="w-full rounded-lg px-2 py-1.5 text-left text-sm text-blue-200 hover:bg-rail-hover">Sign out</button>
             </form>
           )}
         </div>

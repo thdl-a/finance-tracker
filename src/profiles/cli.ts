@@ -6,6 +6,8 @@
  *   npm run profile -- delete <id>          (moves to trash)
  *   npm run profile -- trash                (list deleted)
  *   npm run profile -- restore <trashId>
+ *   npm run profile -- purge <trashId>      (erase a deleted profile for good)
+ *   npm run profile -- fingerprint [<id>]   (integrity check + row counts, to compare two copies)
  *   npm run profile -- snapshot <id> "label"
  *   npm run profile -- snapshots <id>
  */
@@ -36,6 +38,21 @@ async function main() {
     case "restore":
       console.log(p.restoreDeletedProfile(a));
       break;
+    case "purge":
+      p.purgeDeletedProfile(a);
+      console.log(`Erased ${a} for good.`);
+      break;
+    case "fingerprint": {
+      const { fingerprint } = await import("./fingerprint");
+      const ids = a ? [a] : p.listProfiles().map((x) => x.id);
+      for (const id of ids) {
+        const f = await fingerprint((await p.openProfileDb(id)).client);
+        console.log(`${p.getProfile(id).name} (${id})  digest ${f.digest}  integrity ${f.integrity}  latest balances ${f.latestBalancesCents}`);
+        if (b === "--tables") console.table(f.tables);
+        if (f.integrity !== "ok") process.exitCode = 1;
+      }
+      break;
+    }
     case "snapshot":
       console.log(await p.createRestorePoint(a, b ?? "manual"));
       break;

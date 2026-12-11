@@ -4,7 +4,10 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 // Each run uses a fresh, throwaway data folder — never the real ./data.
-const dataDir = mkdtempSync(path.join(tmpdir(), "finance-e2e-"));
+// The config is evaluated again in every worker: create the folder once, in the main process, and
+// pass it on through the environment (workers inherit it). Tests that put files in it (e.g. a
+// passcode) read it from E2E_DATA_DIR too.
+const dataDir = (process.env.E2E_DATA_DIR ??= mkdtempSync(path.join(tmpdir(), "finance-e2e-")));
 const port = 3210;
 
 export default defineConfig({

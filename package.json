@@ -16,7 +16,9 @@
     "db:studio": "drizzle-kit studio",
     "seed:demo": "tsx src/db/seed-demo.ts",
     "screenshots": "tsx scripts/screenshots.ts",
-    "profile": "tsx src/profiles/cli.ts"
+    "profile": "tsx src/profiles/cli.ts",
+    "passcode": "tsx src/auth/cli.ts",
+    "deploy": "tsx scripts/deploy.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.17.0",

@@ -6,6 +6,7 @@ import { creditCards } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import { bool, deleted, failure, int, money, s } from "@/server/form-data";
 import { requireProfile } from "@/server/profile-context";
+import { requireSession } from "@/server/auth";
 import {
   accountFromForm,
   cardFromForm,
@@ -138,24 +139,31 @@ const saveAction = (kind: FieldKind) => async (fd: FormData) => {
 };
 
 export async function addIncomeAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  await requireSession();
   return saveAction("income")(fd);
 }
 export async function addAccountAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  await requireSession();
   return saveAction("account")(fd);
 }
 export async function addCardAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  await requireSession();
   return saveAction("card")(fd);
 }
 export async function addLoanAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  await requireSession();
   return saveAction("loan")(fd);
 }
 export async function addRetirementAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  await requireSession();
   return saveAction("retirement")(fd);
 }
 export async function addRecurringAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  await requireSession();
   return saveAction("recurring")(fd);
 }
 export async function addGoalAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  await requireSession();
   return saveAction("goal")(fd);
 }
 

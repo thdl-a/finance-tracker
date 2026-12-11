@@ -5,10 +5,12 @@ import { CardLookupError, lookupCard } from "@/ai/card-lookup";
 import { cardDraftSchema, formatIssues } from "@/ai/draft-schema";
 import { CardProductError, findProductBySlug, saveDraftAsProduct } from "@/services/card-products";
 import { requireProfile } from "@/server/profile-context";
+import { requireSession } from "@/server/auth";
 import type { LookupActionResult, SaveActionResult } from "./types";
 
 /** Runs a Claude lookup. Read-only: returns a draft for the user to review; nothing is saved. */
 export async function lookupCardAction(query: string): Promise<LookupActionResult> {
+  await requireSession();
   try {
     const r = await lookupCard({ query: String(query ?? "") });
     return { ok: true, draft: r.draft, sources: r.sources, warnings: r.warnings, model: r.model, usage: r.usage };

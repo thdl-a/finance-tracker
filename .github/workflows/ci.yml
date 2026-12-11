@@ -49,6 +49,30 @@ jobs:
         env:
           DATA_DIR: ./ci-data
       - run: npm run build
+      - name: Production smoke test (sign-in gate, host check, health)
+        run: npx tsx scripts/smoke-production.ts
+      - name: Windows server scripts (parse with PowerShell 5.1, ASCII only, helpers)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $bad = 0
+          foreach ($f in Get-ChildItem scripts -Recurse -Filter *.ps1) {
+            $errors = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$null, [ref]$errors)
+            foreach ($e in @($errors)) { if ($e) { Write-Host "$($f.Name) line $($e.Extent.StartLineNumber): $($e.Message)"; $bad++ } }
+            if (@([System.IO.File]::ReadAllBytes($f.FullName) | Where-Object { $_ -gt 127 }).Count -gt 0) { Write-Host "$($f.Name) has non-ASCII characters"; $bad++ }
+          }
+          if ($bad -gt 0) { exit 1 }
+          . .\scripts\windows\common.ps1
+          $root = Join-Path $env:RUNNER_TEMP "finance-root"
+          New-Item -ItemType Directory -Path (Join-Path $root "shared") -Force | Out-Null
+          Set-Content (Join-Path $root "shared\.env.local") -Value @("# comment", "DATA_DIR=C:\Users\x\FinanceData", "ALLOWED_HOSTS=`"home-pc.example.ts.net`"") -Encoding ASCII
+          $vars = Get-SharedEnv $root
+          if ($vars["DATA_DIR"] -ne "C:\Users\x\FinanceData" -or $vars["ALLOWED_HOSTS"] -ne "home-pc.example.ts.net") { throw "Read-EnvFile is wrong: $($vars | Out-String)" }
+          if ((Get-DataDir $root) -ne "C:\Users\x\FinanceData") { throw "Get-DataDir is wrong" }
+          Set-CurrentRelease $root "abcdef12"
+          if ((Get-CurrentRelease $root) -ne "abcdef12") { throw "current.txt round trip failed" }
+          Write-Host "Server scripts OK"
 
   e2e:
     runs-on: ubuntu-latest

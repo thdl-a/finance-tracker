@@ -6,11 +6,13 @@ import { dataDir } from "@/db/env";
 import { createFileRateStore } from "@/fx/file-store";
 import { providersFromEnv } from "@/fx";
 import { createFxService } from "@/fx/service";
+import { requireSession } from "@/server/auth";
 
 type State = { error?: string; ok?: string } | undefined;
 
 /** Forces a provider fetch: same providers and file cache as getFxService(), but with a zero max age. */
 export async function refreshRatesAction(): Promise<State> {
+  await requireSession();
   const forced = createFxService({
     providers: providersFromEnv(process.env),
     store: createFileRateStore(path.join(dataDir(), "fx-cache.json")),

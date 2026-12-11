@@ -12,7 +12,7 @@ import { randomBytes } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
-import { sleepSync } from "./fs-retry";
+import { sleepSync, withFileRetry } from "./fs-retry";
 import { closeConnection, getCachedConnection, type OpenDb } from "@/db/client";
 import { dataDir } from "@/db/env";
 import { seedProfile } from "@/db/seed-profile";
@@ -92,7 +92,7 @@ function writeRegistry(reg: Registry) {
   const file = paths.registry();
   const tmp = `${file}.${process.pid}.tmp`;
   writeFileSync(tmp, JSON.stringify(reg, null, 2) + "\n");
-  renameSync(tmp, file);
+  withFileRetry(() => renameSync(tmp, file)); // antivirus or a sync client may hold it for a moment
 }
 
 const now = () => new Date().toISOString();

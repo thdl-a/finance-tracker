@@ -10,7 +10,7 @@ export function loadEnvForScripts() {
 
 /**
  * Root folder for all personal data: the profile registry, one folder per profile, and trash.
- * Point DATA_DIR at a cloud-synced folder (OneDrive, iCloud Drive, Dropbox) to share between machines.
+ * On a home server, set DATA_DIR to a full path: the server runs from a different folder per release.
  */
 export function dataDir(): string {
   return path.resolve(process.env.DATA_DIR || "data");

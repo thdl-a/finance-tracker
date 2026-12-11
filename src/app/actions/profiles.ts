@@ -2,7 +2,7 @@
 
 import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
+import { redirect, unstable_rethrow } from "next/navigation";
 import {
   createProfile,
   deleteProfile,
@@ -16,6 +16,7 @@ import {
   type Profile,
 } from "@/profiles";
 import { PROFILE_COOKIE } from "@/server/profile-context";
+import { requireSession } from "@/server/auth";
 
 export type ActionState = { error?: string; ok?: string; fields?: string[] } | undefined;
 
@@ -36,12 +37,14 @@ async function activate(id: string) {
 }
 
 function fail(err: unknown): ActionState {
+  unstable_rethrow(err);
   if (err instanceof ProfileError) return { error: err.message };
   console.error(err);
   return { error: "Something went wrong. Please try again." };
 }
 
 export async function createProfileAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  await requireSession();
   let profile: Profile;
   try {
     const by = birthYear(fd);
@@ -57,6 +60,7 @@ export async function createProfileAction(_: ActionState, fd: FormData): Promise
 }
 
 export async function updateProfileAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  await requireSession();
   try {
     const p = updateProfile(str(fd, "id"), { name: str(fd, "name"), color: color(fd), birthYear: birthYear(fd) });
     revalidatePath("/", "layout");
@@ -67,11 +71,13 @@ export async function updateProfileAction(_: ActionState, fd: FormData): Promise
 }
 
 export async function switchProfileAction(fd: FormData) {
+  await requireSession();
   await activate(str(fd, "id"));
   revalidatePath("/", "layout");
 }
 
 export async function duplicateProfileAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  await requireSession();
   try {
     const p = await duplicateProfile(str(fd, "id"), str(fd, "name"));
     revalidatePath("/", "layout");
@@ -82,6 +88,7 @@ export async function duplicateProfileAction(_: ActionState, fd: FormData): Prom
 }
 
 export async function deleteProfileAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  await requireSession();
   try {
     if (str(fd, "confirm") !== str(fd, "name")) return { error: "Type the profile name exactly to confirm." };
     const { profile } = await deleteProfile(str(fd, "id"));
@@ -95,11 +102,13 @@ export async function deleteProfileAction(_: ActionState, fd: FormData): Promise
 }
 
 export async function restoreProfileAction(fd: FormData) {
+  await requireSession();
   restoreDeletedProfile(str(fd, "trashId"));
   revalidatePath("/", "layout");
 }
 
 export async function purgeProfileAction(fd: FormData) {
+  await requireSession();
   purgeDeletedProfile(str(fd, "trashId"));
   revalidatePath("/", "layout");
 }

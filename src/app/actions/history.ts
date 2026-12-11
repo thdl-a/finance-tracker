@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { revertBatch, undoRedoTargets, type RevertConflict } from "@/db/history";
 import { createRestorePoint, deleteRestorePoint, restoreFromPoint } from "@/profiles";
 import { requireProfile } from "@/server/profile-context";
+import { requireSession } from "@/server/auth";
 
 export type RevertState = { ok?: string; error?: string; conflicts?: RevertConflict[]; batchId?: number } | undefined;
 
@@ -29,10 +30,12 @@ async function undoOrRedo(which: "undo" | "redo") {
 }
 
 export async function undoLatestAction() {
+  await requireSession();
   await undoOrRedo("undo");
 }
 
 export async function redoLatestAction() {
+  await requireSession();
   await undoOrRedo("redo");
 }
 

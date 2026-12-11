@@ -76,7 +76,7 @@ npm run seed:demo            # PowerShell: same command
 ### Settings (`.env.local`)
 | Variable | Purpose |
 | --- | --- |
-| `DATA_DIR` | Root folder for all personal data (profile registry, profile databases, restore points, trash, FX cache). Defaults to `./data`. Point it at a OneDrive/iCloud/Dropbox folder to sync. `.env.example` still lists the older `DATABASE_URL` settings, which are no longer read. |
+| `DATA_DIR` | Root folder for all personal data (profile registry, profile databases, restore points, trash, FX cache). Defaults to `./data`. Keep it out of cloud-synced folders while the app is running (see the IT guide). |
 | `ANTHROPIC_API_KEY` | Optional. Enables the AI card lookup. Without it the rest of the app works and the lookup says to add the key. |
 | `ANTHROPIC_LOOKUP_MODEL` | Optional. Overrides the model used for card lookup (for lower cost). |
 | `FX_PROVIDER` | Optional. `frankfurter` (default, no key) or `openexchangerates`. |

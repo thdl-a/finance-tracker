@@ -5,6 +5,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Currency, RatePoint, RateQuote, RateStore } from "./types";
+import { withFileRetry } from "@/profiles/fs-retry";
 
 interface FileShape {
   version: 1;
@@ -35,7 +36,7 @@ export function createFileRateStore(file: string): RateStore {
     mkdirSync(path.dirname(file), { recursive: true });
     const tmp = `${file}.${process.pid}.tmp`;
     writeFileSync(tmp, JSON.stringify(data));
-    renameSync(tmp, file);
+    withFileRetry(() => renameSync(tmp, file)); // Windows: antivirus may hold the file for a moment
   };
   const put = (data: FileShape, c: Currency, date: string, rate: number) => {
     (data.history[c] ??= {})[date] = rate;

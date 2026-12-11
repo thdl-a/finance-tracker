@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { unstable_rethrow } from "next/navigation";
 import { z } from "zod";
 import { ImportConfigError, getPreset, type ColumnMapping } from "@/importers";
 import {
@@ -82,6 +83,8 @@ export type PreviewActionResult =
 export type CommitActionResult = { ok: true; outcome: ImportOutcome } | { ok: false; error: string };
 
 function describe(err: unknown): string {
+  // A redirect (e.g. to sign-in) is not an error to show: let Next.js handle it.
+  unstable_rethrow(err);
   if (err instanceof ImportServiceError || err instanceof ImportConfigError) return err.message;
   if (err instanceof z.ZodError) return err.issues[0]?.message ?? "Invalid request.";
   console.error("CSV import failed", err);

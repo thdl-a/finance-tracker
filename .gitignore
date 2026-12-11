@@ -64,3 +64,6 @@ next-env.d.ts
 # Claude Code local state
 /.claude/worktrees/
 /.claude/settings.local.json
+
+# Personal strings the pre-push hook must keep out of the public repo (scripts/check-private.ts)
+/.private-strings
