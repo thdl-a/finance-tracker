@@ -24,7 +24,7 @@ export interface CsvPreset {
 }
 
 /** Card-side payment descriptions ("AUTOMATIC PAYMENT - THANK YOU", "DIRECTPAY FULL BALANCE"...). */
-const CARD_PAYMENT_PATTERNS = [
+export const CARD_PAYMENT_PATTERNS = [
   String.raw`^(?:automatic|auto|online|mobile|internet|electronic)\s+(?:payment|pmt|pymt)\b`,
   String.raw`\bautopay\b`,
   String.raw`\bdirect\s?pay\b`,
@@ -33,7 +33,7 @@ const CARD_PAYMENT_PATTERNS = [
 ];
 
 /** Bank-side payments to card issuers ("CHASE CREDIT CRD AUTOPAY", "AMEX EPAYMENT ACH PMT"...). */
-const CARD_ISSUER_PAYMENT_PATTERNS = [
+export const CARD_ISSUER_PAYMENT_PATTERNS = [
   String.raw`\bchase\s+credit\s+crd\b`,
   String.raw`\bamex\s+e-?payment\b`,
   String.raw`\bamerican\s+express\b.*\b(?:ach\s+pmt|payment|pymt)\b`,
