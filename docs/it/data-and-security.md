@@ -18,6 +18,7 @@ One folder (`DATA_DIR`, default `data/`) holds everything personal: the profile 
 ## What leaves the computer
 - **Exchange rates:** requests for public rates. No personal data.
 - **Card lookup (optional, needs your key):** the card name is sent to Anthropic. Results are drafts you approve.
+- **Backups (optional, home server):** encrypted with your backup passphrase before Google Drive syncs them. Without the passphrase they can't be read.
 - **Next.js usage statistics:** the framework collects anonymous statistics by default. Turn them off with `npx next telemetry disable`.
 
 ## Known gaps
@@ -27,4 +28,7 @@ One folder (`DATA_DIR`, default `data/`) holds everything personal: the profile 
 - **Package advisories:** `npm audit` reports 4 moderate findings (as of December 2026), from an old `esbuild` inside the database migration tool. It is a development tool, not part of the running app. `npm audit fix --force` would make breaking changes, so it hasn't been applied.
 
 ## Backups
-Copy the whole data folder while the app is closed, or point `DATA_DIR` at a backed-up folder. Saved copies live inside the same folder, so they are not a substitute for a backup if the disk is lost.
+Saved copies live inside the data folder, so they are not a substitute for a backup if the disk is lost.
+
+- **Home server:** set `BACKUP_DIR` and `BACKUP_PASSPHRASE` for an encrypted backup of every profile each night, into a folder Google Drive for desktop syncs. See [Run as a home server](home-server.md#backups). `npm run backup` makes one now on any computer.
+- **Otherwise:** copy the whole data folder while the app is closed.
