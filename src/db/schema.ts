@@ -703,7 +703,8 @@ export const syncSeen = sqliteTable(
 export const syncRuns = sqliteTable("sync_runs", {
   id: id(),
   provider: text("provider", { enum: ["simplefin"] }).notNull().default("simplefin"),
-  trigger: text("trigger", { enum: ["auto", "manual"] }).notNull(),
+  /** auto = the daily job; manual = Sync now; preview = the Bank sync page's preview (also one request). */
+  trigger: text("trigger", { enum: ["auto", "manual", "preview"] }).notNull(),
   startedAt: text("started_at").notNull(),
   finishedAt: text("finished_at"),
   ok: integer("ok", { mode: "boolean" }).notNull().default(false),

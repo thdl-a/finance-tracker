@@ -95,6 +95,21 @@ describe("Mark paid", () => {
     expect(await latest(db, checking.id)).toBe(300_000);
   });
 
+  it("a bank-synced balance after the day paid already includes the payment, and the message says so", async () => {
+    const { db, checking, card } = await setup();
+    await db.insert(balanceSnapshots).values({ accountId: checking.id, asOf: "2026-12-04", balanceCents: 260_000, source: "sync" });
+    // Same-day sync: it predates a payment marked that day, so the payment still comes off it.
+    await db.insert(balanceSnapshots).values({ accountId: card.accountId, asOf: TODAY, balanceCents: 50_000, source: "sync" });
+    const { message } = await recordPayment(db, { kind: "card", id: card.id, dueOn: "2026-12-15", paidOn: "2026-12-03", amountCents: 40_000, fromAccountId: checking.id });
+    expect(message).toContain("Checking wasn't changed: it uses your bank's newer balance from");
+    expect(await latest(db, checking.id)).toBe(260_000);
+    expect(await latest(db, card.accountId)).toBe(50_000); // the Dec 5 sync is after Dec 3, so kept
+
+    const today = await recordPayment(db, { kind: "card", id: card.id, dueOn: "2027-01-15", paidOn: TODAY, amountCents: 5_000, fromAccountId: null });
+    expect(today.message).not.toContain("wasn't changed");
+    expect(await latest(db, card.accountId)).toBe(45_000);
+  });
+
   it("paying next month's bill early marks that later date paid", async () => {
     const { db, checking } = await setup();
     const bill = (await addRecurring(db, { name: "Phone", kind: "bill", amountCents: 6_000, frequency: "monthly", nextChargeOn: "2026-12-10", paidWithAccountId: checking.id })).result;

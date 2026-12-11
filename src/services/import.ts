@@ -151,7 +151,7 @@ export function inspectImport(text: string): CsvInspection {
  * A row's category: your rule for that merchant, else the file's own category, else a guess from the
  * description (checking-account files have no category column). Transfers keep "other".
  */
-function categorizer(rules: Record<string, string>) {
+export function categorizer(rules: Record<string, string>) {
   return (t: ParsedTransaction): CategoryKey => {
     if (t.isTransfer) return t.category ?? "other";
     const rule = rules[merchantKey(t.merchant || t.description)];
