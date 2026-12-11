@@ -75,6 +75,7 @@ Open `https://your-pc.your-tailnet.ts.net` on your phone. Sign in with "Remember
 - [ ] **Restart the PC and don't sign in.** After a couple of minutes the phone can still open it.
 - [ ] On the PC itself, `http://127.0.0.1:3000` also works (with the passcode); any other name for the PC, such as its LAN IP, shows "This address isn't allowed".
 - [ ] Backups are set up and you have restored one as a test (next section).
+- [ ] If you use bank sync: balances match your bank apps after the first sync, and the next morning's sync shows on the Bank sync page.
 
 ## Backups
 Every night the app saves an encrypted copy of every profile into a folder that Google Drive for desktop syncs, so your data survives losing the PC.
@@ -119,6 +120,25 @@ The same digest for each profile means the same data. Anything changed since the
 **To bring data back for real** (new PC, lost disk): install as above, restore into a new folder, set `DATA_DIR` in `C:\Finance\shared\.env.local` to that folder, copy the settings into the release folder (as in step 6), set the passcode again (`npm run passcode`) and restart the app.
 
 **Changing the passphrase:** new backups use the new one; older backups still need the old one. Keep the old one in your password manager for a year, until those have been deleted.
+
+## Bank sync
+SimpleFIN Bridge brings in balances and transactions once a day. Set it up on the home server only: SimpleFIN allows about 24 requests a day per connection, and a second computer syncing would use them up and add the same data twice.
+
+1. **SimpleFIN:** sign up at bridge.simplefin.org (about $15 a year), connect your banks there, then under *Apps* create a new connection and copy its setup token. A setup token works once.
+2. **In the app:** *Bank sync* in the sidebar › paste the token › *Connect*.
+3. **Match accounts:** for each bank account, choose which of your accounts it feeds, or *Don't sync*. Leave *Transactions from* blank to start the day after your last CSV import, so nothing is counted twice.
+4. **Preview**, and check against your bank's app: balances (a card shows what you owe as a positive number), and spending as positive amounts. If a card or account shows the wrong way round, tick *Flip signs* and preview again. If transactions look wrong, untick *Bring in transactions* for that account: its balance still syncs.
+5. **Save and sync.** The first sync is one entry in *History*, and can be undone there.
+6. **Every day:** add to `C:\Finance\shared\.env.local`, then restart the app:
+   ```
+   SIMPLEFIN_AUTO_SYNC=on
+   SIMPLEFIN_SYNC_HOUR=7
+   ```
+   The server log has a `[bank-sync]` line for each sync. *Sync now* on the Bank sync page works at most once an hour.
+
+- **The access key** is kept in `DATA_DIR\profiles\<id>\simplefin.json`, readable only by your account. It isn't in backups: after restoring onto a new PC, create a new setup token and connect again.
+- **To stop:** *Disconnect* on the Bank sync page, and remove the app's connection at bridge.simplefin.org.
+- **If a bank needs you to sign in again,** SimpleFIN's message shows on the Bank sync page. Fix it at bridge.simplefin.org.
 
 ## Day to day
 | Task | How |
