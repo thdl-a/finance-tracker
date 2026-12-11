@@ -6,6 +6,7 @@ Run the app on an always-on Windows PC and open it from your phone and laptop, p
 - **Signed in:** a passcode is required on every device.
 - **Always on:** a startup task runs it whether or not you're signed in to Windows, and restarts it if it stops.
 - **Safe updates:** you push from your laptop and the PC deploys within 10 minutes. Before a deploy it copies every database aside, and it rolls back if the new version doesn't start.
+- **Backed up:** every night, encrypted, into a folder Google Drive for desktop syncs.
 
 Placeholders below: `your-pc` is the PC's name in Tailscale, `your-tailnet` your tailnet's name, `you` your Windows user name.
 
@@ -73,6 +74,51 @@ Open `https://your-pc.your-tailnet.ts.net` on your phone. Sign in with "Remember
 - [ ] On your phone's mobile data, with Wi-Fi off, it still loads.
 - [ ] **Restart the PC and don't sign in.** After a couple of minutes the phone can still open it.
 - [ ] On the PC itself, `http://127.0.0.1:3000` also works (with the passcode); any other name for the PC, such as its LAN IP, shows "This address isn't allowed".
+- [ ] Backups are set up and you have restored one as a test (next section).
+
+## Backups
+Every night the app saves an encrypted copy of every profile into a folder that Google Drive for desktop syncs, so your data survives losing the PC.
+
+- **What's in it:** the profile list and each profile's database. Not the passcode (set it again after a restore), bank-sync secrets or restore points.
+- **Encrypted:** with your backup passphrase (AES-256-GCM, key from scrypt). Google, or anyone who gets the file, can't read it. **Neither can you without the passphrase:** there is no reset.
+- **Checked:** each backup is read back, decrypted and compared with the data before it counts as done. A failed one is deleted and retried an hour later.
+- **When:** after `BACKUP_HOUR` (default 2, that is 2 a.m.) each night. If the PC was off or the app stopped, it runs once the app is back (within a minute of the first request).
+- **Kept:** the 30 newest, plus the newest of each of the last 12 months. Older ones are deleted.
+
+### Set up
+1. **Make a folder outside `DATA_DIR`**, e.g. `C:\Users\you\FinanceBackups`. The app refuses a folder inside `DATA_DIR`. Never sync `DATA_DIR` itself.
+2. **Sync it:** in Google Drive for desktop, open Settings › Preferences › *My Computer* › *Add folder*, choose `C:\Users\you\FinanceBackups` and pick *Sync with Google Drive*. It shows up on drive.google.com under *Computers*.
+3. **Choose a passphrase** and save it in your password manager **first**: 12 or more characters, for example five random words. Don't use `#`, `$`, quotes or backslashes (settings files would change them).
+4. **Settings:** add to `C:\Finance\shared\.env.local`:
+   ```
+   BACKUP_DIR=C:\Users\you\FinanceBackups
+   BACKUP_PASSPHRASE=your five random words here
+   BACKUP_HOUR=2
+   ```
+5. **Restart the app** so it reads them: `Stop-ScheduledTask "Finance server"; Start-ScheduledTask "Finance server"`.
+6. **Back up once now** and check it. The release folder has its own copy of the settings, refreshed at each deploy, so copy them in first:
+   ```powershell
+   cd C:\Finance\releases\$(Get-Content C:\Finance\current.txt)
+   Copy-Item C:\Finance\shared\.env.local .env.local -Force
+   npm run backup
+   ```
+   It prints the file name and a fingerprint (digest) per profile. *History & saved copies* in the app shows the last backup, or what went wrong. The server log `app-*.out.log` has a `[backup]` line for each one.
+
+### Restore
+Test this once now, so you know the passphrase works. In the release folder (as above; a backup restores on the same app version or a newer one):
+```powershell
+npm run backup:restore -- C:\Users\you\FinanceBackups\finance-backup-YYYY-MM-DD_HHmmss.fbk C:\Users\you\FinanceRestore
+```
+It asks for the passphrase (or uses `BACKUP_PASSPHRASE` from the settings), writes only into a new or empty folder (never into `DATA_DIR`), and checks every file against the backup. Then compare the copy with the live data:
+```powershell
+npm run profile -- fingerprint
+$env:DATA_DIR = "C:\Users\you\FinanceRestore"; npm run profile -- fingerprint; Remove-Item Env:DATA_DIR
+```
+The same digest for each profile means the same data. Anything changed since the backup changes the digest too, so for this test restore the backup you just made. Then delete the test folder (`Remove-Item -Recurse C:\Users\you\FinanceRestore`): it isn't encrypted.
+
+**To bring data back for real** (new PC, lost disk): install as above, restore into a new folder, set `DATA_DIR` in `C:\Finance\shared\.env.local` to that folder, copy the settings into the release folder (as in step 6), set the passcode again (`npm run passcode`) and restart the app.
+
+**Changing the passphrase:** new backups use the new one; older backups still need the old one. Keep the old one in your password manager for a year, until those have been deleted.
 
 ## Day to day
 | Task | How |
@@ -82,6 +128,7 @@ Open `https://your-pc.your-tailnet.ts.net` on your phone. Sign in with "Remember
 | Deploy now | `powershell -ExecutionPolicy Bypass -File C:\Finance\repo\scripts\windows\deploy.ps1` |
 | Restart the app | `Stop-ScheduledTask "Finance server"; Start-ScheduledTask "Finance server"` |
 | Change the passcode | In the current release folder: `npm run passcode` (signs out every device) |
+| Back up now | In the current release folder: `npm run backup`. The last nightly backup is shown on *History & saved copies*. |
 | Undo a bad update | Deploys roll back on their own if the new version doesn't start. Otherwise, the database copies from before each deploy are in `DATA_DIR\deploy-backups\`, and `npm run profile -- snapshots <id>` lists restore points. |
 
 ## How a deploy works

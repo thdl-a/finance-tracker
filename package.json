@@ -17,6 +17,8 @@
     "seed:demo": "tsx src/db/seed-demo.ts",
     "screenshots": "tsx scripts/screenshots.ts",
     "profile": "tsx src/profiles/cli.ts",
+    "backup": "tsx src/backup/cli.ts",
+    "backup:restore": "tsx src/backup/cli.ts restore",
     "passcode": "tsx src/auth/cli.ts",
     "deploy": "tsx scripts/deploy.ts"
   },

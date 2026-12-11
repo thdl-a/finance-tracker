@@ -37,5 +37,5 @@ The app runs one of two ways:
 - **Package advisories:** `npm audit` reports 4 moderate findings (as of December 2026), from an old `esbuild` inside the database migration tool. It's a development tool, not part of the running app. `npm audit fix --force` would make breaking changes, so it hasn't been applied.
 
 ## Backups
-- **Home server:** encrypted nightly backups, each checked by restoring it right after writing it. See [Backups](home-server.md#backups).
-- **On your computer:** copy the whole data folder while the app is closed. Saved copies (restore points) live inside the same folder, so they don't replace a backup if the disk is lost.
+- **Home server:** set `BACKUP_DIR` and `BACKUP_PASSPHRASE` for an encrypted backup of every profile each night, into a folder Google Drive for desktop syncs. Each one is checked by restoring it right after writing it. See [Run as a home server](home-server.md#backups). `npm run backup` makes one now on any computer.
+- **Otherwise:** copy the whole data folder while the app is closed. Saved copies (restore points) live inside the same folder, so they don't replace a backup if the disk is lost.
