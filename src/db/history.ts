@@ -22,8 +22,11 @@ type Row = Record<string, unknown>;
 type Tx = Parameters<Parameters<DB["transaction"]>[0]>[0];
 type Exec = DB | Tx;
 
-/** Tables that are not user data and are never recorded. */
-const UNTRACKED = new Set(["change_batches", "change_log", "fx_rates"]);
+/**
+ * Tables that are not user data and are never recorded. The bank-sync ledgers are here so undoing a
+ * sync can't erase the record of what was already brought in (which would bring it all back).
+ */
+const UNTRACKED = new Set(["change_batches", "change_log", "fx_rates", "sync_seen", "sync_runs"]);
 
 interface TableInfo {
   name: string;
@@ -152,12 +155,12 @@ export async function recordChanges<T>(
   db: DB,
   label: string,
   fn: (rec: Recorder) => Promise<T>,
-  opts: { revertOfBatchId?: number } = {},
+  opts: { revertOfBatchId?: number; origin?: "user" | "sync" } = {},
 ): Promise<{ result: T; batchId: number }> {
   return db.transaction(async (tx) => {
     const [batch] = await tx
       .insert(changeBatches)
-      .values({ label, revertOfBatchId: opts.revertOfBatchId ?? null })
+      .values({ label, revertOfBatchId: opts.revertOfBatchId ?? null, origin: opts.origin ?? "user" })
       .returning({ id: changeBatches.id });
     const rec = new Recorder(tx, batch.id);
     const result = await fn(rec);
@@ -317,12 +320,15 @@ export async function undoRedoTargets(db: DB): Promise<{ undo?: BatchRow & { tit
     }
     return { root: cur, depth };
   };
-  const newestAction = all.find((b) => b.revertOfBatchId == null)?.id ?? 0;
+  // Bank-sync batches arrive on their own (e.g. at 7:00): the buttons act on your own changes only.
+  // A sync can still be undone from History.
+  const newestAction = all.find((b) => b.revertOfBatchId == null && b.origin !== "sync")?.id ?? 0;
   let undo: (BatchRow & { title: string }) | undefined;
   let redo: (BatchRow & { title: string }) | undefined;
   for (const tip of all) {
     if (tip.revertedByBatchId != null) continue;
     const { root, depth } = rootOf(tip);
+    if (root.origin === "sync") continue;
     if (depth % 2 === 0) undo ??= { ...tip, title: root.label };
     else if (tip.id > newestAction) redo ??= { ...tip, title: root.label };
     if (undo && redo) break;

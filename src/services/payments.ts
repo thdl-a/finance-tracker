@@ -42,19 +42,21 @@ async function latestSnapshot(db: Recorder["db"], accountId: number, entered = f
   return row ?? null;
 }
 
-type Moved = { name: string; balanceCents: number } | { name: string; skippedNewer: string } | null;
+type Moved = { name: string; balanceCents: number } | { name: string; skippedNewer: string; fromBank: boolean } | null;
 
 /**
  * Change an account's balance from its latest one, as of the day paid (or the latest balance's date, if
  * later, so it stays the latest). Left alone when no balance was ever entered, or when the user entered
  * one after the day paid: that one already includes this payment. Balances written for other payments
- * don't count as entered, so payments marked in any order all come off.
+ * don't count as entered, so payments marked in any order all come off. A balance from bank sync counts
+ * as entered: one dated after the day paid is the bank's own newer figure; one from the same day (e.g.
+ * this morning's sync) predates the payment, so the payment still comes off it.
  */
 async function move(rec: Recorder, paymentId: number, account: { id: number; name: string }, paidOn: string, next: (balanceCents: number) => number): Promise<Moved> {
   const snap = await latestSnapshot(rec.db, account.id);
   if (!snap) return null;
   const entered = await latestSnapshot(rec.db, account.id, true);
-  if (entered && entered.asOf > paidOn) return { name: account.name, skippedNewer: entered.asOf };
+  if (entered && entered.asOf > paidOn) return { name: account.name, skippedNewer: entered.asOf, fromBank: entered.source === "sync" };
   const balanceCents = next(snap.balanceCents);
   if (balanceCents !== snap.balanceCents) await rec.insert(balanceSnapshots, { accountId: account.id, asOf: snap.asOf > paidOn ? snap.asOf : paidOn, balanceCents, paymentId });
   return { name: account.name, balanceCents };
@@ -123,6 +125,7 @@ export async function recordPayment(db: DB, input: PaymentInput): Promise<{ batc
   ] as const) {
     if (!m) continue;
     if ("balanceCents" in m) parts.push(`${m.name} ${what} ${formatMoney(what === "now owes" ? Math.max(0, m.balanceCents) : m.balanceCents)}.`);
+    else if (m.fromBank) parts.push(`${m.name} wasn't changed: it uses your bank's newer balance from ${formatDate(m.skippedNewer)}.`);
     else parts.push(`${m.name} wasn't changed: the balance you entered on ${formatDate(m.skippedNewer)} is newer.`);
   }
   return { batchId, message: parts.join(" ") };

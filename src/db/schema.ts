@@ -10,7 +10,7 @@
  *  - Card data is limited to issuer/product/network/last4. Never full PANs or CVVs.
  */
 import { sql } from "drizzle-orm";
-import { index, integer, real, sqliteTable, text, uniqueIndex, type AnySQLiteColumn } from "drizzle-orm/sqlite-core";
+import { index, integer, primaryKey, real, sqliteTable, text, uniqueIndex, type AnySQLiteColumn } from "drizzle-orm/sqlite-core";
 
 const id = () => integer("id").primaryKey({ autoIncrement: true });
 const createdAt = () =>
@@ -72,6 +72,8 @@ export const balanceSnapshots = sqliteTable(
     statementBalanceCents: integer("statement_balance_cents"),
     /** Set when the app wrote this balance for a payment marked paid (not one the user entered). */
     paymentId: integer("payment_id").references((): AnySQLiteColumn => payments.id, { onDelete: "set null" }),
+    /** "sync" when bank sync (SimpleFIN) wrote it; null when you entered it or Mark paid did (see paymentId). */
+    source: text("source", { enum: ["sync"] }),
     createdAt: createdAt(),
   },
   (t) => [index("balance_snapshots_account_date").on(t.accountId, t.asOf)],
@@ -479,7 +481,7 @@ export const transactions = sqliteTable(
     /** Card payments / account transfers: kept for reconciliation, excluded from spending. */
     isTransfer: integer("is_transfer", { mode: "boolean" }).notNull().default(false),
     accountId: integer("account_id").references(() => accounts.id, { onDelete: "set null" }),
-    source: text("source", { enum: ["manual", "csv", "plaid"] }).notNull().default("manual"),
+    source: text("source", { enum: ["manual", "csv", "plaid", "simplefin"] }).notNull().default("manual"),
     /** Provider id (Plaid) or content hash (CSV) for de-duplication. */
     externalId: text("external_id"),
     notes: text("notes"),
@@ -530,6 +532,8 @@ export const changeBatches = sqliteTable("change_batches", {
   revertedByBatchId: integer("reverted_by_batch_id"),
   /** Set on a revert batch, pointing at the batch it reverted. */
   revertOfBatchId: integer("revert_of_batch_id"),
+  /** "sync" for bank-sync batches: the sidebar Undo skips them (they can still be undone from History). */
+  origin: text("origin", { enum: ["user", "sync"] }).notNull().default("user"),
 });
 
 export const changeLog = sqliteTable(
@@ -651,4 +655,61 @@ export const creditScores = sqliteTable("credit_scores", {
   model: text("model", { enum: SCORE_MODELS }),
   /** Where it was checked, e.g. "Discover Scorecard". */
   source: text("source"),
+});
+
+// ---------------------------------------------------------------- bank sync (SimpleFIN)
+// The access secret is NOT here: it lives in DATA_DIR/profiles/<id>/simplefin.json, outside the
+// database, its history and its backups.
+
+/** Which bank account (SimpleFIN's id) feeds which of your accounts, and how. */
+export const syncLinks = sqliteTable(
+  "sync_links",
+  {
+    id: id(),
+    accountId: integer("account_id")
+      .notNull()
+      .references(() => accounts.id, { onDelete: "cascade" }),
+    provider: text("provider", { enum: ["simplefin"] }).notNull().default("simplefin"),
+    remoteAccountId: text("remote_account_id").notNull(),
+    remoteName: text("remote_name").notNull(),
+    remoteOrg: text("remote_org"),
+    /** Flip the bank's signs (set if the preview showed money owed or spent the wrong way round). */
+    flipSign: integer("flip_sign", { mode: "boolean" }).notNull().default(false),
+    /** Bring in transactions too (only for checking, savings, HYSA and cards); else balances only. */
+    syncTransactions: integer("sync_transactions", { mode: "boolean" }).notNull().default(true),
+    /** First day of transactions to bring in (the day after the last CSV import, so nothing doubles). */
+    transactionsFrom: text("transactions_from"),
+    lastSyncedAt: text("last_synced_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("sync_links_account").on(t.accountId), uniqueIndex("sync_links_remote").on(t.provider, t.remoteAccountId)],
+);
+
+/**
+ * Every transaction id bank sync has brought in, kept even if the transaction is later deleted or its
+ * sync undone, so it never comes back. Not part of undo history.
+ */
+export const syncSeen = sqliteTable(
+  "sync_seen",
+  {
+    provider: text("provider", { enum: ["simplefin"] }).notNull(),
+    externalId: text("external_id").notNull(),
+    seenAt: text("seen_at").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.provider, t.externalId] })],
+);
+
+/** One row per sync attempt: when, how it went, and SimpleFIN's own messages. Not part of undo history. */
+export const syncRuns = sqliteTable("sync_runs", {
+  id: id(),
+  provider: text("provider", { enum: ["simplefin"] }).notNull().default("simplefin"),
+  trigger: text("trigger", { enum: ["auto", "manual"] }).notNull(),
+  startedAt: text("started_at").notNull(),
+  finishedAt: text("finished_at"),
+  ok: integer("ok", { mode: "boolean" }).notNull().default(false),
+  transactionsAdded: integer("transactions_added").notNull().default(0),
+  balancesAdded: integer("balances_added").notNull().default(0),
+  /** Messages from SimpleFIN or the sync, as a JSON array of strings. */
+  messages: text("messages", { mode: "json" }).$type<string[]>(),
+  batchId: integer("batch_id"),
 });

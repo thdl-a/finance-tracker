@@ -3,7 +3,7 @@ import { and, eq, gte, lt } from "drizzle-orm";
 import { z } from "zod";
 import type { DB } from "@/db/client";
 import { recordChanges } from "@/db/history";
-import { debitSpending } from "./spending-analysis";
+import { debitSpending, IMPORTED_SOURCES } from "./spending-analysis";
 import { accounts, appSettings, cardPromotions, categoryBudgets, incomeChanges, incomeSources, paycheckAdjustments, transactions, yearlyLimits } from "@/db/schema";
 import { openIraTaxYears } from "@/core/retirement";
 import { containsWord, setAside } from "@/core/bills";
@@ -183,7 +183,7 @@ export async function estimateSpending(
   };
   const byMonth = new Map<string, number>();
   for (const r of rows) {
-    if (r.cents <= 0 || isBill(r) || (r.source === "csv" && r.accountId != null && debitIds.has(r.accountId))) continue;
+    if (r.cents <= 0 || isBill(r) || ((IMPORTED_SOURCES as string[]).includes(r.source) && r.accountId != null && debitIds.has(r.accountId))) continue;
     const m = r.date.slice(0, 7);
     byMonth.set(m, (byMonth.get(m) ?? 0) + r.cents);
   }

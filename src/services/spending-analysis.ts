@@ -3,7 +3,7 @@
  * transactions, with the choices you make on the Debit spending tab (merchant rules, one-offs, your own
  * amounts). Choices live in app_settings as JSON, and every change can be undone.
  */
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import type { DB } from "@/db/client";
 import { recordChanges } from "@/db/history";
 import { accounts, appSettings, housing, loans, recurringExpenses, transactions } from "@/db/schema";
@@ -18,6 +18,9 @@ const OVERRIDES_KEY = "spending.planOverrides";
 
 /** Account types a debit card spends from. */
 export const DEBIT_TYPES = ["checking"] as const;
+
+/** Transactions brought in from the bank (a CSV file or bank sync), as opposed to typed in. */
+export const IMPORTED_SOURCES: ("csv" | "simplefin")[] = ["csv", "simplefin"];
 
 type Json = Record<string, unknown>;
 
@@ -48,7 +51,7 @@ const loadOverrides = (db: DB) => loadJson<Record<string, Record<string, number>
  */
 export async function debitAccounts(db: DB) {
   const rows = await db.select().from(accounts).where(and(eq(accounts.type, "checking"), eq(accounts.archived, false))).orderBy(asc(accounts.name));
-  const txns = await db.select({ accountId: transactions.accountId }).from(transactions).where(eq(transactions.source, "csv"));
+  const txns = await db.select({ accountId: transactions.accountId }).from(transactions).where(inArray(transactions.source, IMPORTED_SOURCES));
   const count = new Map<number, number>();
   for (const t of txns) if (t.accountId != null) count.set(t.accountId, (count.get(t.accountId) ?? 0) + 1);
   return rows.map((a) => ({ id: a.id, name: a.name, txnCount: count.get(a.id) ?? 0 })).sort((a, b) => b.txnCount - a.txnCount);
@@ -84,7 +87,7 @@ export async function loadDebitAnalysis(db: DB, accountId?: number | null, today
 
 async function analyzeAccount(db: DB, accountId: number, today: ISODate): Promise<SpendingAnalysis> {
   const [rows, leaveOut, merchantRules, oneOffs, overrides] = await Promise.all([
-    db.select().from(transactions).where(and(eq(transactions.accountId, accountId), eq(transactions.source, "csv"))),
+    db.select().from(transactions).where(and(eq(transactions.accountId, accountId), inArray(transactions.source, IMPORTED_SOURCES))),
     paymentsToLeaveOut(db),
     loadMerchantRules(db),
     loadOneOffs(db),
