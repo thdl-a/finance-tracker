@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { formatDate } from "@/core/dates";
+import { formatDate, formatMonth } from "@/core/dates";
 import { formatMoney, formatPct } from "@/core/money";
 import { STARTER_EMERGENCY_MONTHS, type Plan } from "@/core/plan";
 import type { loadSetAside } from "@/services/plan";
@@ -77,17 +77,36 @@ export function HowItDecides({ plan }: { plan: Plan }) {
   );
 }
 
+/** Said when some months get an extra paycheck, so a normal month is less than the yearly average. */
+function paycheckHint(plan: Plan): string | undefined {
+  return plan.typicalMonthIncomeCents < plan.monthlyIncomeCents ? "Not counting months with an extra payday" : undefined;
+}
+
+/** "April 2027 and October 2027 have an extra payday: $2,000.00 more each." */
+function extraMonthsText(months: Plan["extraPaydayMonths"]): string {
+  const names = months.map((m) => formatMonth(m.month));
+  const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+  const same = months.every((m) => m.extraCents === months[0].extraCents);
+  const amounts = same ? `${formatMoney(months[0].extraCents)} more${months.length > 1 ? " each" : ""}` : months.map((m) => `${formatMoney(m.extraCents)} in ${formatMonth(m.month)}`).join(", ");
+  return `${list} ${months.length === 1 ? "has" : "have"} an extra payday: ${amounts}.`;
+}
+
 export function MonthlyNumbers({ plan, aside }: { plan: Plan; aside: Awaited<ReturnType<typeof loadSetAside>> }) {
   return (
     <Card title="Your monthly numbers">
       <dl className="grid gap-x-8 gap-y-2 text-sm sm:grid-cols-2">
-        <Row label="Take-home pay" value={formatMoney(plan.monthlyIncomeCents)} />
+        <Row label="Take-home pay in a normal month" value={formatMoney(plan.typicalMonthIncomeCents)} hint={paycheckHint(plan)} />
         <Row label="Bills & subscriptions" value={formatMoney(plan.expenseParts.billsCents)} />
         <Row label={plan.spending.label ?? "Everyday spending"} value={formatMoney(plan.expenseParts.spendingCents)} hint={plan.spending.detail} />
         <Row label="Minimum payments on debts" value={formatMoney(plan.expenseParts.minimumsCents)} />
         <Row label="Monthly expenses" value={formatMoney(plan.monthlyExpensesCents)} strong />
-        <Row label="Left over" value={formatMoney(plan.monthlyIncomeCents - plan.monthlyExpensesCents)} strong />
+        <Row label="Left over in a normal month" value={formatMoney(plan.typicalMonthIncomeCents - plan.monthlyExpensesCents)} strong />
       </dl>
+      {plan.extraPaydayMonths.length > 0 && (
+        <p className="mt-4 text-sm text-slate-700 dark:text-slate-300">
+          {extraMonthsText(plan.extraPaydayMonths)} The plan sends it to your next step.
+        </p>
+      )}
       {aside.count > 0 && (
         <p className="mt-4 text-sm text-slate-700 dark:text-slate-300">
           Save {formatMoney(aside.monthlyCents)} a month for yearly and quarterly bills

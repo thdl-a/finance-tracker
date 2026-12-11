@@ -288,7 +288,12 @@ export interface PlanPeriod {
 export interface Plan {
   view: PlanView;
   settings: PlanSettings;
+  /** Take-home averaged over a year (26 biweekly paychecks ÷ 12): what costs are spread over. */
   monthlyIncomeCents: number;
+  /** Take-home in a normal month: 4 weekly or 2 biweekly paychecks, without the months that get an extra one. */
+  typicalMonthIncomeCents: number;
+  /** In the next 12 full months: the months with more paydays than normal, and how much more comes in. */
+  extraPaydayMonths: { month: string; extraCents: number }[];
   monthlyExpensesCents: number;
   expenseParts: { billsCents: number; spendingCents: number; minimumsCents: number };
   spending: PlanInput["spending"];
@@ -408,6 +413,34 @@ export function duesBetween(items: PlanScheduled[], from: ISODate, to: ISODate):
 }
 
 const firstOfMonth = (d: ISODate) => `${d.slice(0, 7)}-01`;
+
+/** Paydays in a normal month, for pay that some months get more of (weekly: 4, some months 5). */
+const TYPICAL_PAYDAYS: Partial<Record<Frequency, number>> = { weekly: 4, biweekly: 2, semimonthly: 2, monthly: 1 };
+
+/** The next 12 full months with more paydays than normal (by scheduled payday), and the extra each brings. */
+function extraPaydays(income: PlanIncome[], today: ISODate): { month: string; extraCents: number }[] {
+  const from = nextMonth(firstOfMonth(today));
+  const extra = new Map<string, number>();
+  for (const i of income) {
+    const normal = TYPICAL_PAYDAYS[i.payFrequency];
+    if (normal == null) continue;
+    const byMonth = new Map<string, { n: number; cents: number[] }>();
+    // By the scheduled payday: a payday on the 1st that falls on a weekend arrives the month before, but isn't an extra one.
+    for (const part of payEvents([i], from, addMonths(from, 12)).flatMap((e) => e.parts)) {
+      const m = part.scheduled.slice(0, 7);
+      if (m < from.slice(0, 7)) continue;
+      const x = byMonth.get(m) ?? { n: 0, cents: [] };
+      x.n++;
+      x.cents.push(part.regularCents);
+      byMonth.set(m, x);
+    }
+    for (const [m, x] of byMonth) {
+      if (x.n <= normal) continue;
+      extra.set(m, (extra.get(m) ?? 0) + x.cents.slice(normal).reduce((a, b) => a + b, 0));
+    }
+  }
+  return [...extra.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([month, extraCents]) => ({ month, extraCents }));
+}
 const nextMonth = (d: ISODate) => {
   const [y, m] = d.split("-").map(Number);
   return m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, "0")}-01`;
@@ -584,6 +617,8 @@ export function buildPlan(input: PlanInput, view: PlanView, count = 6): Plan {
   const { settings, today } = input;
   const notes = [...(input.notes ?? [])];
   const monthlyIncomeCents = input.income.reduce((s, i) => s + monthlyEquivalent(regularNetOn(i, today), i.payFrequency), 0);
+  const typicalMonthIncomeCents = input.income.reduce((s, i) => s + (TYPICAL_PAYDAYS[i.payFrequency] != null ? regularNetOn(i, today) * TYPICAL_PAYDAYS[i.payFrequency]! : monthlyEquivalent(regularNetOn(i, today), i.payFrequency)), 0);
+  const extraPaydayMonths = extraPaydays(input.income, today);
   // Bills paid from the bank, plus those on cards paid in full (they come back as the card payment).
   // Bills on a card you pay the minimum on only add to its balance; the minimum is what you pay.
   const billsCents = input.bills.filter((b) => !b.onCard || b.onCardPaidInFull).reduce((s, b) => s + monthlyEquivalent(b.amountCents, b.frequency), 0);
@@ -1028,6 +1063,8 @@ export function buildPlan(input: PlanInput, view: PlanView, count = 6): Plan {
     view,
     settings,
     monthlyIncomeCents,
+    typicalMonthIncomeCents,
+    extraPaydayMonths,
     monthlyExpensesCents,
     expenseParts: { billsCents, spendingCents, minimumsCents },
     spending: input.spending,

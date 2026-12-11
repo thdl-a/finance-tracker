@@ -292,3 +292,20 @@ describe("split paycheck", () => {
   });
 });
 
+
+describe("take-home in a normal month", () => {
+  it("counts 2 biweekly paychecks, and lists the months with a third one in the next year", () => {
+    const plan = buildPlan(base(), "paycheck"); // $2,000 every 2 weeks from Dec 11, 2026
+    expect(plan.monthlyIncomeCents).toBe(433_333); // 26 ÷ 12 paychecks: the yearly average
+    expect(plan.typicalMonthIncomeCents).toBe(400_000);
+    expect(plan.extraPaydayMonths).toEqual([
+      { month: "2027-04", extraCents: 200_000 }, // Apr 2, 16, 30
+      { month: "2027-10", extraCents: 200_000 }, // Oct 1, 15, 29
+    ]);
+  });
+  it("twice-a-month pay has no extra months", () => {
+    const plan = buildPlan(base({ income: [{ name: "Job", netPerPaycheckCents: 200_000, payFrequency: "semimonthly", nextPayday: "2026-12-15" }] }), "month");
+    expect(plan.typicalMonthIncomeCents).toBe(plan.monthlyIncomeCents);
+    expect(plan.extraPaydayMonths).toEqual([]);
+  });
+});
