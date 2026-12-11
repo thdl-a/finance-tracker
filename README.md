@@ -33,7 +33,7 @@ A local-first personal finance app that tells you **what to do with each paychec
 - **History.** Every save is one undoable entry; undo can itself be undone.
 
 ## How it works
-- **Local first.** There is no server-side account system and no cloud database. Each profile is one SQLite file under `DATA_DIR` (`<DATA_DIR>/profiles/<id>/finance.db`), plus a small `profiles.json` registry. The only outbound traffic is opt-in: exchange rates and the Claude card lookup.
+- **Local first.** There is no account system and no cloud database. Each profile is one SQLite file under `DATA_DIR` (`<DATA_DIR>/profiles/<id>/finance.db`), plus a small `profiles.json` registry. It runs on your computer, or on an always-on PC at home that your own devices reach privately over Tailscale ([home server guide](docs/it/home-server.md)). Outbound traffic is opt-in: exchange rates, the Claude card lookup, and SimpleFIN bank sync.
 - **Profile per SQLite file.** Switching profiles switches files; nothing is shared except the exchange-rate cache.
 - **Integer cents.** Money is stored and computed as integer cents. Rates are decimals; dates are ISO strings. Conversions round once, at the edge.
 - **Snapshots, not overwrites.** "Update balance" appends a dated `balance_snapshots` row. The current balance is the latest snapshot, so net-worth history, payoff dates and projections are all derived.
@@ -82,13 +82,15 @@ npm run seed:demo            # PowerShell: same command
 | `FX_PROVIDER` | Optional. `frankfurter` (default, no key) or `openexchangerates`. |
 | `FX_API_KEY` | Required only for `FX_PROVIDER=openexchangerates`. |
 
-### Syncing between machines
-Set `DATA_DIR` to the same synced folder (e.g. OneDrive) on both machines. SQLite is not designed for concurrent writers across a sync service, so **use one machine at a time**: close the app (stop `npm run dev`) and let the sync finish before opening it elsewhere. Restore points live in the same folder, so they sync too.
+### Using it from more than one device
+Run it as a [home server](docs/it/home-server.md): one always-on PC holds the data, and your phone and laptop open it over Tailscale, with a passcode. Don't put `DATA_DIR` in a synced folder (OneDrive, iCloud Drive, Dropbox): SQLite isn't built for a sync client copying a database that's open.
 
 ## Scripts
 | Script | What it does |
 | --- | --- |
 | `npm run dev` / `npm start` | Run the app (localhost only) |
+| `npm run passcode` | Set or change the sign-in passcode (`-- status`, `-- off`) |
+| `npm run deploy` | Home server: move `production` to a pushed, CI-green `main`; the PC deploys it |
 | `npm run build` | Production build |
 | `npm test` | Unit tests (Vitest) |
 | `npm run test:e2e` | End-to-end tests (Playwright) on a throwaway `DATA_DIR` |
@@ -128,9 +130,9 @@ docs/           architecture, decision records, IT guides, screenshots
 ## Privacy
 - Only issuer, product, network and the **last 4 digits** of a card are stored, never a full card number or CVV.
 - Personal data lives in `DATA_DIR` (default `data/`, which is gitignored; CI also scans for secrets). Use a throwaway `DATA_DIR` for experiments.
-- No financial data is sent anywhere. The optional card lookup sends the card name you typed to Anthropic, and FX fetches only public exchange rates. See [data and security](docs/it/data-and-security.md).
+- No financial data is sent anywhere by the app. The optional card lookup sends the card name you typed to Anthropic, FX fetches only public exchange rates, and optional SimpleFIN bank sync downloads (read-only) from SimpleFIN. See [data and security](docs/it/data-and-security.md).
 - Databases are plain SQLite files. There is no encryption yet (see roadmap); rely on disk encryption for now.
 
 ## Roadmap
-- Bank sync through Plaid, implemented behind the existing `Importer` interface (the transaction `source` already allows `plaid`).
+- From synced data: fill in card statement balances from the closing-day balance, and mark payments paid when they show up.
 - A passphrase lock that encrypts the database (the profile model and DB client already carry placeholders for this).

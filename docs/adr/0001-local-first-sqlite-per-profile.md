@@ -1,6 +1,6 @@
 # 0001. Local-first, one SQLite file per profile
 
-Status: accepted
+Status: accepted; partly superseded by [0010](0010-home-server-over-tailscale.md) (where it runs, and multi-machine use)
 
 ## Context
 The app holds highly personal financial data and is used by one person (and possibly a partner or a what-if scenario) on one or two machines, on macOS and Windows. A hosted backend would add accounts, hosting cost and a privacy liability with no benefit for this use case.
