@@ -61,7 +61,7 @@ export interface ImportResult {
 export interface Importer {
   id: string;
   label: string;
-  source: "csv" | "plaid";
+  source: "csv" | "plaid" | "simplefin";
 }
 
 /**
