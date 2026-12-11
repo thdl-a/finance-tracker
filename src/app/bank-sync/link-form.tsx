@@ -65,13 +65,14 @@ function RemoteRow({ index, remote, options }: { index: number; remote: RemoteAc
   const p = `r${index}`;
   const c = remote.choice;
   return (
-    <div className="grid gap-3 rounded-lg border border-slate-200 p-3 sm:grid-cols-[1fr_1fr] dark:border-slate-700">
+    <div role="group" aria-label={remote.name} className="grid gap-3 rounded-lg border border-slate-200 p-3 sm:grid-cols-[1fr_1fr] dark:border-slate-700">
       <input type="hidden" name={`${p}.remote`} value={remote.id} />
       <div>
         <div className="font-medium text-slate-900 dark:text-slate-100">{remote.name}</div>
         <div className="text-sm text-slate-600 dark:text-slate-400">
-          {[remote.org, remote.currency.toUpperCase() !== "USD" ? remote.currency : null].filter(Boolean).join(", ")}
-          {remote.remoteBalanceCents != null && <> {remote.org ? ", " : ""}SimpleFIN shows {formatMoney(remote.remoteBalanceCents)}</>}
+          {[remote.org, remote.currency.toUpperCase() !== "USD" ? remote.currency : null, remote.remoteBalanceCents != null ? `SimpleFIN shows ${formatMoney(remote.remoteBalanceCents)}` : null]
+            .filter(Boolean)
+            .join(", ")}
         </div>
       </div>
       <div className="grid gap-2">

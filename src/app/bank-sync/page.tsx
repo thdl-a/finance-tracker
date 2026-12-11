@@ -32,6 +32,7 @@ export default function BankSyncPage({ searchParams }: PageProps<"/bank-sync">) 
   );
 }
 
+const count = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const timeFormat = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
 async function BankSyncContent({ searchParams }: { searchParams: PageProps<"/bank-sync">["searchParams"] }) {
@@ -80,7 +81,7 @@ async function BankSyncContent({ searchParams }: { searchParams: PageProps<"/ban
           <div className="grid gap-2 text-sm text-slate-700 dark:text-slate-300">
             <p>
               {last
-                ? `Last ${last.trigger === "preview" ? "checked" : "synced"} ${timeFormat.format(new Date(last.startedAt))}: ${last.ok ? (last.trigger === "preview" ? "account list loaded" : `${last.transactionsAdded} transactions and ${last.balancesAdded} balances`) : "failed"}.`
+                ? `Last ${last.trigger === "preview" ? "checked" : "synced"} ${timeFormat.format(new Date(last.startedAt))}: ${last.ok ? (last.trigger === "preview" ? "account list loaded" : `${count(last.transactionsAdded, "transaction")} and ${count(last.balancesAdded, "balance")}`) : "failed"}.`
                 : "Not synced yet."}{" "}
               {autoSync ? "Syncs by itself every morning at about 7:00." : "Daily sync is off on this computer (it runs on the home server)."}
             </p>

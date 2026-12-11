@@ -21,6 +21,16 @@ describe("starting the daily jobs", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
   };
 
+  it("with SIMPLEFIN_AUTO_SYNC=on, schedules the daily bank sync too", () => {
+    quiet();
+    env({ ...BACKUP, NODE_ENV: "production", NEXT_PHASE: "", BACKUP_HOUR: "3", SIMPLEFIN_AUTO_SYNC: "on", SIMPLEFIN_SYNC_HOUR: "" });
+    start();
+    expect(schedulerInfo().jobs).toEqual([
+      { name: "backup", hour: 3 },
+      { name: "bank-sync", hour: 7 },
+    ]);
+  });
+
   it("does nothing outside production (development, tests, e2e)", () => {
     env({ ...BACKUP, NODE_ENV: "development", JOBS_IN_DEV: "" });
     start();

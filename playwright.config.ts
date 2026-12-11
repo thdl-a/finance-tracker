@@ -9,6 +9,7 @@ import path from "node:path";
 // passcode) read it from E2E_DATA_DIR too.
 const dataDir = (process.env.E2E_DATA_DIR ??= mkdtempSync(path.join(tmpdir(), "finance-e2e-")));
 const port = 3210;
+export const FAKE_SIMPLEFIN_PORT = 3219;
 
 export default defineConfig({
   testDir: "e2e",
@@ -20,6 +21,7 @@ export default defineConfig({
     url: `http://127.0.0.1:${port}/profiles`,
     timeout: 120_000,
     reuseExistingServer: false,
-    env: { DATA_DIR: dataDir, FX_PROVIDER: "frankfurter" },
+    // The bank-sync spec runs a fake SimpleFIN server on this loopback port (never the real one).
+    env: { DATA_DIR: dataDir, FX_PROVIDER: "frankfurter", SIMPLEFIN_ALLOW_HOST: `127.0.0.1:${FAKE_SIMPLEFIN_PORT}` },
   },
 });
