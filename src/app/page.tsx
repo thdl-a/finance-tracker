@@ -16,6 +16,7 @@ import { DuesList, PeriodPlan } from "./_plan/period";
 import type { PayFrom } from "@/components/mark-paid";
 import { payFromOf } from "@/services/payments";
 import { ZeroOffers } from "./_plan/zero-offers";
+import { balanceStrip, STALE_DAYS, type StripItem } from "@/core/balance-strip";
 
 export default function PlanPage({ searchParams }: PageProps<"/">) {
   return (
@@ -88,6 +89,7 @@ async function PlanContent({ searchParams }: { searchParams: PageProps<"/">["sea
   return (
     <>
       {header}
+      <BalanceStrip items={balanceStrip(overview.accounts, now)} />
       {/* Wide screens: the plan on the left, what needs attention beside it. Narrower: attention first. */}
       <div className="grid items-start gap-6 xl:has-[>[data-attention]]:grid-cols-[minmax(0,1fr)_20rem]">
         <Alerts plan={plan} progress={progress} closed={closed} />
@@ -280,6 +282,35 @@ function Notice({ tone = "note", role, action, children }: { tone?: keyof typeof
       </div>
       {action}
     </div>
+  );
+}
+
+/** What's in checking and savings and what's owed on cards right now, and how fresh each figure is. */
+function BalanceStrip({ items }: { items: StripItem[] }) {
+  if (items.length === 0) return null;
+  return (
+    <section aria-label="Balances" className="mb-6 flex flex-wrap items-center gap-x-8 gap-y-3 rounded-xl border border-slate-200 bg-white px-4 py-3 dark:border-slate-800 dark:bg-slate-900">
+      <dl className="flex flex-wrap items-end gap-x-8 gap-y-3">
+        {items.map((i) => (
+          <div key={i.key} className="min-w-0">
+            <dt className="text-sm text-slate-600 dark:text-slate-400">
+              {i.label}
+              {i.accounts > 1 && <span> ({i.accounts} accounts)</span>}
+            </dt>
+            <dd className="text-xl font-semibold tabular-nums text-slate-900 dark:text-slate-100">{formatMoney(i.cents)}</dd>
+            <dd
+              className={cx("text-sm", i.stale ? "text-amber-800 dark:text-amber-300" : "text-slate-600 dark:text-slate-400")}
+              title={i.stale ? `At least one balance here is missing or more than ${STALE_DAYS} days old.` : undefined}
+            >
+              {i.freshness}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      <Link href="/balances" className="ml-auto rounded-md px-2 py-1.5 text-sm font-medium text-blue-800 underline hover:text-blue-950 dark:text-blue-300 dark:hover:text-blue-100">
+        Update balances
+      </Link>
+    </section>
   );
 }
 

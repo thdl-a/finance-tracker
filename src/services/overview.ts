@@ -44,7 +44,16 @@ export async function loadOverview(db: DB, now: ISODate = today()) {
   const latest = latestBalances(snaps);
   const productById = new Map(products.map((p) => [p.id, p]));
   const live = accts.filter((a) => !a.archived);
-  const withBal = live.map((a) => ({ ...a, balanceCents: latest.get(a.id)?.balanceCents ?? 0, asOf: latest.get(a.id)?.asOf ?? null }));
+  const withBal = live.map((a) => {
+    const snap = latest.get(a.id);
+    return {
+      ...a,
+      balanceCents: snap?.balanceCents ?? 0,
+      asOf: snap?.asOf ?? null,
+      /** Where the latest balance came from: bank sync, Mark paid, or typed in. Null if none yet. */
+      balanceFrom: snap ? (snap.source === "sync" ? ("bank" as const) : snap.paymentId != null ? ("payment" as const) : ("entered" as const)) : null,
+    };
+  });
   const byAccount = new Map(withBal.map((a) => [a.id, a]));
 
   return {

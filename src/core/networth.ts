@@ -14,8 +14,8 @@ export interface AccountLike {
 }
 
 /** Latest snapshot per account on or before `asOf` (defaults to all time). */
-export function latestBalances(snapshots: Snapshot[], asOf?: ISODate): Map<number, Snapshot> {
-  const latest = new Map<number, Snapshot>();
+export function latestBalances<S extends Snapshot>(snapshots: S[], asOf?: ISODate): Map<number, S> {
+  const latest = new Map<number, S>();
   for (const s of snapshots) {
     if (asOf && s.asOf > asOf) continue;
     const cur = latest.get(s.accountId);
