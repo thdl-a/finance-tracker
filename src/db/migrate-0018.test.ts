@@ -8,12 +8,14 @@ import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:f
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { migrateDb, openDbFile, type OpenDb } from "./client";
+import { migrateDb, openDbFile, releaseFileHandles, type OpenDb } from "./client";
 
 const dirs: string[] = [];
 const opened: OpenDb[] = [];
-afterAll(() => {
+afterAll(async () => {
   for (const o of opened) o.client.close();
+  // On Windows the file stays locked until its handle is garbage-collected (as closeConnection does).
+  await releaseFileHandles();
   for (const d of dirs) rmSync(d, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
