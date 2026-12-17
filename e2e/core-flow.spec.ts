@@ -54,7 +54,7 @@ test("create profile → setup → plan and where you stand → update balance �
   await expect(stand.getByText("10%")).toBeVisible(); // utilization
 
   // Pay off the card
-  await page.goto("/balances");
+  await page.goto("/balances?edit=1");
   await page.locator('input[name^="bal_"]').nth(1).fill("0");
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect(page.getByText("1 balance saved.")).toBeVisible();

@@ -17,7 +17,8 @@ for (const [path, heading] of [
   ["/cards/lookup", /card/i],
   ["/currency", /Currency/],
   ["/history", /History/],
-  ["/balances", /Update balances/],
+  ["/balances", /Accounts/],
+  ["/balances?edit=1", /Update balances/],
   ["/profiles", /Profiles/],
 ] as const) {
   test(`renders ${path}`, async ({ page }) => {

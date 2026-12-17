@@ -103,10 +103,10 @@ test("Roth IRA eligibility inputs show a result on the retirement page", async (
 });
 
 test("card statement balance shows a pay-by line on Your cards", async ({ page }) => {
-  await page.goto("/balances");
+  await page.goto("/balances?edit=1");
   await page.getByLabel(/Freedom Flex.* statement balance/).fill("450");
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect(page.getByText(/change saved\./)).toBeVisible();
-  await page.goto("/balances");
+  await page.goto("/balances?edit=1");
   await expect(page.getByLabel(/Freedom Flex.* statement balance/)).toHaveValue("450.00");
 });

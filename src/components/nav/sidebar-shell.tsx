@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { cx } from "../ui";
 import { FOCUS_RING } from "../button-styles";
+import { BottomBar } from "./bottom-bar";
 
 const NAV_ID = "site-nav";
 
@@ -87,6 +88,7 @@ export function SidebarShell({ children, phoneActions }: { children: React.React
         </div>
         {children}
       </aside>
+      <BottomBar path={path} menuOpen={open} onMore={() => setOpenPath(path)} />
     </>
   );
 }
