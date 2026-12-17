@@ -14,6 +14,7 @@ import {
 import { formatDate, today } from "@/core/dates";
 import { statementCloseDate } from "@/core/statements";
 import { PageSkeleton } from "@/components/page-skeleton";
+import { AccountsView } from "./accounts-view";
 
 const GROUPS: { label: string; types: string[]; hint?: string }[] = [
   { label: "Bank & cash", types: ["checking", "savings", "hysa"] },
@@ -26,21 +27,38 @@ const GROUPS: { label: string; types: string[]; hint?: string }[] = [
   { label: "Other assets", types: ["asset"] },
 ];
 
-export default function BalancesPage() {
+export default function AccountsPage({ searchParams }: PageProps<"/balances">) {
+  return (
+    <Suspense fallback={<PageSkeleton />}>
+      <AccountsContent searchParams={searchParams} />
+    </Suspense>
+  );
+}
+
+/** The list by default; `?edit=1` is the form for typing many balances at once. */
+async function AccountsContent({ searchParams }: { searchParams: PageProps<"/balances">["searchParams"] }) {
+  const editing = (await searchParams).edit === "1";
   return (
     <>
       <PageHeader
-        title="Update balances"
-        subtitle="Type the new balance for anything that changed. We keep the old ones to show your progress, and every save can be undone. Got a new account or card? Add it in Setup."
+        title={editing ? "Update balances" : "Accounts"}
+        subtitle={
+          editing
+            ? "Type the new balance for anything that changed. We keep the old ones to show your progress, and every save can be undone. Got a new account or card? Add it in Setup."
+            : undefined
+        }
         actions={
-          <ButtonLink variant="secondary" href="/bank-sync">
-            Bank sync
-          </ButtonLink>
+          <>
+            <ButtonLink variant="secondary" href={editing ? "/balances" : "/balances?edit=1"}>
+              {editing ? "Back to accounts" : "Update all"}
+            </ButtonLink>
+            <ButtonLink variant="secondary" href="/bank-sync">
+              Bank sync
+            </ButtonLink>
+          </>
         }
       />
-      <Suspense fallback={<PageSkeleton />}>
-        <BalancesForm />
-      </Suspense>
+      {editing ? <BalancesForm /> : <AccountsView />}
     </>
   );
 }
@@ -189,7 +207,7 @@ async function BalancesForm() {
           </Card>
         );
       })}
-      <div className="sticky bottom-0 -mx-1 border-t border-slate-200 bg-white/95 px-1 py-3 backdrop-blur dark:border-slate-800 dark:bg-slate-950/95">
+      <div className="sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] -mx-1 border-t border-slate-200 bg-white/95 px-1 py-3 backdrop-blur md:bottom-0 dark:border-slate-800 dark:bg-slate-950/95">
         <Button>Save changes</Button>
       </div>
     </ActionForm>

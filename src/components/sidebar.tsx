@@ -16,7 +16,7 @@ const NAV_GROUPS: NavGroup[] = [
   {
     items: [
       { href: "/", label: "Dashboard" },
-      { href: "/balances", label: "Update balances" },
+      { href: "/balances", label: "Accounts" },
       // Import and Currency live inside Spending now, so they light it up.
       { href: "/expenses", label: "Spending", match: ["/import", "/currency"] },
       { href: "/bills", label: "Bills" },

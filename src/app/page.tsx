@@ -274,7 +274,7 @@ function Alerts({
                 <Link className="underline" href="/import">
                   Import spending
                 </Link>
-                <ButtonLink size="sm" href="/balances">
+                <ButtonLink size="sm" href="/balances?edit=1">
                   Update balances
                 </ButtonLink>
               </div>
@@ -425,7 +425,7 @@ function BalanceStrip({ items }: { items: StripItem[] }) {
           </div>
         ))}
       </dl>
-      <Link href="/balances" className="ml-auto inline-flex items-center rounded-md px-2 py-1.5 pointer-coarse:min-h-11 text-sm font-medium text-blue-800 underline hover:text-blue-950 dark:text-blue-300 dark:hover:text-blue-100">
+      <Link href="/balances?edit=1" className="ml-auto inline-flex items-center rounded-md px-2 py-1.5 pointer-coarse:min-h-11 text-sm font-medium text-blue-800 underline hover:text-blue-950 dark:text-blue-300 dark:hover:text-blue-100">
         Update balances
       </Link>
     </section>

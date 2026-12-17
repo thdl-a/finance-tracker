@@ -225,7 +225,7 @@ export async function ReviewStep({ o, progress }: { o: Overview; progress: Setup
         <p className="mt-1 text-base text-slate-700 dark:text-slate-300">
           {needed > 0
             ? `It uses estimates for ${needed} thing${needed === 1 ? "" : "s"} until you add ${needed === 1 ? "it" : "them"}. You can come back here any time from Setup.`
-            : "From now on, just keep your balances up to date on Update balances."}
+            : "From now on, just keep your balances up to date on Accounts."}
         </p>
         <div className="mt-4 flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
           <ButtonLink variant="secondary" href={stepHref("goals")}>

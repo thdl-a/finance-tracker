@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Suspense } from "react";
 import { Sidebar, SidebarSkeleton } from "@/components/sidebar";
 import { UndoToastProvider } from "@/components/undo-toast";
@@ -9,6 +9,9 @@ export const metadata: Metadata = {
   title: "Finance",
   description: "Local-first personal finance tracker",
 };
+
+// Lets the phone's bottom bar sit above the home indicator (env(safe-area-inset-bottom)).
+export const viewport: Viewport = { width: "device-width", initialScale: 1, viewportFit: "cover" };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
@@ -21,7 +24,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           <Suspense fallback={<SidebarSkeleton />}>
             <Sidebar />
           </Suspense>
-          <main id="main" className="mx-auto min-w-0 w-full max-w-6xl flex-1 p-4 md:p-8">{children}</main>
+          <main id="main" className="mx-auto min-w-0 w-full max-w-6xl flex-1 p-4 pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:p-8">{children}</main>
         </UndoToastProvider>
       </body>
     </html>
