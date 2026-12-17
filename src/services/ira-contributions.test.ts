@@ -35,7 +35,7 @@ describe("IRA contributions by tax year", () => {
   it("setup amount becomes a contribution for that year", async () => {
     const v = await loadRetirement(db, fmt, "2026-07-01");
     expect(v.roth[0].taxYears).toEqual([
-      { taxYear: 2026, deadline: "2027-04-15", contributedCents: 200_000, limitCents: 750_000, roomLeftCents: 550_000 },
+      { taxYear: 2026, deadline: "2027-04-15", confirmed: false, contributedCents: 200_000, limitCents: 750_000, roomLeftCents: 550_000 },
     ]);
   });
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { paymentToPayOffBy, planPayoff, type Debt } from "./payoff";
+import { compareStrategies, paymentToPayOffBy, planPayoff, type Debt } from "./payoff";
 import { monthlyNetWorth } from "./networth";
 
 const card: Debt = { id: 1, name: "Card", balanceCents: 120000, apr: 0.24, minPaymentCents: 3000 };
@@ -56,5 +56,23 @@ describe("deferred interest", () => {
     const late = planPayoff([debt], 5_000, "avalanche");
     expect(late.totalInterestCents).toBeGreaterThanOrEqual(charge);
     expect(paymentToPayOffBy(debt, 6)).toBe(10_000);
+  });
+});
+
+describe("which order costs less", () => {
+  const loan = { id: "loan", name: "Loan", balanceCents: 900_000, apr: 0.072, minPaymentCents: 14_000 };
+  it("is worked out, not assumed: a small 0% balance about to jump can make smallest-first cheaper", () => {
+    const zero = { id: "zero", name: "Zero", balanceCents: 215_000, apr: 0, minPaymentCents: 2_500, promoMonths: 3, afterPromoApr: 0.2999 };
+    const c = compareStrategies([zero, loan], 80_000);
+    expect(c.interestSavedByAvalancheCents).toBeLessThan(0);
+    expect(c.cheapest).toBe("snowball");
+    expect(c.avalanche.firstExtra?.id).toBe("loan");
+    expect(c.snowball.firstExtra?.id).toBe("zero");
+  });
+  it("highest rate first wins with steady rates, and on a tie", () => {
+    const card = { id: "card", name: "Card", balanceCents: 1_000_000, apr: 0.25, minPaymentCents: 25_000 };
+    expect(compareStrategies([card, loan], 80_000).cheapest).toBe("avalanche");
+    expect(compareStrategies([loan], 80_000)).toMatchObject({ cheapest: "avalanche", interestSavedByAvalancheCents: 0 });
+    expect(compareStrategies([card, loan], 1_000).cheapest).toBeNull();
   });
 });

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import type { ColumnMapping, DateFormat } from "@/importers";
 import type { InspectionDto } from "@/app/actions/import";
-import { Button, Select } from "@/components/ui";
+import { Button, Input, Select } from "@/components/ui";
 
 type AmountKind = "single" | "debitCredit" | "typeColumn";
 
@@ -165,7 +165,7 @@ export function MappingForm({
             <Field label="Amount column">
               <ColumnSelect options={options} value={f.amountColumn} onChange={(v) => set("amountColumn", v)} />
             </Field>
-            <label className="flex items-start gap-2 text-sm sm:mt-6">
+            <label className="flex items-start gap-2 text-sm pointer-coarse:min-h-11 sm:mt-6">
               <input type="checkbox" checked={f.invert} onChange={(e) => set("invert", e.target.checked)} className="mt-1" />
               <span>
                 Purchases show as negative numbers
@@ -195,18 +195,10 @@ export function MappingForm({
               <ColumnSelect options={options} value={f.typeColumn} onChange={(v) => set("typeColumn", v)} />
             </Field>
             <Field label="Values meaning money out" hint="Comma separated, e.g. Debit, Sale">
-              <input
-                value={f.outValues}
-                onChange={(e) => set("outValues", e.target.value)}
-                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-950"
-              />
+              <Input value={f.outValues} onChange={(e) => set("outValues", e.target.value)} />
             </Field>
             <Field label="Values meaning money in" hint="Comma separated, e.g. Credit, Payment">
-              <input
-                value={f.inValues}
-                onChange={(e) => set("inValues", e.target.value)}
-                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-950"
-              />
+              <Input value={f.inValues} onChange={(e) => set("inValues", e.target.value)} />
             </Field>
           </div>
         )}

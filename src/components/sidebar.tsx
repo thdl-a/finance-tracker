@@ -9,38 +9,9 @@ import { openProfileDb } from "@/profiles";
 import { switchProfileAction } from "@/app/actions/profiles";
 import { redoLatestAction, undoLatestAction } from "@/app/actions/history";
 import { Dot } from "./ui";
-import { NavLinks, type NavGroup } from "./nav-links";
+import { NavLinks } from "./nav-links";
+import { NAV_GROUPS } from "./nav/nav-items";
 import { SidebarShell } from "./nav/sidebar-shell";
-
-const NAV_GROUPS: NavGroup[] = [
-  {
-    items: [
-      { href: "/", label: "Dashboard" },
-      { href: "/balances", label: "Accounts" },
-      // Import and Currency live inside Spending now, so they light it up.
-      { href: "/expenses", label: "Spending", match: ["/import", "/currency"] },
-      { href: "/bills", label: "Bills" },
-    ],
-  },
-  {
-    title: "Details",
-    items: [
-      { href: "/cards", label: "Cards & rewards" },
-      { href: "/debt", label: "Debt payoff" },
-      { href: "/retirement", label: "Retirement" },
-    ],
-  },
-  {
-    title: "Settings",
-    items: [
-      { href: "/setup", label: "Setup" },
-      { href: "/bank-sync", label: "Bank sync" },
-      { href: "/plan-settings", label: "Plan settings" },
-      { href: "/history", label: "History & saved copies" },
-      { href: "/profiles", label: "Profiles" },
-    ],
-  },
-];
 
 export async function Sidebar() {
   // Signed out (the sign-in page): show the rail only, no profiles or navigation.
@@ -60,9 +31,13 @@ export async function Sidebar() {
     <SidebarShell
       phoneActions={
         undo && (
-          <form action={undoLatestAction}>
+          <form action={undoLatestAction} className="min-w-0">
             <button title={`Undo ${undo.title}`} aria-label={`Undo ${undo.title}`} className={PHONE_UNDO}>
-              <span aria-hidden>↶</span> Undo
+              <HistoryIcon />
+              <span className="min-w-0 text-left leading-tight">
+                <span className="block text-sm font-medium">Undo</span>
+                <span className="block truncate text-xs text-blue-200">{undo.title}</span>
+              </span>
             </button>
           </form>
         )
@@ -71,10 +46,12 @@ export async function Sidebar() {
       <div>
         {active ? (
           <details className="group">
-            <summary className="flex cursor-pointer list-none items-center gap-2 rounded-lg border border-white/15 px-2 py-1.5 hover:bg-rail-hover">
-              <Dot color={active.color} />
-              <span className="truncate font-medium">{active.name}</span>
-              <span className="ml-auto text-xs text-blue-200">switch</span>
+            <summary className="flex cursor-pointer list-none items-center gap-2 rounded-lg border border-white/15 px-2 py-1.5 hover:bg-rail-hover pointer-coarse:min-h-11">
+              <span className="flex shrink-0">
+                <Dot color={active.color} />
+              </span>
+              <span className="min-w-0 font-medium leading-snug [overflow-wrap:anywhere]">{active.name}</span>
+              <span className="ml-auto shrink-0 text-xs text-blue-200">switch</span>
             </summary>
             <div className="mt-1 flex flex-col">
               {profiles
@@ -82,12 +59,12 @@ export async function Sidebar() {
                 .map((p) => (
                   <form key={p.id} action={switchProfileAction}>
                     <input type="hidden" name="id" value={p.id} />
-                    <button className="flex w-full items-center gap-2 rounded-lg px-2 py-1 text-left text-sm hover:bg-rail-hover">
+                    <button className="flex w-full items-center gap-2 rounded-lg px-2 py-1 text-left text-sm hover:bg-rail-hover pointer-coarse:min-h-11">
                       <Dot color={p.color} /> {p.name}
                     </button>
                   </form>
                 ))}
-              <Link href="/profiles" className="rounded-lg px-2 py-1 text-sm text-blue-200 hover:bg-rail-hover">
+              <Link href="/profiles" className="flex items-center rounded-lg px-2 py-1 text-sm text-blue-200 hover:bg-rail-hover pointer-coarse:min-h-11">
                 Manage profiles…
               </Link>
             </div>
@@ -102,29 +79,35 @@ export async function Sidebar() {
       <NavLinks groups={NAV_GROUPS} />
 
       {(undo || redo || olderUndo || passcodeIsSet()) && (
-        <div className="mt-auto grid gap-2">
+        <div className="mt-auto grid grid-cols-1 gap-2">
           {olderUndo && (
-            <Link href="/history" className="rounded-lg px-2 py-1.5 text-sm text-blue-200 underline hover:bg-rail-hover">
+            <Link href="/history" className="flex items-center rounded-lg px-2 py-1.5 text-sm text-blue-200 underline hover:bg-rail-hover pointer-coarse:min-h-11">
               Undo an older change in History
             </Link>
           )}
           {undo && (
             <form action={undoLatestAction}>
               <button title={undo.title} className={HISTORY_BUTTON}>
-                ↶ Undo <span className="text-blue-200">{undo.title}</span>
+                <HistoryIcon />
+                <span className="truncate">
+                  Undo <span className="text-blue-200">{undo.title}</span>
+                </span>
               </button>
             </form>
           )}
           {redo && (
             <form action={redoLatestAction}>
               <button title={redo.title} className={HISTORY_BUTTON}>
-                ↷ Redo <span className="text-blue-200">{redo.title}</span>
+                <HistoryIcon redo />
+                <span className="truncate">
+                  Redo <span className="text-blue-200">{redo.title}</span>
+                </span>
               </button>
             </form>
           )}
           {passcodeIsSet() && (
             <form action={signOutAction}>
-              <button className="w-full rounded-lg px-2 py-1.5 text-left text-sm text-blue-200 hover:bg-rail-hover">Sign out</button>
+              <button className="w-full rounded-lg px-2 py-1.5 text-left text-sm text-blue-200 hover:bg-rail-hover pointer-coarse:min-h-11">Sign out</button>
             </form>
           )}
         </div>
@@ -139,11 +122,20 @@ function recent(createdAt: string | undefined) {
   return !!createdAt && Date.now() - Date.parse(createdAt) < RECENT_MS;
 }
 
+/** A curved arrow: back for Undo, forward for Redo. */
+function HistoryIcon({ redo }: { redo?: boolean }) {
+  return (
+    <svg aria-hidden viewBox="0 0 24 24" className={redo ? "h-4 w-4 shrink-0 -scale-x-100" : "h-4 w-4 shrink-0"} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3" />
+    </svg>
+  );
+}
+
 const PHONE_UNDO =
-  "rounded-lg border border-white/30 px-3 py-1.5 text-sm font-medium hover:bg-rail-hover pointer-coarse:min-h-11 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white";
+  "flex w-full max-w-64 items-center gap-2 rounded-lg border border-white/30 px-2.5 py-1 hover:bg-rail-hover pointer-coarse:min-h-11 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white";
 
 const HISTORY_BUTTON =
-  "w-full truncate rounded-lg border border-white/25 px-2 py-1.5 text-left text-sm hover:bg-rail-hover";
+  "flex w-full items-center gap-2 rounded-lg border border-white/25 px-2 py-1.5 text-left text-sm hover:bg-rail-hover pointer-coarse:min-h-11";
 
 export function SidebarSkeleton() {
   return <aside className="hidden w-60 shrink-0 bg-rail md:block" />;

@@ -245,7 +245,9 @@ export async function seedDemo(): Promise<{ profileId: string; dataDir: string }
       categories: ["groceries", "home_improvement"],
     });
   }
-  await rewards.setQuarterActivated(db, flex.id, q.start, true);
+  // Turned on a few days into the quarter, well before the deadline.
+  const turnedOn = addDays(q.start, 3);
+  await rewards.setQuarterActivated(db, flex.id, q.start, true, turnedOn < today ? turnedOn : today);
 
   // ---------------------------------------------------------------- loans
   const fed = (

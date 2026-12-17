@@ -240,7 +240,9 @@ export async function loadRetirement(
       const taxYears = openYears.map(({ taxYear, deadline }) => {
         const limitCents = effectiveLimit(taxYear, taxYear === year ? limitIra.amountCents : iraLimitFor(taxYear));
         const contributedCents = sumFor(taxYear);
-        return { taxYear, deadline, contributedCents, limitCents, roomLeftCents: limitCents == null ? null : contributionRoom(limitCents, contributedCents) };
+        // Until filing status and income are saved, the limit is the full one, which income may lower.
+        const confirmed = eligibilityFor(taxYear, limitCents).result != null;
+        return { taxYear, deadline, confirmed, contributedCents, limitCents, roomLeftCents: limitCents == null ? null : contributionRoom(limitCents, contributedCents) };
       });
       const recent = mine
         .filter((c) => openYears.some((y) => y.taxYear === c.taxYear))

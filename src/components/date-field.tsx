@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
+import { FieldError } from "./field-error";
 import { Select } from "./ui";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -54,7 +55,7 @@ export function DateField({
   });
 
   return (
-    <div className="flex flex-col gap-1 text-sm" role="group" aria-labelledby={id}>
+    <div data-field={id} className="flex flex-col gap-1 text-sm" role="group" aria-labelledby={id}>
       <span id={id} className="font-medium text-slate-800 dark:text-slate-200">
         {label}
       </span>
@@ -85,7 +86,7 @@ export function DateField({
         </Select>
       </div>
       <input type="hidden" name={name} value={value} />
-      {partial && <span className="text-sm text-rose-700 dark:text-rose-400">Pick the {missing} too, or set all three back to blank.</span>}
+      {partial ? <span className="text-sm text-rose-700 dark:text-rose-400">Pick the {missing} too, or set all three back to blank.</span> : <FieldError id={id} />}
       {hint && <span className="text-sm text-slate-600 dark:text-slate-400">{hint}</span>}
     </div>
   );

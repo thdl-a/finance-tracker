@@ -12,7 +12,7 @@ import { paidToward } from "@/core/statements";
 import { MarkPaid, type PayFrom } from "@/components/mark-paid";
 import type { Overview } from "@/services/overview";
 import type { SetupProgress } from "@/services/setup-progress";
-import { accountOptions, anchorId, DeleteButton, dollars, EditingTitle, FREQ_LABEL, grid, KIND_LABEL, List, moneyOr, RecordChips } from "@/app/setup/shared";
+import { anchorId, billPayOptions, DeleteButton, dollars, EditingTitle, FREQ_LABEL, grid, KIND_LABEL, List, moneyOr, RecordChips } from "@/app/setup/shared";
 
 type Bill = Overview["recurring"][number];
 const year = () => new Date().getFullYear();
@@ -70,7 +70,7 @@ export function BillForm({ item, o, base }: { item?: Bill; o: Overview; base: st
           label="Paid with"
           name="paidWithAccountId"
           defaultValue={item?.paidWithAccountId != null ? String(item.paidWithAccountId) : ""}
-          options={accountOptions(o)}
+          options={billPayOptions(o, item?.paidWithAccountId)}
           hint="The card or account it comes out of"
         />
       </div>

@@ -3,6 +3,7 @@
 import { useActionState, useEffect, useRef, useState, useTransition, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { FormPendingContext } from "./button";
+import { FORM_ERROR, useFieldErrors } from "./field-error";
 import { useToast } from "./undo-toast";
 
 type State = { error?: string; ok?: string; fields?: string[] } | undefined;
@@ -34,6 +35,7 @@ function invalidTargets(form: HTMLFormElement, names: string[]): HTMLElement[] {
  * submit, even a failed one, which would wipe everything the user typed when a field needs fixing.
  * With `resetOnSuccess`, the fields clear only after a successful save. With `doneHref` (an edit
  * form), a successful save goes there, closing the form, and the message shows at the bottom.
+ * Required fields left empty (and other values the browser refuses) are explained next to the field.
  */
 export function ActionForm({
   action,
@@ -95,22 +97,26 @@ export function ActionForm({
     targets[0]?.scrollIntoView?.({ block: "center", behavior: "smooth" });
   }, [state]);
 
+  const { formProps, wrap, clear } = useFieldErrors();
+
   function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (pending) return;
+    clear();
     const fd = new FormData(e.currentTarget, (e.nativeEvent as SubmitEvent).submitter);
     startTransition(() => formAction(fd));
   }
 
   return (
-    <form ref={formRef} id={id} onSubmit={onSubmit} className={className} key={resetKey} aria-busy={pending || undefined}>
+    // The key comes before the spread: after it, React treats the form's contents as a list and warns about keys.
+    <form key={resetKey} ref={formRef} id={id} onSubmit={onSubmit} {...formProps} className={className} aria-busy={pending || undefined}>
       <FormPendingContext.Provider value={pending}>
         <fieldset disabled={pending} className="contents">
-          {children}
+          {wrap(children)}
         </fieldset>
       </FormPendingContext.Provider>
       {state?.error && (
-        <p role="alert" className="mt-2 rounded-lg border border-rose-300 bg-rose-50 px-3 py-2 text-sm text-rose-800 dark:border-rose-800 dark:bg-rose-950 dark:text-rose-200">
+        <p role="alert" className={FORM_ERROR}>
           {state.error}
         </p>
       )}

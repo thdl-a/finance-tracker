@@ -61,6 +61,11 @@ describe("rewards service", () => {
     groceries = data.bestByCategory.find((b) => b.category === "groceries")!;
     expect(groceries.quotes[0].cardName).toContain("Double Cash");
     expect(data.earnedYtd.get(flexCard.id)).toBe(7_500);
+
+    // The reason is shown wherever the bonus is: best card, the card itself, and the Dashboard.
+    expect(groceries.quotes.find((q) => q.cardName.includes("Freedom Flex"))!.usedUp).toMatchObject({ usedCents: 150_000, capCents: 150_000, resetsOn: "2027-04-01" });
+    const [season] = (await loadDashboard(db, "2027-02-01")).thisQuarter;
+    expect(season).toMatchObject({ usedCents: 150_000, capCents: 150_000, resetsOn: "2027-04-01", activated: true, activatedLate: false });
   });
 
   it("re-adding the same quarter is a no-op", async () => {

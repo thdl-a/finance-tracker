@@ -69,4 +69,18 @@ describe("housing service", () => {
     expect(h.monthlyCostCents).toBe(190_000 + 50_000 + 5_000);
     expect(await db.select().from(loans)).toHaveLength(1);
   });
+
+  it("a first save keeps bills you added yourself, and a rent paid twice a month stays that way", async () => {
+    const fresh = (await openProfileDb((await createProfile({ name: "Housing 2" })).id)).db;
+    const { addRecurring } = await import("./setup");
+    await addRecurring(fresh, { name: "Rent", kind: "bill", amountCents: 60_000, frequency: "semimonthly", nextChargeOn: "2027-01-01" });
+    await addRecurring(fresh, { name: "Renter's insurance", kind: "bill", amountCents: 1_500, frequency: "monthly" });
+    await saveHousing(fresh, { mode: "rent", monthlyRentCents: 120_000 });
+    const list = async () => (await fresh.select().from(recurringExpenses)).map((r) => `${r.name}:${r.amountCents}:${r.frequency}`).sort();
+    expect(await list()).toEqual(["Rent:60000:semimonthly", "Renter's insurance:1500:monthly"]);
+    // Once the answers own it, clearing it removes it.
+    await saveHousing(fresh, { mode: "rent", monthlyRentCents: 120_000, rentersInsuranceMonthlyCents: 1_500 });
+    await saveHousing(fresh, { mode: "rent", monthlyRentCents: 120_000, rentersInsuranceMonthlyCents: null });
+    expect(await list()).toEqual(["Rent:60000:semimonthly"]);
+  });
 });

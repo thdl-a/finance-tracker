@@ -96,6 +96,24 @@ export function rothGoalCheck({
 }
 
 /**
+ * How a Roth goal stands against what's actually planned. Being within the yearly limit only makes it
+ * possible: it's on track when this year's limit is already filled, or following the plan fills it.
+ *  - out_of_reach: needs more than the limit allows;
+ *  - on_track: what's in plus what the plan adds covers it (or the balance grows there on its own);
+ *  - possible: within the limit, but only with money the plan doesn't have for it.
+ */
+export function rothGoalStatus(
+  goal: { feasible: boolean; requiredMonthlyCents: number },
+  year: number,
+  roomLeftCents: number | null,
+  outlook: { taxYear: number; shortCents: number } | null,
+): "out_of_reach" | "on_track" | "possible" {
+  if (!goal.feasible) return "out_of_reach";
+  if (goal.requiredMonthlyCents <= 0 || roomLeftCents === 0) return "on_track";
+  return outlook?.taxYear === year && outlook.shortCents <= 0 ? "on_track" : "possible";
+}
+
+/**
  * Catch-up eligibility for a calendar year (IRS: age reached by Dec 31 counts for the whole year).
  * 50+: standard 401(k) and IRA catch-up. 60–63: higher 401(k) "super catch-up" (SECURE 2.0) instead
  * of the standard one; the IRA catch-up is unchanged.

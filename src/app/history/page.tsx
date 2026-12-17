@@ -7,7 +7,8 @@ import { requireProfile } from "@/server/profile-context";
 import { createRestorePointAction, deleteRestorePointAction, restoreRestorePointAction } from "@/app/actions/history";
 import { ConfirmButton } from "@/components/confirm-button";
 import { Button, Card, Empty, Input, PageHeader } from "@/components/ui";
-import { RevertButton } from "./revert-button";
+import { ChangeRow, type HistoryEntry } from "./change-row";
+import { balanceHints } from "./details";
 import { PageSkeleton } from "@/components/page-skeleton";
 import { formatDateTime } from "@/core/dates";
 
@@ -16,7 +17,7 @@ export default function HistoryPage({ searchParams }: { searchParams: Promise<{ 
     <>
       <PageHeader
         title="History & saved copies"
-        subtitle="Undo any single change below, or go back to a saved copy of all your data (a restore point). Make a saved copy before big changes."
+        subtitle="Open a change to see what it did, or undo it. You can also go back to a saved copy of all your data (a restore point). Make a saved copy before big changes."
       />
       <Suspense fallback={<PageSkeleton />}>
         <HistoryContent searchParams={searchParams} />
@@ -25,12 +26,27 @@ export default function HistoryPage({ searchParams }: { searchParams: Promise<{ 
   );
 }
 
+/** Entries by the day they were made, newest first. */
+function byDay(entries: (HistoryEntry & { day: string })[]) {
+  const days = new Map<string, HistoryEntry[]>();
+  for (const { day, ...e } of entries) days.set(day, [...(days.get(day) ?? []), e]);
+  return [...days];
+}
+
 const when = (iso: string) => formatDateTime(iso);
 const kb = (n: number) => `${Math.max(1, Math.round(n / 1024))} KB`;
 
 async function HistoryContent({ searchParams }: { searchParams: Promise<{ blocked?: string }> }) {
   const { profile, db } = await requireProfile();
   const [batches, points] = [await listBatches(db, { limit: 100 }), listRestorePoints(profile.id)];
+  const onlyBalances = batches.filter((b) => b.tables.length === 1 && b.tables[0] === "balance_snapshots");
+  const hints = await balanceHints(db, onlyBalances.map((b) => b.id));
+  const days = byDay(
+    batches.map((b) => {
+      const [day, time] = when(b.createdAt).split(" · ");
+      return { id: b.id, label: b.label, day, time, count: b.changeCount, hint: hints.get(b.id) ?? null, undone: b.revertedByBatchId != null };
+    }),
+  );
   const blockedId = Number((await searchParams).blocked) || null;
   const blocked = blockedId ? batches.find((b) => b.id === blockedId) : undefined;
 
@@ -45,19 +61,24 @@ async function HistoryContent({ searchParams }: { searchParams: Promise<{ blocke
         {batches.length === 0 ? (
           <Empty>No changes yet. Everything you add or edit will show up here.</Empty>
         ) : (
-          <ul className="divide-y divide-slate-200 dark:divide-slate-800">
-            {batches.map((b) => (
-              <li key={b.id} className="flex items-start gap-3 py-3">
-                <div className="min-w-0 flex-1">
-                  <p className={b.revertedByBatchId ? "text-slate-500 line-through" : "font-medium"}>{b.label}</p>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    {when(b.createdAt)} · {b.changeCount} item{b.changeCount === 1 ? "" : "s"} changed
-                  </p>
-                </div>
-                {!b.revertedByBatchId && <RevertButton batchId={b.id} label={b.revertOfBatchId ? "Redo" : "Undo"} />}
-              </li>
+          <div className="grid gap-5">
+            {days.map(([day, entries]) => (
+              <div key={day}>
+                <h3 className="border-b border-slate-200 pb-1.5 text-sm font-semibold text-slate-700 dark:border-slate-800 dark:text-slate-300">
+                  {day}
+                  <span className="font-normal text-slate-600 dark:text-slate-400">
+                    {" "}
+                    · {entries.length} change{entries.length === 1 ? "" : "s"}
+                  </span>
+                </h3>
+                <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {entries.map((e) => (
+                    <ChangeRow key={e.id} entry={e} />
+                  ))}
+                </ul>
+              </div>
             ))}
-          </ul>
+          </div>
         )}
       </Card>
 

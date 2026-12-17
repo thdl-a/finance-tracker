@@ -36,6 +36,18 @@ export function accountOptions(o: Overview, types?: string[]) {
   return [["", "—"] as const, ...o.accounts.filter((a) => !types || types.includes(a.type)).map((a) => [String(a.id), a.name] as const)];
 }
 
+/**
+ * What a bill can be paid with: checking, savings or a credit card. A bill already set to something else
+ * (`current`) keeps that choice in the list, so editing it never loses it.
+ */
+export function billPayOptions(o: Pick<Overview, "accounts">, current?: number | null) {
+  const options = o.accounts
+    .filter((a) => ["checking", "savings", "hysa", "credit_card"].includes(a.type) || a.id === current)
+    .map((a) => [String(a.id), a.name] as const);
+  const closed = current != null && !options.some(([id]) => id === String(current)) ? [[String(current), "An account you closed"] as const] : [];
+  return [["", "—"] as const, ...options, ...closed];
+}
+
 /** Accounts a paycheck can be deposited into, and whether each is savings (for the paycheck split). */
 export function depositAccounts(o: Overview) {
   return o.accounts.filter((a) => ["checking", "savings", "hysa"].includes(a.type)).map((a) => ({ id: a.id, name: a.name, savings: a.type !== "checking" }));
@@ -145,7 +157,7 @@ export function RecordChips({ progress, kind, id }: { progress?: SetupProgress; 
   const skipped = progress.skippedFields.filter((f) => f.kind === kind && f.id === id);
   if (later.length === 0 && skipped.length === 0) return null;
   const shown = later.slice(0, 3);
-  const chip = "inline-flex items-center rounded-full border px-2 py-0.5 text-xs";
+  const chip = "inline-flex items-center rounded-full border px-2 py-0.5 text-xs pointer-coarse:min-h-11 pointer-coarse:px-3";
   return (
     <ul className="mt-1.5 flex flex-wrap items-center gap-1.5" aria-label="Still to add">
       {shown.map((f) => (

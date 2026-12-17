@@ -7,6 +7,13 @@ import { MarkPaid, type PayFrom } from "@/components/mark-paid";
 const KIND_LABEL: Record<PlanDue["kind"], string> = { card: "Card", loan: "Loan", bill: "Bill" };
 const ITEM_NOUN: Record<string, [string, string]> = { bills: ["bill", "bills"], cards: ["card", "cards"], loans: ["loan", "loans"], minimums: ["debt", "debts"] };
 
+/** What's required and what's the plan's advice, for a 0% payoff: "Only $25.00 is required." */
+export function payoffWhy(d: PlanDue): string {
+  const min = d.minimumCents ?? 0;
+  if (min <= 0 || d.amountCents == null || min >= d.amountCents) return "It's the last of your 0% balance, paid before interest starts.";
+  return `The card only requires ${formatMoney(min)}. The rest is your plan clearing the 0% balance before interest starts.`;
+}
+
 /**
  * Dated payments: "Dec 15 · Chase Freedom · Autopay · $820.00". Long notes sit in a closed "Details"
  * under the row. With `payFrom`, each one not yet paid has "Mark paid"; a paid one shows "Paid ✓".
@@ -39,12 +46,11 @@ export function DuesList({
                 {d.autopay != null && (
                   <span
                     className={cx(
-                      "ml-2 rounded px-1.5 py-0.5 text-xs font-medium",
-                      !d.payoff && "whitespace-nowrap",
+                      "ml-2 whitespace-nowrap rounded px-1.5 py-0.5 text-xs font-medium",
                       d.autopay ? "bg-green-100 text-green-900 dark:bg-green-950 dark:text-green-200" : "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300",
                     )}
                   >
-                    {d.autopay ? "Autopay" : d.payoff ? "You pay: one-time payoff, autopay won't cover it" : "You pay"}
+                    {d.autopay ? "Autopay" : d.payoff ? "0% payoff" : "You pay"}
                   </span>
                 )}
               </span>
@@ -64,6 +70,7 @@ export function DuesList({
                 )}
               </span>
             </div>
+            {d.payoff && !paid && <p className="ml-[4.25rem] text-sm text-slate-700 dark:text-slate-300">{payoffWhy(d)} Autopay won&apos;t send this: make the payment yourself.</p>}
             {canMark && (
               <div className="ml-[4.25rem] mt-1">
                 <MarkPaid itemRef={d.ref!} name={d.name} dueOn={d.date} amountCents={d.amountCents} payFrom={payFrom!} inline quiet={d.autopay === true} />
@@ -117,6 +124,26 @@ function MoneyStrip({ p }: { p: PlanPeriod }) {
   );
 }
 
+/** When must-pays are more than this pay: how much of them it covers, and the part it doesn't. */
+function ShortStrip({ p }: { p: PlanPeriod }) {
+  return (
+    <div aria-hidden className="flex h-9 gap-0.5 overflow-hidden rounded-md text-xs font-bold">
+      <div className="flex min-w-0 items-center overflow-hidden whitespace-nowrap bg-[var(--tape-fixed)] text-white dark:text-slate-950" style={{ flex: `${p.incomeCents} 1 0%` }}>
+        <span className="px-2">This pay</span>
+      </div>
+      <div
+        className={cx(
+          "flex min-w-24 items-center justify-center overflow-hidden whitespace-nowrap rounded-r-md border-2 border-dashed",
+          p.uncovered ? "border-rose-600 text-rose-800 dark:border-rose-400 dark:text-rose-200" : "border-slate-500 text-slate-800 dark:border-slate-400 dark:text-slate-200",
+        )}
+        style={{ flex: `${-p.spareCents} 1 0%` }}
+      >
+        <span className="px-2">{p.uncovered ? "Short" : "Checking"}</span>
+      </div>
+    </div>
+  );
+}
+
 function Line({ n, line, tone, color, leftCents }: { n?: number; line: PlanLine | PlanStep; tone: "fixed" | "step"; color?: React.CSSProperties; leftCents?: number }) {
   const payroll = "payroll" in line && line.payroll;
   const fromSplit = "fromSplitCents" in line && (line.fromSplitCents ?? 0) > 0;
@@ -165,20 +192,36 @@ export function periodRange(p: { start: string; end: string }) {
 
 /** Must-pay lines with no date: everything in p.fixed except the dated category lines, plus undated bill items. */
 function undatedMustPay(p: PlanPeriod) {
-  const rows: { key: string; label: string; detail?: string; amountCents: number }[] = [];
+  const rows: { key: string; label: string; detail?: string; explain?: string; amountCents: number }[] = [];
   for (const f of p.fixed) {
     if (f.key === "cards" || f.key === "loans") continue;
     if (f.key === "bills") {
       for (const [i, it] of (f.items ?? []).entries()) if (!it.detail?.startsWith("due ")) rows.push({ key: `bills-${i}`, label: it.label, detail: it.detail, amountCents: it.amountCents });
       continue;
     }
-    rows.push({ key: f.key, label: f.label, detail: f.detail, amountCents: f.amountCents });
+    rows.push({ key: f.key, label: f.label, detail: f.detail, explain: f.explain, amountCents: f.amountCents });
   }
   return rows;
 }
 
 /** One paycheck (or month): money in, what's covered first, then where the rest goes, and what's due. With `title`, drawn as a pay stub. */
-export function PeriodPlan({ p, view, payFrom, title }: { p: PlanPeriod; view: "paycheck" | "month"; payFrom?: PayFrom; title?: string }) {
+export function PeriodPlan({
+  p,
+  view,
+  payFrom,
+  title,
+  duesNow = 0,
+  nextNeedsCents = 0,
+}: {
+  p: PlanPeriod;
+  view: "paycheck" | "month";
+  payFrom?: PayFrom;
+  title?: string;
+  /** What's due before this pay arrives, shown in its own card and not counted here. */
+  duesNow?: number;
+  /** How much more the next paycheck (or month) needs than its own pay. */
+  nextNeedsCents?: number;
+}) {
   const mustRows = undatedMustPay(p);
   const takeHome = (
     <>
@@ -207,10 +250,13 @@ export function PeriodPlan({ p, view, payFrom, title }: { p: PlanPeriod; view: "
           ))}
         {p.incomeCents > 0 &&
           (p.spareCents < 0 ? (
-            <div role="img" aria-label={`Short by ${formatMoney(-p.spareCents)}: what's due is more than this pay`} className="mt-2 h-9 rounded-md bg-rose-600 dark:bg-rose-500" />
+            <div className="mt-2">
+              <ShortStrip p={p} />
+            </div>
           ) : (
             <div className="mt-2">
               <MoneyStrip p={p} />
+              {p.steps.length > 0 && <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">The numbers match the steps below.</p>}
             </div>
           ))}
         {/* Must pay leads: it's what this pay has to cover. Left over follows, quieter. */}
@@ -220,8 +266,8 @@ export function PeriodPlan({ p, view, payFrom, title }: { p: PlanPeriod; view: "
             <span className={cx("figure font-bold leading-tight", title ? "text-3xl" : "text-xl")}>{formatMoney(p.fixedCents)}</span>
           </p>
           {p.spareCents < 0 ? (
-            <p className="text-right text-rose-700 dark:text-rose-300">
-              <span className="block text-sm">Short</span>
+            <p className={cx("text-right", p.uncovered && "text-rose-700 dark:text-rose-300")}>
+              <span className={cx("block text-sm", !p.uncovered && "text-slate-600 dark:text-slate-400")}>{p.uncovered ? "Short" : "More than this pay"}</span>
               <span className={cx("figure font-bold leading-tight", title ? "text-3xl" : "text-xl")}>{formatMoney(-p.spareCents)}</span>
             </p>
           ) : (
@@ -233,7 +279,7 @@ export function PeriodPlan({ p, view, payFrom, title }: { p: PlanPeriod; view: "
         </div>
         {p.toSavingsCents > 0 && (
           <p className="mt-1 text-sm text-slate-700 dark:text-slate-300">
-            {formatMoney(p.toSavingsCents)} of it is deposited straight into {p.savingsTo.join(" and ") || "savings"}.
+            {formatMoney(p.toSavingsCents)} of this pay is deposited straight into {p.savingsTo.join(" and ") || "savings"}.
           </p>
         )}
         {!title && <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">Covers {periodRange(p)}</p>}
@@ -247,24 +293,61 @@ export function PeriodPlan({ p, view, payFrom, title }: { p: PlanPeriod; view: "
       )}
 
       {p.spareCents < 0 && (
-        <p role="alert" className="rounded-lg border border-rose-300 bg-rose-50 px-3 py-2 text-sm text-rose-900 dark:border-rose-800 dark:bg-rose-950 dark:text-rose-200">
-          {periodRange(p)} is {formatMoney(-p.spareCents)} short of what&apos;s due. Cover it from your checking cushion, or move it from savings before the due date.
+        <p
+          role={p.uncovered ? "alert" : undefined}
+          className={cx(
+            "rounded-lg border px-3 py-2 text-sm",
+            p.uncovered
+              ? "border-rose-300 bg-rose-50 text-rose-900 dark:border-rose-800 dark:bg-rose-950 dark:text-rose-200"
+              : "border-slate-200 bg-slate-50 text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200",
+          )}
+        >
+          This pay is {formatMoney(-p.spareCents)} less than what&apos;s due {periodRange(p)}.{p.toSavingsCents > 0 && ` Only ${formatMoney(p.incomeCents - p.toSavingsCents)} of it lands in checking.`}{" "}
+          {p.uncovered ? (
+            <>
+              Checking can&apos;t cover it all. <strong>Move {formatMoney(p.uncovered.cents)} from savings to checking by {formatDate(p.uncovered.by, { year: false })}.</strong>
+            </>
+          ) : (
+            <>
+              <strong>Checking covers it</strong>: about {formatMoney(p.checkingBeforeCents)} before this pay, about {formatMoney(p.checkingAfterCents)} after.
+            </>
+          )}
+        </p>
+      )}
+
+      {nextNeedsCents > 0 && p.spareCents > 0 && (
+        <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
+          The next {view === "paycheck" ? "paycheck" : "month"} has {formatMoney(nextNeedsCents)} more due than it brings in, so what you leave in checking now helps pay for it.
+        </p>
+      )}
+
+      {duesNow > 0 && (
+        <p className="text-sm text-slate-600 dark:text-slate-400">
+          {p.incomeCents > 0
+            ? `Only counts ${periodRange(p)}. The ${formatMoney(duesNow)} due before this pay arrives is listed above and comes from checking.`
+            : `No pay arrives ${periodRange(p)}. The ${formatMoney(duesNow)} due before your next payday is listed above and comes from checking.`}
         </p>
       )}
 
       <div>
-        <h3 className="text-base font-semibold">Must pay</h3>
-        <p className="mb-1 text-sm text-slate-600 dark:text-slate-400">Due {periodRange(p)}. Extra payments below can go with these.</p>
+        <h3 className="mb-1 text-base font-semibold">Due {periodRange(p)}</h3>
         <DuesList dues={p.dues} empty="Nothing with a due date in this stretch." checkingOnly payFrom={payFrom} />
         {mustRows.length > 0 && (
           <ul className="divide-y divide-slate-100 border-t border-slate-100 dark:divide-slate-800 dark:border-slate-800">
             {mustRows.map((r) => (
-              <li key={r.key} className="flex items-baseline justify-between gap-x-4 py-2">
-                <span className="min-w-0">
-                  <span className="font-medium">{r.label}</span>
-                  {r.detail && <span className="block text-sm text-slate-600 dark:text-slate-400">{r.detail}</span>}
-                </span>
-                <span className="shrink-0 tabular-nums font-medium">{formatMoney(r.amountCents)}</span>
+              <li key={r.key} className="py-2">
+                <div className="flex items-baseline justify-between gap-x-4">
+                  <span className="min-w-0">
+                    <span className="font-medium">{r.label}</span>
+                    {r.detail && <span className="block text-sm text-slate-600 dark:text-slate-400">{r.detail}</span>}
+                  </span>
+                  <span className="shrink-0 tabular-nums font-medium">{formatMoney(r.amountCents)}</span>
+                </div>
+                {r.explain && (
+                  <Disclosure summary="How it's worked out">
+                    <p className="text-sm text-slate-600 dark:text-slate-400">{r.explain}</p>
+                  </Disclosure>
+                )}
               </li>
             ))}
           </ul>

@@ -3,16 +3,17 @@ import { ActivationToggle } from "@/components/activation-toggle";
 import { ActionForm } from "@/components/action-form";
 import { Button, Card, cx, Disclosure, Input } from "@/components/ui";
 import { CATEGORIES, merchantLabel, type CategoryKey } from "@/core/categories";
-import { daysBetween, quarterOf } from "@/core/dates";
+import { daysBetween, formatDate, quarterOf } from "@/core/dates";
 import { formatMoney, formatPct } from "@/core/money";
 import { quarterBounds } from "@/catalog/rotating";
 import { rotatingPrograms, type RewardsData } from "@/services/rewards";
 import { draftKey, LOOKAHEAD_DAYS, type DraftRecord } from "@/services/rotating-drafts";
 import { AutoLookup } from "./auto-lookup";
+import { CapUse } from "./cap-use";
 
 const label = (k: string) => CATEGORIES[k as CategoryKey] ?? merchantLabel(k);
 const QUARTER_MONTHS = ["Jan–Mar", "Apr–Jun", "Jul–Sep", "Oct–Dec"];
-const short = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+const short = (iso: string) => formatDate(iso, { year: false });
 
 type Col = { year: number; quarter: number; start: string; end: string };
 
@@ -96,13 +97,13 @@ function GridTable({
                   </p>
                   <p className="text-xs text-slate-500 dark:text-slate-400">{cards.map((v) => `••${v.card.last4}`).join(", ")}</p>
                   {tpl.requiresActivation && tpl.activationUrl && (
-                    <a href={tpl.activationUrl} target="_blank" rel="noopener noreferrer" className="mt-1 inline-block text-xs font-medium text-blue-700 underline dark:text-blue-400">
+                    <a href={tpl.activationUrl} target="_blank" rel="noopener noreferrer" className="mt-1 inline-flex items-center text-xs font-medium text-blue-700 underline pointer-coarse:min-h-11 pointer-coarse:text-sm dark:text-blue-400">
                       Activate on {product.issuer}&apos;s site ↗
                     </a>
                   )}
                 </td>
                 {cols.map((c) => (
-                  <QuarterCell key={c.start} col={c} today={today} productId={product.id} cards={cards} drafts={drafts} lookupOk={lookupOk} />
+                  <QuarterCell key={c.start} col={c} alone={cols.length === 1} today={today} productId={product.id} cards={cards} drafts={drafts} lookupOk={lookupOk} />
                 ))}
               </tr>
             );
@@ -115,6 +116,7 @@ function GridTable({
 
 function QuarterCell({
   col,
+  alone,
   today,
   productId,
   cards,
@@ -122,6 +124,8 @@ function QuarterCell({
   lookupOk,
 }: {
   col: Col;
+  /** The only quarter in the table: no box of its own. */
+  alone?: boolean;
   today: string;
   productId: number;
   cards: RewardsData["views"];
@@ -132,8 +136,8 @@ function QuarterCell({
   const current = col.start <= today && today <= col.end;
   const rules = cards[0].rules.filter((r) => r.kind === "rotating" && r.startsOn === col.start);
   const cellCls = cx(
-    "rounded border p-2 max-sm:mt-2 max-sm:block max-sm:before:mb-1 max-sm:before:block max-sm:before:text-xs max-sm:before:font-semibold max-sm:before:content-[attr(data-label)]",
-    current ? "border-slate-400 dark:border-slate-500" : "border-slate-200 dark:border-slate-800",
+    "p-2 max-sm:mt-2 max-sm:block max-sm:before:mb-1 max-sm:before:block max-sm:before:text-xs max-sm:before:font-semibold max-sm:before:content-[attr(data-label)]",
+    alone ? "max-sm:px-0" : cx("rounded border", current ? "border-slate-400 dark:border-slate-500" : "border-slate-200 dark:border-slate-800"),
     past && "opacity-60",
   );
   // Phones show the table as stacked rows, so each quarter names itself.
@@ -163,6 +167,11 @@ function QuarterCell({
   }
 
   const r0 = rules[0];
+  const isOn = (v: RewardsData["views"][number]) => {
+    const acts = v.promotions.filter((p) => p.kind === "activation" && p.startsOn === col.start);
+    return acts.length > 0 && acts.every((p) => p.activated);
+  };
+  const allOn = cards.every(isOn);
   const sourceLabel = r0.source === "catalog" ? "Categories from the card's calendar" : r0.source === "ai" ? "Categories looked up and approved by you" : "Categories you entered";
   return (
     <td className={cellCls} data-quarter={col.start} data-current={current || undefined} data-label={phoneLabel}>
@@ -173,12 +182,14 @@ function QuarterCell({
           </li>
         ))}
       </ul>
-      {!past && (
+      {!past && !(allOn && r0.activateBy) && (
         <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
           {r0.activationOpensOn && today < r0.activationOpensOn
             ? `You can turn on the bonus from ${short(r0.activationOpensOn)}`
             : r0.activateBy
-              ? `Turn on the bonus by ${short(r0.activateBy)}`
+              ? today > r0.activateBy
+                ? `The deadline to turn on the bonus was ${short(r0.activateBy)}`
+                : `Turn on the bonus by ${short(r0.activateBy)}`
               : r0.requiresActivation
                 ? "Turn on the bonus on your card's website"
                 : ""}
@@ -189,7 +200,7 @@ function QuarterCell({
         <div className="mt-1 flex flex-wrap gap-1">
           {cards.map((v) => {
             const acts = v.promotions.filter((p) => p.kind === "activation" && p.startsOn === col.start);
-            const on = acts.length > 0 && acts.every((p) => p.activated);
+            const on = isOn(v);
             if (past) {
               return (
                 <span key={v.card.id} className="text-xs text-slate-500 dark:text-slate-400">
@@ -204,6 +215,7 @@ function QuarterCell({
                 startsOn={col.start}
                 activated={on}
                 activatedOn={acts[0]?.activatedOn}
+                activateBy={r0.activateBy}
                 label={`••${v.card.last4}'s ${QUARTER_MONTHS[col.quarter - 1]} bonus`}
                 compact={`••${v.card.last4}`}
               />
@@ -211,6 +223,17 @@ function QuarterCell({
           })}
         </div>
       )}
+      {current &&
+        cards.map((v) => {
+          // Only what's spent once the bonus is on counts toward the limit, so it says nothing before that.
+          const use = !r0.requiresActivation || isOn(v) ? v.capUsage.get(r0.id) : undefined;
+          return use ? (
+            <div key={v.card.id} className="mt-1 flex flex-wrap gap-x-1.5 text-sm">
+              {cards.length > 1 && <span>••{v.card.last4}:</span>}
+              <CapUse use={use} rate={r0.rate} />
+            </div>
+          ) : null;
+        })}
       <p className="mt-1 text-xs text-slate-500 dark:text-slate-400" title={r0.notes ?? undefined}>
         {sourceLabel}
       </p>
@@ -275,7 +298,7 @@ function QuarterForm({ productId, col }: { productId: number; col: Col }) {
       </div>
       <label className="text-xs text-slate-500 dark:text-slate-400">
         Turn on the bonus by
-        <Input name="activateBy" type="date" min={col.start} max={col.end} className="mt-0.5 w-full px-1 py-0.5 text-xs" />
+        <Input name="activateBy" type="date" min={col.start} max={col.end} className="mt-0.5 w-full px-1 py-0.5 text-xs text-slate-900 dark:text-slate-100" />
       </label>
       <div>
         <Button variant="secondary" size="sm">

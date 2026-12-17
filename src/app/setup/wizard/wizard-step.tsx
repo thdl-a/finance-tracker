@@ -32,6 +32,8 @@ import { loadSkippedFields } from "@/services/setup";
 import { SETUP_STEPS, type SetupProgress } from "@/services/setup-progress";
 import { wizardInput } from "./inputs";
 import { controlsFor, NOUN, SCREENS, screenFields, screensOf, STEP_OF, stepUrl } from "./flow";
+import { HousingGuessNote, WhenMode } from "../housing-guess";
+import { suggestHousing } from "../housing-suggestion";
 import { SavedNote } from "./saved-note";
 import { WizardScreen, type ScreenQuestion } from "./screen";
 
@@ -148,10 +150,15 @@ export async function WizardStep({ kind, o, progress, params }: { kind: FieldKin
     if (has.length) fields = fields.filter((f) => f.field !== "contributedThisYear");
   }
 
-  const names: string[] = [];
+  // Not answered yet, but there's a rent bill or a mortgage: start from that. The amounts go along, so
+  // saving updates the bill that's already there rather than replacing it.
+  const guess = kind === "housing" && !found ? suggestHousing(o) : null;
+  const guessed = guess ? Object.fromEntries(Object.entries(guess.values).filter(([k, v]) => k !== "mode" && v)) as Record<string, string> : {};
+
+  const names: string[] = Object.keys(guessed);
   const questions: ScreenQuestion[] = [];
   for (const f of fields) {
-    const input = wizardInput(kind, f, found?.values ?? {}, o, found?.record);
+    const input = wizardInput(kind, f, found?.values ?? guess?.values ?? {}, o, found?.record);
     names.push(...input.names);
     if (input.node == null) continue;
     // A note instead of an input (nothing to save) gets no Add later / Skip.
@@ -182,7 +189,14 @@ export async function WizardStep({ kind, o, progress, params }: { kind: FieldKin
       canAllLater={found != null}
       saveLabel={found || kind === "housing" ? "Save & continue" : `Add ${NOUN[kind]} & continue`}
       savedName={savedName}
-    />
+    >
+      {guess && (
+        <>
+          <WhenMode mode={guess.mode} values={guessed} />
+          <HousingGuessNote guess={guess} save="Save & continue" />
+        </>
+      )}
+    </WizardScreen>
   );
 }
 

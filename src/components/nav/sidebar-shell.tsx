@@ -40,9 +40,9 @@ export function SidebarShell({ children, phoneActions }: { children: React.React
 
   return (
     <>
-      <div className="sticky top-0 z-30 flex items-center justify-between bg-rail px-4 py-2 text-white md:hidden">
+      <div className="sticky top-0 z-30 flex items-center justify-between gap-3 bg-rail px-4 py-2 text-white md:hidden">
         <span className="figure text-xl font-bold tracking-tight">Finance</span>
-        <div className="flex items-center gap-2">
+        <div className="flex min-w-0 items-center gap-2">
           {phoneActions}
           <button
             ref={menuRef}
@@ -51,7 +51,7 @@ export function SidebarShell({ children, phoneActions }: { children: React.React
             aria-controls={NAV_ID}
             onClick={() => setOpenPath(path)}
             className={cx(
-              "rounded-lg border border-white/30 px-3 py-1.5 pointer-coarse:min-h-11 text-sm font-medium hover:bg-rail-hover",
+              "shrink-0 rounded-lg border border-white/30 px-3 py-1.5 pointer-coarse:min-h-11 text-sm font-medium hover:bg-rail-hover",
               FOCUS_RING,
               "focus-visible:outline-white",
             )}
@@ -78,7 +78,7 @@ export function SidebarShell({ children, phoneActions }: { children: React.React
             type="button"
             onClick={close}
             className={cx(
-              "rounded-lg border border-white/30 px-3 py-1 text-sm font-medium hover:bg-rail-hover md:hidden",
+              "rounded-lg border border-white/30 px-3 py-1 text-sm font-medium hover:bg-rail-hover pointer-coarse:min-h-11 md:hidden",
               FOCUS_RING,
             "focus-visible:outline-white",
             )}

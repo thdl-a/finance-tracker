@@ -8,7 +8,9 @@ import { requireProfile } from "@/server/profile-context";
 import { loadHousing, mortgageLoans } from "@/services/housing";
 import type { Overview } from "@/services/overview";
 import { Choice } from "./choice";
-import { dollars, grid, hint, stepHref } from "./shared";
+import { billPayOptions, dollars, grid, hint, stepHref } from "./shared";
+import { HousingGuessNote } from "./housing-guess";
+import { suggestHousing } from "./housing-suggestion";
 
 export async function HousingStep({ o }: { o: Overview }) {
   const { db } = await requireProfile();
@@ -17,15 +19,17 @@ export async function HousingStep({ o }: { o: Overview }) {
   const rent = row?.mode === "rent" ? row : undefined;
   const own = row?.mode === "own" ? row : undefined;
   const year = new Date().getFullYear();
-  const payFrom = [["", "—"] as const, ...o.accounts.filter((a) => ["checking", "savings", "hysa", "credit_card"].includes(a.type)).map((a) => [String(a.id), a.name] as const)];
+  const guess = row ? null : suggestHousing(o);
+  const rentGuess = guess?.mode === "rent" ? guess.values : undefined;
+  const payFrom = billPayOptions(o, rent?.paidWithAccountId ?? (rentGuess?.paidWithAccountId ? Number(rentGuess.paidWithAccountId) : null));
   const homeValue = own?.homeValueAccountId != null ? o.accounts.find((a) => a.id === own.homeValueAccountId)?.balanceCents : undefined;
 
   const rentForm = (
     <ActionForm action={saveHousingAction} className="grid gap-4">
       <input type="hidden" name="mode" value="rent" />
       <div className={grid}>
-        <MoneyField label="Monthly rent" name="rent" defaultValue={dollars(rent?.monthlyRentCents)} />
-        <SelectField label="Paid with" name="paidWithAccountId" options={payFrom} defaultValue={rent?.paidWithAccountId != null ? String(rent.paidWithAccountId) : ""} hint="The account your rent comes out of" />
+        <MoneyField label="Monthly rent" name="rent" defaultValue={dollars(rent?.monthlyRentCents) ?? rentGuess?.rent} />
+        <SelectField label="Paid with" name="paidWithAccountId" options={payFrom} defaultValue={rent?.paidWithAccountId != null ? String(rent.paidWithAccountId) : (rentGuess?.paidWithAccountId ?? "")} hint="The account your rent comes out of" />
       </div>
       <Disclosure summary="More options" open={Boolean(rent?.rentersInsuranceMonthlyCents || rent?.leaseEndsOn)}>
         <div className={grid}>
@@ -72,7 +76,7 @@ export async function HousingStep({ o }: { o: Overview }) {
       ) : (
         <Disclosure summary="Mortgage" open={mortgages.length === 0}>
           <div className={grid}>
-            {mortgages.length > 0 && <SelectField label="Link existing mortgage" name="mortgageLoanId" options={[["", "—"], ...mortgages.map((m) => [String(m.id), m.name] as const)]} />}
+            {mortgages.length > 0 && <SelectField label="Link existing mortgage" name="mortgageLoanId" defaultValue={guess?.values.mortgageLoanId ?? ""} options={[["", "—"], ...mortgages.map((m) => [String(m.id), m.name] as const)]} />}
             <TextField label="New mortgage name" name="mortgageName" placeholder="Mortgage" />
             <MoneyField label="Balance" name="mortgageBalance" />
             <PctField label="Interest rate" name="mortgageRate" />
@@ -101,9 +105,14 @@ export async function HousingStep({ o }: { o: Overview }) {
       </Card>
 
       <Card title="Rent or own?">
+        {guess && (
+          <div className="mb-4">
+            <HousingGuessNote guess={guess} save="Save" />
+          </div>
+        )}
         <Choice
           legend="Do you rent or own your home?"
-          defaultValue={row?.mode}
+          defaultValue={row?.mode ?? guess?.mode}
           options={[
             { value: "rent", label: "I rent", content: rentForm },
             { value: "own", label: "I own", content: ownForm },

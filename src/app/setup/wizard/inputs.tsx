@@ -16,7 +16,7 @@ import type { FormValues } from "@/server/setup-form-values";
 import type { Overview } from "@/services/overview";
 import { DepositFields } from "@/components/deposit-fields";
 import { DEPOSIT_FIELD_NAMES } from "@/core/deposits";
-import { ACCOUNT_TYPE_LABEL, accountOptions, depositAccounts } from "../shared";
+import { ACCOUNT_TYPE_LABEL, accountOptions, billPayOptions, depositAccounts } from "../shared";
 
 export interface WizardInput {
   node: ReactNode;
@@ -105,7 +105,7 @@ export function wizardInput<K extends FieldKind>(kind: K, f: SetupField<K>, v: F
     case "housing.rent":
       return money("Monthly rent");
     case "housing.paidWithAccountId":
-      return select("Rent paid with", [["", "—"], ...o.accounts.filter((a) => ["checking", "savings", "hysa", "credit_card"].includes(a.type)).map((a) => [String(a.id), a.name] as const)]);
+      return select("Rent paid with", billPayOptions(o, (record as FieldRecords["housing"] | undefined)?.paidWithAccountId));
     case "housing.rentersInsurance":
       return money("Renter's insurance (per month)");
     case "housing.leaseEndsOn":
@@ -259,7 +259,7 @@ export function wizardInput<K extends FieldKind>(kind: K, f: SetupField<K>, v: F
     case "recurring.nextChargeOn":
       return date("Next charge date", y - 1, y + 2, "Leave blank for spending on a card: we use the card's due date");
     case "recurring.paidWithAccountId":
-      return select("Paid with", accountOptions(o), "The card or account it comes out of");
+      return select("Paid with", billPayOptions(o, (record as FieldRecords["recurring"] | undefined)?.paidWithAccountId), "The card or account it comes out of");
 
     // ---------------------------------------------------------------- goals
     case "goal.name":

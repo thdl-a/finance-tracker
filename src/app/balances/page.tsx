@@ -135,7 +135,7 @@ async function BalancesForm() {
                         Balance today
                       </span>
                       <span className="relative">
-                        <span className="pointer-events-none absolute left-2.5 top-1.5 text-slate-500 dark:text-slate-400">
+                        <span className="pointer-events-none absolute inset-y-0 left-2.5 flex items-center text-slate-500 dark:text-slate-400">
                           $
                         </span>
                         <input
@@ -164,7 +164,7 @@ async function BalancesForm() {
                           Last statement (optional)
                         </span>
                         <span className="relative">
-                          <span className="pointer-events-none absolute left-2.5 top-1.5 text-slate-500 dark:text-slate-400">
+                          <span className="pointer-events-none absolute inset-y-0 left-2.5 flex items-center text-slate-500 dark:text-slate-400">
                             $
                           </span>
                           <input

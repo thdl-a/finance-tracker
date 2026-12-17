@@ -103,7 +103,7 @@ async function BankSyncContent({ searchParams }: { searchParams: PageProps<"/ban
         title="Accounts"
         actions={
           !editing && (
-            <Link href="/bank-sync?edit=1" className="rounded-md px-2 py-1.5 text-sm font-medium text-blue-800 underline hover:text-blue-950 dark:text-blue-300 dark:hover:text-blue-100">
+            <Link href="/bank-sync?edit=1" className="inline-flex items-center rounded-md px-2 py-1.5 text-sm font-medium text-blue-800 pointer-coarse:min-h-11 underline hover:text-blue-950 dark:text-blue-300 dark:hover:text-blue-100">
               Change
             </Link>
           )

@@ -2,8 +2,8 @@
 
 import { useMemo, useState } from "react";
 import { Card, Input } from "@/components/ui";
-import { orderDebts, paymentToPayOffBy, planPayoff, type Strategy } from "@/core/payoff";
-import { addMonths, formatDate, monthsBetween, type ISODate } from "@/core/dates";
+import { paymentToPayOffBy, planPayoff, type Strategy } from "@/core/payoff";
+import { addMonths, formatDate, formatMonth, monthsBetween, type ISODate } from "@/core/dates";
 import { formatMoney, toCents } from "@/core/money";
 import type { DebtItem } from "@/services/debt";
 
@@ -24,10 +24,11 @@ export function ExtraPanel({ debts, minimumsCents, today }: { debts: DebtItem[];
         s,
         base: planPayoff(debts, minimumsCents, s),
         more: planPayoff(debts, minimumsCents + extra, s),
-        first: orderDebts(debts, s)[0]?.name,
       })),
     [debts, minimumsCents, extra],
   );
+
+  const month = (n: number) => formatMonth(addMonths(today, n).slice(0, 7));
 
   return (
     <Card title="What if I add extra each month?">
@@ -45,7 +46,7 @@ export function ExtraPanel({ debts, minimumsCents, today }: { debts: DebtItem[];
         a month on top of your minimum payments ({money(minimumsCents)})
       </label>
       <div className="mt-3 grid gap-3 sm:grid-cols-2">
-        {rows.map(({ s, base, more, first }) => (
+        {rows.map(({ s, base, more }) => (
           <div key={s} className="rounded-lg border border-slate-200 p-3 text-sm dark:border-slate-800">
             <p className="font-medium">{STRATEGY_LABEL[s]}</p>
             {!more.feasible ? (
@@ -53,23 +54,23 @@ export function ExtraPanel({ debts, minimumsCents, today }: { debts: DebtItem[];
             ) : (
               <dl className="mt-2 grid grid-cols-2 gap-2">
                 <div>
-                  <dt className="text-xs text-slate-500 dark:text-slate-400">Debt-free date</dt>
-                  <dd className="font-semibold tabular-nums">{formatDate(addMonths(today, more.months))}</dd>
+                  <dt className="text-xs text-slate-500 dark:text-slate-400">Debt-free by</dt>
+                  <dd className="font-semibold tabular-nums">{month(more.months)}</dd>
                   <dd className="text-xs text-slate-500 dark:text-slate-400">
-                    {base.feasible ? `was ${formatDate(addMonths(today, base.months))}` : "minimums never pay it off"}
+                    {base.feasible ? `${month(base.months)} with minimums only` : "minimums never pay it off"}
                   </dd>
                 </div>
                 <div>
                   <dt className="text-xs text-slate-500 dark:text-slate-400">You&apos;d save</dt>
                   <dd className="font-semibold tabular-nums">
                     {base.feasible
-                      ? `${base.months - more.months} months sooner · ${money(base.totalInterestCents - more.totalInterestCents)} less interest`
+                      ? `${base.months - more.months} month${base.months - more.months === 1 ? "" : "s"} sooner · ${money(base.totalInterestCents - more.totalInterestCents)} less interest`
                       : "—"}
                   </dd>
                 </div>
               </dl>
             )}
-            {first && <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">Extra goes to {first} first.</p>}
+            {more.firstExtra && <p className="mt-2 text-xs text-slate-600 dark:text-slate-400">Anything extra goes to {more.firstExtra.name} first.</p>}
           </div>
         ))}
       </div>
@@ -91,7 +92,7 @@ export function PayByDate({ cards, today }: { cards: DebtItem[]; today: ISODate 
 }
 
 function CardTarget({ card, today }: { card: DebtItem; today: ISODate }) {
-  const promoEnd = card.promoMonths != null && card.promoMonths > 0 && card.afterPromoApr != null ? addMonths(today, card.promoMonths) : null;
+  const promoEnd = card.afterPromoApr != null && card.promoEndsOn && card.promoEndsOn > addMonths(today, 1) ? card.promoEndsOn : null;
   const [date, setDate] = useState(promoEnd ?? addMonths(today, 12));
   const months = monthsBetween(today, date);
   const needed = useMemo(() => paymentToPayOffBy(card, months), [card, months]);
@@ -121,7 +122,7 @@ function CardTarget({ card, today }: { card: DebtItem; today: ISODate }) {
           "Pick a date at least a month out."
         ) : (
           <>
-            Pay <strong>{money(needed)} a month</strong> to clear it by then (minimum is {money(card.minPaymentCents)})
+            Pay <strong>{money(needed)}{months === 1 ? " in one payment" : " a month"}</strong> to clear it by then (minimum is {money(card.minPaymentCents)})
           </>
         )}
       </p>

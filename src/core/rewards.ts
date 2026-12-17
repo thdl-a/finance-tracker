@@ -13,7 +13,8 @@
  * `capGroup` share one cap (Citi Dividend: one annual cap across all rotating quarters).
  * Spend above a cap earns the card's base rate.
  */
-import { billingCycleStart, periodStart, type ISODate } from "./dates";
+import { categoryLabel } from "./categories";
+import { addDays, addMonths, billingCycleStart, nextDayOfMonth, periodStart, type ISODate } from "./dates";
 
 export type CapPeriod = "month" | "quarter" | "year" | "billing_cycle";
 
@@ -72,9 +73,63 @@ export function capKey(rule: RewardRule, date: ISODate, statementDay?: number | 
   return `${bucket}|${start}`;
 }
 
+/** The day a rule's cap starts over: the first day of the next cap period (null when it never does). */
+export function capResetsOn(rule: RewardRule, date: ISODate, statementDay?: number | null): ISODate | null {
+  if (!rule.capPeriod) return rule.endsOn ? addDays(rule.endsOn, 1) : null;
+  if (rule.capPeriod === "billing_cycle" && statementDay) return addDays(nextDayOfMonth(date, statementDay), 1);
+  const start = capPeriodStart(date, rule.capPeriod, statementDay);
+  return addMonths(start, rule.capPeriod === "year" ? 12 : rule.capPeriod === "quarter" ? 3 : 1);
+}
+
+/** How much of a capped bonus is used in the period containing `date`. */
+export interface CapUsage {
+  /** Spending that earned the bonus so far (never more than the cap). */
+  usedCents: number;
+  capCents: number;
+  /** The day the cap starts over (null: it doesn't). */
+  resetsOn: ISODate | null;
+}
+
+/** A rule's cap usage on `date`; null when the rule has no cap. `spent` is the context's (see `capKey`). */
+export function capUsageOf(rule: RewardRule, date: ISODate, spent: QuoteContext["spent"], statementDay?: number | null): CapUsage | null {
+  if (rule.capCents == null) return null;
+  return {
+    usedCents: Math.min(rule.capCents, spent?.(capKey(rule, date, statementDay)) ?? 0),
+    capCents: rule.capCents,
+    resetsOn: capResetsOn(rule, date, statementDay),
+  };
+}
+
+/** Turned on after the card company's deadline: the bonus may not count. */
+export function isLateActivation(activatedOn: ISODate | null | undefined, activateBy: ISODate | null | undefined): boolean {
+  return !!activatedOn && !!activateBy && activatedOn > activateBy;
+}
+
 /** Period used to decide a top_category rule's winning category. */
 function topPeriodStart(rule: RewardRule, date: ISODate, statementDay?: number | null): ISODate {
   return capPeriodStart(date, rule.capPeriod ?? "billing_cycle", statementDay);
+}
+
+/** Where a category's bonus is earned, to follow a rate: "on groceries", "at drugstores", "with Chase Travel". */
+const CATEGORY_PHRASES: Record<string, string> = {
+  groceries: "on groceries",
+  dining: "on dining",
+  gas: "on gas",
+  transit: "on transit",
+  streaming: "on streaming",
+  drugstore: "at drugstores",
+  amazon: "at Amazon",
+  wholesale: "at wholesale clubs",
+  home_improvement: "at home improvement stores",
+  housing: "on rent or mortgage",
+  paypal: "with PayPal",
+  cash: "on cash withdrawals",
+  other: "on everything else",
+};
+export function categoryPhrase(key: string): string {
+  if (CATEGORY_PHRASES[key]) return CATEGORY_PHRASES[key];
+  const name = categoryLabel(key);
+  return key.startsWith("merchant:") ? `with ${name}` : `on ${name.toLowerCase()}`;
 }
 
 const pct = (v: number) => `${(v * 100).toFixed(1).replace(/\.0$/, "")}%`;
@@ -88,6 +143,16 @@ export interface RateQuote {
   note: string;
   needsActivation: boolean;
   capRemainingCents?: number;
+  /** A better bonus this card has for the category, left out because its cap is used up. */
+  usedUp?: UsedUpBonus;
+}
+
+export interface UsedUpBonus extends CapUsage {
+  ruleId: number;
+  /** What it paid before it ran out, e.g. 0.05. */
+  valueRate: number;
+  /** The day this category earns a bonus on the card again (null: not known to come back). */
+  backOn: ISODate | null;
 }
 
 export interface QuoteContext {
@@ -99,18 +164,21 @@ export interface QuoteContext {
 
 /** Value rate for the next dollar on `card` in `category` on `date`. */
 export function quoteCard(card: CardForRewards, category: string, date: ISODate, ctx: QuoteContext = {}): RateQuote {
+  const shownRate = (rate: number) => (card.centsPerPoint === 1 ? pct(rate) : `${Math.round(rate * 100)}x (${pct(rate * card.centsPerPoint)} value)`);
   const base: RateQuote = {
     cardId: card.id,
     cardName: card.name,
     valueRate: card.baseRate * card.centsPerPoint,
-    note: "Base rate",
+    note: `${shownRate(card.baseRate)} on everything`,
     needsActivation: false,
   };
+  const covers = (rule: RewardRule) => (rule.kind === "top_category" ? !!rule.eligibleCategories?.includes(category) : rule.category === category);
   let best = base;
+  let usedUp: UsedUpBonus | undefined;
   for (const rule of card.rules) {
     if (!isRuleActive(rule, date)) continue;
     const isTop = rule.kind === "top_category";
-    if (isTop ? !rule.eligibleCategories?.includes(category) : rule.category !== category) continue;
+    if (!covers(rule)) continue;
 
     let topNote = "";
     if (isTop) {
@@ -122,12 +190,20 @@ export function quoteCard(card: CardForRewards, category: string, date: ISODate,
     const activated = isActivatedFor(card, rule, date);
     let capRemaining: number | undefined;
     if (rule.capCents != null) {
-      capRemaining = Math.max(0, rule.capCents - (ctx.spent?.(capKey(rule, date, card.statementDay)) ?? 0));
-      if (capRemaining === 0) continue;
+      const use = capUsageOf(rule, date, ctx.spent, card.statementDay)!;
+      capRemaining = use.capCents - use.usedCents;
+      if (capRemaining === 0) {
+        const valueRate = rule.rate * card.centsPerPoint;
+        const { resetsOn } = use;
+        if (!usedUp || valueRate > usedUp.valueRate) {
+          const back = resetsOn != null && card.rules.some((r) => covers(r) && isRuleActive(r, resetsOn) && r.rate * card.centsPerPoint > base.valueRate);
+          usedUp = { ...use, ruleId: rule.id, valueRate, backOn: back ? resetsOn : null };
+        }
+        continue;
+      }
     }
     const value = rule.rate * card.centsPerPoint;
-    const label = category.replace(/^merchant:/, "").replace(/_/g, " ");
-    const shown = card.centsPerPoint === 1 ? pct(rule.rate) : `${Math.round(rule.rate * 100)}x (${pct(value)} value)`;
+    const where = categoryPhrase(category);
     // An un-activated bonus is still surfaced (to nudge activation) but is valued at the base rate.
     const candidate: RateQuote = {
       cardId: card.id,
@@ -136,16 +212,44 @@ export function quoteCard(card: CardForRewards, category: string, date: ISODate,
       ruleId: rule.id,
       needsActivation: !activated,
       capRemainingCents: capRemaining,
-      note: activated ? `${shown} on ${label}${topNote}` : `Activate to earn ${pct(value)} on ${label}`,
+      note: activated ? `${shownRate(rule.rate)} ${where}${topNote}` : `Activate to earn ${pct(value)} ${where}`,
     };
     if (candidate.valueRate > best.valueRate || (candidate.needsActivation && best === base)) best = candidate;
   }
-  return best;
+  return usedUp && usedUp.valueRate > best.valueRate ? { ...best, usedUp } : best;
 }
 
 /** Cards ranked by value for a category on a date. */
 export function bestCardsFor(cards: CardForRewards[], category: string, date: ISODate, ctx?: QuoteContext): RateQuote[] {
   return cards.map((c) => quoteCard(c, category, date, ctx)).sort((a, b) => b.valueRate - a.valueRate);
+}
+
+export interface BestCardRow {
+  category: string;
+  best: RateQuote;
+  /** Another card would pay a bonus here once it's turned on. */
+  nudge?: RateQuote;
+  /** A card that would beat `best`, but its bonus is used up for now. */
+  spent?: RateQuote & { usedUp: UsedUpBonus };
+}
+
+/**
+ * The best-card list split in two: categories with something to know (a bonus, one to turn on, or one
+ * used up), and the rest, which all go on the same card at its everyday rate. `rest` is null when no
+ * single card is the everyday answer.
+ */
+export function splitBestCards(byCategory: { category: string; quotes: RateQuote[] }[]) {
+  const rows = byCategory.flatMap(({ category, quotes }): BestCardRow[] => {
+    const best = quotes[0];
+    if (!best) return [];
+    const nudge = quotes.find((q) => q.needsActivation);
+    const spent = quotes.find((q): q is RateQuote & { usedUp: UsedUpBonus } => !!q.usedUp && q.usedUp.valueRate > best.valueRate);
+    return [{ category, best, nudge, spent }];
+  });
+  const everyday = rows.find((r) => r.category === "other")?.best;
+  const isEveryday = (r: BestCardRow) => !!everyday && everyday.ruleId == null && r.best.cardId === everyday.cardId && r.best.ruleId == null && !r.nudge && !r.spent;
+  const rest = rows.filter(isEveryday);
+  return { rows, exceptions: rows.filter((r) => !isEveryday(r)), rest: everyday && rest.length > 0 ? { best: everyday, categories: rest.map((r) => r.category) } : null };
 }
 
 export interface SpendTxn {

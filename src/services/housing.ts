@@ -69,15 +69,19 @@ async function syncBills(
   existing: (typeof recurringExpenses.$inferSelect)[],
   desired: Map<string, { amountCents: number; frequency: Frequency; category: string }>,
   paidWithAccountId: number | null,
+  /** Bills the saved housing answers made or took over. Only these are removed when their field is cleared. */
+  owned: ReadonlySet<string>,
 ) {
   for (const name of Object.values(BILL_NAMES)) {
     const row = existing.find((r) => r.name === name);
     const want = desired.get(name);
     if (want && want.amountCents > 0) {
-      const values = { ...want, kind: "bill" as const, paidWithAccountId, active: true };
+      // Same cost a month as before: a bill paid twice a month (say) stays that way.
+      const same = row?.amountCents != null && monthlyEquivalent(row.amountCents, row.frequency) === monthlyEquivalent(want.amountCents, want.frequency);
+      const values = { ...want, ...(same ? { amountCents: row!.amountCents, frequency: row!.frequency } : {}), kind: "bill" as const, paidWithAccountId, active: true };
       if (row) await rec.update(recurringExpenses, row.id, values);
       else await rec.insert(recurringExpenses, { name, ...values });
-    } else if (row) {
+    } else if (row && owned.has(name)) {
       await rec.delete(recurringExpenses, row.id); // no longer applies (e.g. switched rent → own)
     }
   }
@@ -113,6 +117,19 @@ export async function saveHousing(db: DB, input: HousingInput) {
   const homeAccountId = v.mode === "own" ? (v.homeValueAccountId ?? current?.homeValueAccountId ?? null) : null;
   const homeSnaps = homeAccountId ? await db.select().from(balanceSnapshots).where(eq(balanceSnapshots.accountId, homeAccountId)) : [];
 
+  const owned = new Set<string>(
+    (
+      [
+        [current?.monthlyRentCents, BILL_NAMES.rent],
+        [current?.rentersInsuranceMonthlyCents, BILL_NAMES.rentersInsurance],
+        [current?.escrowMonthlyCents, BILL_NAMES.escrow],
+        [current?.hoaMonthlyCents, BILL_NAMES.hoa],
+        [current?.propertyTaxAnnualCents, BILL_NAMES.propertyTax],
+        [current?.homeInsuranceAnnualCents, BILL_NAMES.homeInsurance],
+      ] as const
+    ).flatMap(([cents, name]) => (cents != null ? [name] : [])),
+  );
+
   const label = v.mode === "rent" ? "Saved housing: renting" : "Saved housing: own";
   return recordChanges(db, label, async (rec) => {
     const bills = new Map<string, { amountCents: number; frequency: Frequency; category: string }>();
@@ -134,7 +151,7 @@ export async function saveHousing(db: DB, input: HousingInput) {
         hoaMonthlyCents: null,
         homeValueAccountId: null,
       };
-      await syncBills(rec, existingBills, bills, v.paidWithAccountId);
+      await syncBills(rec, existingBills, bills, v.paidWithAccountId, owned);
     } else {
       const inEscrow = (v.escrowMonthlyCents ?? 0) > 0;
       if (v.escrowMonthlyCents) bills.set(BILL_NAMES.escrow, { amountCents: v.escrowMonthlyCents, frequency: "monthly", category: "housing" });
@@ -142,7 +159,7 @@ export async function saveHousing(db: DB, input: HousingInput) {
       // Tax and insurance are separate bills only when not paid through escrow (stored annually).
       if (!inEscrow && v.propertyTaxAnnualCents) bills.set(BILL_NAMES.propertyTax, { amountCents: v.propertyTaxAnnualCents, frequency: "annual", category: "housing" });
       if (!inEscrow && v.homeInsuranceAnnualCents) bills.set(BILL_NAMES.homeInsurance, { amountCents: v.homeInsuranceAnnualCents, frequency: "annual", category: "insurance" });
-      await syncBills(rec, existingBills, bills, v.paidWithAccountId);
+      await syncBills(rec, existingBills, bills, v.paidWithAccountId, owned);
 
       // Home value asset account (append-only snapshots).
       let homeValueAccountId = homeAccountId;

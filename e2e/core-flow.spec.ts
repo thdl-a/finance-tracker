@@ -42,7 +42,7 @@ test("create profile → setup → plan and where you stand → update balance �
   await page.getByLabel("Interest rate (APR)").fill("24.99");
   await page.getByRole("button", { name: "Save & continue" }).click();
   await expect(page).toHaveURL(/step=cards&item=\d+&screen=3/);
-  await expect(page.getByText("Chase Freedom Flex ••1234").first()).toBeVisible();
+  await expect(page.getByRole("main").getByText("Chase Freedom Flex ••1234").first()).toBeVisible();
 
   // Your plan is the home page now.
   await page.goto("/");

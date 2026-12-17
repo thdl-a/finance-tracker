@@ -50,7 +50,7 @@ export function UndoToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={setToast}>
       {children}
-      <div aria-live="polite" role="status" className="pointer-events-none fixed inset-x-0 bottom-4 z-50 flex justify-center px-4">
+      <div aria-live="polite" role="status" className="pointer-events-none fixed inset-x-0 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-50 md:bottom-4 flex justify-center px-4">
         {toast && (
           <div
             className={`pointer-events-auto flex max-w-xl flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border px-4 py-3 text-base shadow-lg ${tones[toast.tone]}`}

@@ -64,6 +64,7 @@ export interface SetupProgress {
   skipped: DataStepId[];
   /** Steps with something added or marked "doesn't apply". */
   doneCount: number;
+  /** Steps to do. Review isn't one: it's the last look over them, so "Step 3 of 8" and "7 of 8 done" agree. */
   totalCount: number;
   complete: boolean;
   /** First step that's neither done nor skipped (null when complete). */

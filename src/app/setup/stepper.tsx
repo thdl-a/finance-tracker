@@ -36,7 +36,7 @@ function StepList({ step, progress }: { step: SetupStepId; progress: SetupProgre
               href={stepHref(s.id)}
               aria-current={here ? "step" : undefined}
               className={cx(
-                "flex items-center gap-2 rounded-lg px-2.5 py-2 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600",
+                "flex items-center gap-2 rounded-lg px-2.5 py-2 text-sm pointer-coarse:min-h-11 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600",
                 here ? "bg-slate-900 font-medium text-white dark:bg-slate-100 dark:text-slate-900" : "text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800",
               )}
             >
@@ -87,7 +87,8 @@ function Bar({ progress }: { progress: SetupProgress }) {
 }
 
 /**
- * The setup steps: a list down the left on wide screens; on a phone, "3 of 9 · Cards ▾" that opens it.
+ * The setup steps: a list down the left on wide screens; on a phone, "4 of 8 · Cards ▾" that opens it.
+ * Review comes after them and isn't counted as a step.
  * Each step shows ✓ done, skipped, or how many fields wait to be added. The bar counts finished steps.
  */
 export function Stepper({ step, progress }: { step: SetupStepId; progress: SetupProgress }) {
@@ -97,7 +98,7 @@ export function Stepper({ step, progress }: { step: SetupStepId; progress: Setup
       <details className="group rounded-xl border border-slate-200 bg-white lg:hidden dark:border-slate-800 dark:bg-slate-900">
         <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-4 py-3 text-base font-medium [&::-webkit-details-marker]:hidden">
           <span>
-            {idx + 1} of {SETUP_STEPS.length} · {STEP_INFO[step].short}
+            {step === "review" ? STEP_INFO.review.short : `${idx + 1} of ${progress.totalCount} · ${STEP_INFO[step].short}`}
           </span>
           <span aria-hidden className="text-sm text-slate-500 transition-transform group-open:rotate-180 dark:text-slate-400">
             ▼

@@ -12,6 +12,7 @@ import {
   updateProfileAction,
 } from "@/app/actions/profiles";
 import { ActionForm } from "@/components/action-form";
+import { Field } from "@/components/field";
 import { formatDate, formatDateTime } from "@/core/dates";
 import { ConfirmButton } from "@/components/confirm-button";
 import { Button, Card, Dot, Input, PageHeader, Select } from "@/components/ui";
@@ -35,15 +36,21 @@ const COLOR_LABEL: Record<string, string> = { slate: "Gray", blue: "Blue", green
 
 function ColorSelect({ defaultValue }: { defaultValue?: string }) {
   return (
-    <Select name="color" defaultValue={defaultValue} aria-label="Color">
-      {PROFILE_COLORS.map((c) => (
-        <option key={c} value={c}>
-          {COLOR_LABEL[c] ?? c}
-        </option>
-      ))}
-    </Select>
+    <Field label="Color">
+      <Select name="color" defaultValue={defaultValue}>
+        {PROFILE_COLORS.map((c) => (
+          <option key={c} value={c}>
+            {COLOR_LABEL[c] ?? c}
+          </option>
+        ))}
+      </Select>
+    </Field>
   );
 }
+
+/** Lines a button up with the inputs beside it (below their labels), also when a message shows under one. */
+const besideFields = "sm:mt-6";
+const fieldRow = "grid items-start gap-3 sm:flex sm:flex-wrap";
 
 async function ProfilesContent({ searchParams }: { searchParams: PageProps<"/profiles">["searchParams"] }) {
   await requireSession();
@@ -55,11 +62,17 @@ async function ProfilesContent({ searchParams }: { searchParams: PageProps<"/pro
   return (
     <div className="grid gap-6">
       <Card title={welcome && profiles.length === 0 ? "Welcome — create your first profile" : "New profile"}>
-        <ActionForm action={createProfileAction} className="flex flex-wrap items-center gap-2" resetOnSuccess>
-          <Input name="name" placeholder="Name, e.g. Alex" required maxLength={60} />
-          <Input name="birthYear" type="number" inputMode="numeric" min={1900} max={2100} placeholder="Birth year" aria-label="Birth year" required className="w-32" />
+        <ActionForm action={createProfileAction} className={fieldRow} resetOnSuccess>
+          <Field label="Name">
+            <Input name="name" placeholder="Name, e.g. Alex" required maxLength={60} />
+          </Field>
+          <Field label="Birth year">
+            <Input name="birthYear" type="number" inputMode="numeric" min={1900} max={2100} placeholder="e.g. 1990" required className="sm:w-32" />
+          </Field>
           <ColorSelect />
-          <Button type="submit">Create</Button>
+          <Button type="submit" className={besideFields}>
+            Create
+          </Button>
           <p className="basis-full text-xs text-slate-500 dark:text-slate-400">Birth year is used for retirement limits (extra savings are allowed from age 50).</p>
         </ActionForm>
       </Card>
@@ -87,27 +100,41 @@ async function ProfilesContent({ searchParams }: { searchParams: PageProps<"/pro
                   <span className="ml-auto text-xs text-slate-500 dark:text-slate-400">created {formatDate(p.createdAt.slice(0, 10))}</span>
                 </div>
                 <details>
-                  <summary className="cursor-pointer text-sm text-slate-500 dark:text-slate-400">Edit, make a copy, or delete</summary>
-                  <div className="mt-3 grid gap-4 pl-4">
-                    <ActionForm action={updateProfileAction} className="flex flex-wrap items-center gap-2">
+                  <summary className="cursor-pointer py-1 text-sm text-slate-600 pointer-coarse:py-3 dark:text-slate-400">Edit, make a copy, or delete</summary>
+                  <div className="mt-3 grid gap-5 sm:pl-4">
+                    <ActionForm action={updateProfileAction} className={fieldRow}>
                       <input type="hidden" name="id" value={p.id} />
-                      <Input name="name" defaultValue={p.name} required maxLength={60} aria-label="Name" />
-                      <Input name="birthYear" type="number" inputMode="numeric" min={1900} max={2100} defaultValue={p.birthYear ?? ""} placeholder="Birth year" aria-label="Birth year" required className="w-32" />
+                      <Field label="Name">
+                        <Input name="name" defaultValue={p.name} required maxLength={60} />
+                      </Field>
+                      <Field label="Birth year">
+                        <Input name="birthYear" type="number" inputMode="numeric" min={1900} max={2100} defaultValue={p.birthYear ?? ""} placeholder="e.g. 1990" required className="sm:w-32" />
+                      </Field>
                       <ColorSelect defaultValue={p.color} />
-                      <Button variant="secondary">Save</Button>
+                      <Button variant="secondary" className={besideFields}>
+                        Save
+                      </Button>
                     </ActionForm>
-                    <ActionForm action={duplicateProfileAction} className="flex flex-wrap items-center gap-2">
+                    <ActionForm action={duplicateProfileAction} className={fieldRow}>
                       <input type="hidden" name="id" value={p.id} />
-                      <Input name="name" placeholder={`${p.name} – what if`} required maxLength={60} aria-label="Copy name" />
-                      <Button variant="secondary">Duplicate</Button>
-                      <span className="text-xs text-slate-500 dark:text-slate-400">Copies all your data so you can try &lsquo;what if&rsquo; changes safely.</span>
+                      <Field label="Name for the copy">
+                        <Input name="name" placeholder={`${p.name} – what if`} required maxLength={60} />
+                      </Field>
+                      <Button variant="secondary" className={besideFields}>
+                        Duplicate
+                      </Button>
+                      <span className="basis-full text-xs text-slate-500 dark:text-slate-400">Copies all your data so you can try &lsquo;what if&rsquo; changes safely.</span>
                     </ActionForm>
-                    <ActionForm action={deleteProfileAction} className="flex flex-wrap items-center gap-2">
+                    <ActionForm action={deleteProfileAction} className={fieldRow}>
                       <input type="hidden" name="id" value={p.id} />
                       <input type="hidden" name="name" value={p.name} />
-                      <Input name="confirm" placeholder={`Type "${p.name}" to confirm`} aria-label="Confirm name" />
-                      <Button variant="danger">Delete</Button>
-                      <span className="text-xs text-slate-500 dark:text-slate-400">Moves to Trash — you can bring it back.</span>
+                      <Field label={`Type "${p.name}" to confirm`}>
+                        <Input name="confirm" autoComplete="off" />
+                      </Field>
+                      <Button variant="danger" className={besideFields}>
+                        Delete
+                      </Button>
+                      <span className="basis-full text-xs text-slate-500 dark:text-slate-400">Moves to Trash — you can bring it back.</span>
                     </ActionForm>
                   </div>
                 </details>

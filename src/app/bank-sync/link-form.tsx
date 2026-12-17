@@ -87,11 +87,11 @@ function RemoteRow({ index, remote, options }: { index: number; remote: RemoteAc
             ))}
           </Select>
         </label>
-        <label className="flex items-center gap-2 text-sm">
+        <label className="flex items-center gap-2 text-sm pointer-coarse:min-h-11">
           <input type="checkbox" name={`${p}.txns`} defaultChecked={c.syncTransactions} />
           Bring in transactions (checking, savings and cards only; others sync the balance)
         </label>
-        <label className="flex items-center gap-2 text-sm">
+        <label className="flex items-center gap-2 text-sm pointer-coarse:min-h-11">
           <input type="checkbox" name={`${p}.flip`} defaultChecked={c.flipSign} />
           Flip signs (if the preview shows spending as money in, or a card&apos;s debt as a credit)
         </label>

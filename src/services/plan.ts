@@ -7,13 +7,13 @@ import { debitSpending, IMPORTED_SOURCES, loadSpendingRows } from "./spending-an
 import { accounts, appSettings, cardPromotions, categoryBudgets, incomeChanges, incomeSources, paycheckAdjustments, yearlyLimits } from "@/db/schema";
 import { openIraTaxYears } from "@/core/retirement";
 import { containsWord, setAside } from "@/core/bills";
-import { addDays, addMonths, advance, formatDate, formatMonth, nextDayOfMonth, rollForward, today as todayFn, type Frequency, type ISODate } from "@/core/dates";
+import { addDays, addMonths, advance, daysBetween, formatDate, formatMonth, nextDayOfMonth, rollForward, today as todayFn, type Frequency, type ISODate } from "@/core/dates";
 import { formatMoney } from "@/core/money";
 import type { DepositPlan, DepositSplit } from "@/core/deposits";
-import { buildPlan, DEFAULT_PLAN_SETTINGS, paycheckOn, rothOutlook, regularNetOn, type PlanIncome, type PlanInput, type PlanScheduled, type PlanSettings, type PlanView } from "@/core/plan";
+import { buildPlan, DEFAULT_PLAN_SETTINGS, lastDueOnOrBefore, paycheckOn, rothOutlook, regularNetOn, type PlanIncome, type PlanInput, type PlanScheduled, type PlanSettings, type PlanView } from "@/core/plan";
 import { cardMinimumDue, cardPaidTowardNext, extraPaymentFor, nextStatementAfter, splitPaymentCents, statementPayment, type PaymentMade } from "@/core/statements";
 import { cardAprOf, missingValueNotes } from "@/core/stand-ins";
-import { buildDebts } from "./debt";
+import { activePromo, buildDebts } from "./debt";
 import { loadOverview } from "./overview";
 import { loadRetirement, resolveLimit } from "./retirement";
 
@@ -182,6 +182,7 @@ export const setCommonBillSkipped = (db: DB, key: string, name: string, skipped:
  * - everything else (card transactions, spending added by hand): the average of the last 3 full months with
  *   any spending, bills left out (the plan counts them separately).
  * With neither, the total of your spending limits; with none of those, nothing. Your own figure wins.
+ * `byAccount` is the part bought on each account (cards matter to the plan: see PlanScheduled.usualSpendingCents).
  */
 export async function estimateSpending(
   db: DB,
@@ -189,7 +190,14 @@ export async function estimateSpending(
   today: ISODate,
   override: number | null,
 ): Promise<PlanInput["spending"]> {
-  if (override != null) return { monthlyCents: override, source: "override", detail: `Your own figure: ${formatMoney(override)} a month` };
+  if (override != null) {
+    const own = { monthlyCents: override, source: "override" as const, detail: `Your own figure: ${formatMoney(override)} a month` };
+    if (override <= 0) return own;
+    // How much of it goes on each card: in the same proportion as your recent spending.
+    const est = await estimateSpending(db, billNames, today, null);
+    if (!est.byAccount || est.monthlyCents <= 0) return own;
+    return { ...own, byAccount: Object.fromEntries(Object.entries(est.byAccount).map(([id, c]) => [id, Math.round((c * override) / est.monthlyCents)])) };
+  }
   const debit = await debitSpending(db, today);
   const debitIds = new Set(debit.parts.map((p) => p.accountId));
 
@@ -204,10 +212,15 @@ export async function estimateSpending(
     return names.some((n) => containsWord(text, n));
   };
   const byMonth = new Map<string, number>();
+  // The same spending by account, so a card's purchases can be counted in its own bill (core/plan).
+  const byAccount = new Map<string, Map<number, number>>();
   for (const r of rows) {
     if (r.cents <= 0 || isBill(r) || ((IMPORTED_SOURCES as string[]).includes(r.source) && r.accountId != null && debitIds.has(r.accountId))) continue;
     const m = r.date.slice(0, 7);
     byMonth.set(m, (byMonth.get(m) ?? 0) + r.cents);
+    if (r.accountId == null) continue;
+    const accts = byAccount.get(m) ?? new Map<number, number>();
+    byAccount.set(m, accts.set(r.accountId, (accts.get(r.accountId) ?? 0) + r.cents));
   }
   // A first month the records start partway into (a bank linked on the 13th) would pull the average down:
   // drop it when there are full months, else scale it up to a whole month and say so.
@@ -221,10 +234,14 @@ export async function estimateSpending(
       const days = Number(monthEnd.slice(8, 10));
       const covered = days - Number(firstDate.slice(8, 10)) + 1;
       byMonth.set(month, Math.round((byMonth.get(month)! * days) / covered));
+      for (const [id, cents] of byAccount.get(month) ?? []) byAccount.get(month)!.set(id, (cents * days) / covered);
       partial = { month, from: firstDate };
     }
   }
   const months = [...byMonth.keys()].sort();
+  const perAccount: Record<number, number> = {};
+  for (const m of months) for (const [id, cents] of byAccount.get(m) ?? []) perAccount[id] = (perAccount[id] ?? 0) + cents / months.length;
+  for (const id of Object.keys(perAccount)) perAccount[Number(id)] = Math.round(perAccount[Number(id)]);
   const restCents = byMonth.size ? Math.round([...byMonth.values()].reduce((s, c) => s + c, 0) / byMonth.size) : 0;
   const span = (ms: string[]) =>
     partial ? `${formatDate(partial.from)} on, scaled to a full month` : ms.length === 1 ? formatMonth(ms[0]) : `${formatMonth(ms[0])} – ${formatMonth(ms[ms.length - 1])}`;
@@ -236,10 +253,11 @@ export async function estimateSpending(
     return {
       monthlyCents: debit.totalCents + restCents,
       source: "debit",
+      byAccount: perAccount,
       detail: `Debit ${formatMoney(debit.totalCents)} (from ${where}) + ${formatMoney(restCents)} other spending (your average from ${span(months)}, not counting bills)`,
     };
   }
-  if (byMonth.size > 0) return { monthlyCents: restCents, source: "history", detail: `Your monthly average from ${span(months)}, not counting bills` };
+  if (byMonth.size > 0) return { monthlyCents: restCents, source: "history", byAccount: perAccount, detail: `Your monthly average from ${span(months)}, not counting bills` };
   const budgets = await db.select().from(categoryBudgets).where(eq(categoryBudgets.active, true));
   const limits = budgets.reduce((s, b) => s + b.monthlyLimitCents, 0);
   if (limits > 0) return { monthlyCents: limits, source: "limits", detail: "The total of your spending limits (no spending history yet)" };
@@ -452,26 +470,37 @@ export async function loadPlanInput(db: DB, opts: { today?: ISODate; birthYear?:
     // A one-time extra for a later due date (the next one was already paid when it was set).
     const laterOnceExtra = (due: ISODate) =>
       c.extraPaymentUntil && c.extraPaymentUntil > due ? { dueOn: c.extraPaymentUntil, cents: extraPaymentFor(c, c.extraPaymentUntil) } : undefined;
+    // What's usually bought on the card in a month, when those purchases are paid in full: it belongs to the
+    // later bills (the first one is money already spent). A whole card at 0% pays the minimum, so it has none.
+    const wholeZero = activePromo(c.promotions, today)?.endsOn != null;
+    const usual = (payInFull && !wholeZero) || split ? (spending.byAccount?.[c.accountId] ?? 0) : 0;
+    // Purchases from now until the open statement closes will be on it too.
+    const boughtBy = (closes: ISODate) => Math.round((usual * Math.max(0, daysBetween(today, closes))) / (365.25 / 12));
     const withExtra = (amount: number | null, due: ISODate) => (amount == null ? null : Math.min(Math.max(bal, amount), amount + extraOn(due)));
-    const later = (due: ISODate) => (payInFull ? null : Math.min(Math.max(0, balNow), (split ? laterSplit(due) : min) + laterExtra));
+    // (A whole card at 0% set to pay in full: if part of it can't be paid off in time, the minimum goes on.)
+    const later = (due: ISODate) => (payInFull && !wholeZero ? null : Math.min(Math.max(0, balNow), (split ? laterSplit(due) : min) + laterExtra));
     const extraNote = (due: ISODate) => (extraOn(due) > 0 ? ` + ${formatMoney(extraOn(due))} extra` : "");
     const splitDetail = "Regular balance in full + this month's share of the 0% balance";
     const sp = statementPayment({ ...c, balanceCents: bal, today });
     // A $0 statement: nothing due this cycle; what's on the card now is due after the next statement closes.
     if (c.statementBalanceCents === 0 && c.statementDate) {
       const next = nextStatementAfter(c.statementDate, c.statementDay, c.dueDay, today);
+      // Purchases from now until that statement closes will be on it too.
+      const toCome = boughtBy(next.closeDate);
       scheduled.push({
         name: c.account.name,
         kind: "card",
         next: next.dueDate,
         frequency: "monthly",
         amountCents: withExtra(bal <= 0 ? null : payInFull ? bal : split ? splitOn(bal, next.dueDate) : min, next.dueDate),
+        untilCloseCents: toCome || undefined,
         estimated: bal > 0,
         laterAmountCents: later(next.dueDate),
         minimumCents: min,
         extraCents: extraOn(next.dueDate),
         laterExtraCents: laterExtra,
         laterOnceExtra: laterOnceExtra(next.dueDate),
+        usualSpendingCents: usual || undefined,
         detail: `${payInFull ? "About your current balance" : split ? `About: ${splitDetail.toLowerCase()}` : "Estimated minimum"}${extraNote(next.dueDate)}; last statement was $0, next one closes ${formatDate(next.closeDate, { year: false })}`,
         autopay: c.autopay,
         ref,
@@ -481,18 +510,22 @@ export async function loadPlanInput(db: DB, opts: { today?: ISODate; birthYear?:
     }
     // No statement entered yet: estimate from the current balance.
     const due = sp?.dueDate ?? nextDayOfMonth(today, c.dueDay);
+    // Its statement closes at least 3 weeks before it's due: on the closing day when it's known, else about 25 days before.
+    const closes = c.statementDay ? lastDueOnOrBefore(addDays(due, -20), c.statementDay) : addDays(due, -25);
     scheduled.push({
       name: c.account.name,
       kind: "card",
       next: due,
       frequency: "monthly",
       amountCents: withExtra(sp ? sp.plannedCents : payInFull ? (bal > 0 ? bal : null) : split ? splitOn(bal, due) : min, due),
+      untilCloseCents: (!sp && boughtBy(closes)) || undefined,
       estimated: !sp && bal > 0,
       laterAmountCents: later(due),
       minimumCents: sp ? sp.minimumCents : min,
       extraCents: extraOn(due),
       laterExtraCents: laterExtra,
       laterOnceExtra: laterOnceExtra(due),
+      usualSpendingCents: usual || undefined,
       detail:
         (payInFull
           ? sp
@@ -540,7 +573,8 @@ export async function loadPlanInput(db: DB, opts: { today?: ISODate; birthYear?:
   }
   if (undated.length) notes.push(`Add a next charge date to ${undated.slice(0, 3).join(", ")}${undated.length > 3 ? ` and ${undated.length - 3} more` : ""} to see ${undated.length === 1 ? "it" : "them"} in your pay-by list.`);
 
-  const recurringExtra = new Map(ov.cards.filter((c) => c.extraPaymentUntil == null && (c.extraPaymentCents ?? 0) > 0).map((c) => [c.account.name, c.extraPaymentCents ?? 0]));
+  const recurringExtra = new Map(ov.cards.filter((c) => c.extraPaymentUntil == null && (c.extraPaymentCents ?? 0) > 0).map((c) => [`card:${c.id}`, c.extraPaymentCents ?? 0]));
+  const refOf = (id: string) => id.replace(/^(card|loan)-(\d+).*$/, "$1:$2");
   const debts = buildDebts(ov, today).map((d) => ({
     id: String(d.id),
     name: d.name,
@@ -553,9 +587,10 @@ export async function loadPlanInput(db: DB, opts: { today?: ISODate; birthYear?:
     noExtra: d.noExtra,
     dueDay: d.dueDay ?? null,
     cardName: d.cardName,
+    ref: refOf(String(d.id)),
     promoId: d.promoId,
     setAsideCents: d.setAsideCents ?? 0,
-    recurringExtraCents: recurringExtra.get(d.cardName ?? d.name) ?? 0,
+    recurringExtraCents: recurringExtra.get(refOf(String(d.id))) ?? 0,
   }));
 
   const bank = (types: string[]) => {
@@ -634,6 +669,7 @@ export async function loadPlanInput(db: DB, opts: { today?: ISODate; birthYear?:
         frequency: b.frequency as Frequency,
         nextChargeOn: b.nextChargeOn,
         onCard: card?.account.name ?? null,
+        onCardRef: card ? `card:${card.id}` : null,
         onCardPaidInFull: card?.payStrategy === "statement_full",
       };
     }),

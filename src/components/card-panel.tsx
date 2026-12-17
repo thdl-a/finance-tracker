@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { cardFlags, isPaid, nextPayment, promoPayoffAdvice, specialRateLines, utilizationOf, type CardFacts, type Tone } from "@/core/card-panel";
 import { formatDate, formatMonth, type ISODate } from "@/core/dates";
 import { formatMoney, formatPct } from "@/core/money";
+import { payoffIsNext, zeroAdvice, type ZeroOffer } from "@/core/plan";
 import { cardAge } from "@/core/annual-fee";
 import { cx } from "./ui";
 
@@ -34,6 +35,7 @@ export function CardPanel({
   issuer,
   network,
   facts,
+  offers = [],
   today,
   actions,
   fixHref,
@@ -45,6 +47,8 @@ export function CardPanel({
   issuer?: string | null;
   network?: string | null;
   facts: CardFacts;
+  /** The plan's 0% offers on this card: shown in the plan's words, so this page gives the same advice. */
+  offers?: ZeroOffer[];
   today: ISODate;
   /** Buttons in the top-right corner (Edit). */
   actions?: ReactNode;
@@ -58,7 +62,7 @@ export function CardPanel({
   const pay = nextPayment(facts, today);
   const flags = cardFlags(facts, today);
   const specials = specialRateLines(facts, today);
-  const advice = promoPayoffAdvice(facts, today);
+  const advice = promoPayoffAdvice(facts, today).filter((a) => !offers.some((z) => z.endsOn === a.endsOn));
   const bar = util == null ? "" : util >= 0.5 ? "bg-rose-500" : util >= 0.3 ? "bg-amber-500" : "bg-blue-600 dark:bg-blue-500";
   const fee = facts.annualFeeCents;
   const feeMonth = facts.annualFeeMonth ?? (facts.openedOn ? Number(facts.openedOn.slice(5, 7)) : null);
@@ -67,18 +71,18 @@ export function CardPanel({
     <article id={id} aria-label={name} className="flex scroll-mt-4 flex-col rounded-xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
       <header className="flex items-start gap-3">
         <div className="min-w-0 flex-1">
-          <h3 className="text-lg font-semibold leading-tight">{name}</h3>
+          <h3 className="text-balance text-lg font-semibold leading-tight">{name}</h3>
           {(issuer || network) && <p className="text-sm text-slate-600 dark:text-slate-400">{[issuer, network ? NETWORK[network] : null].filter(Boolean).join(" · ")}</p>}
         </div>
         {actions && <div className="flex shrink-0 items-center gap-1">{actions}</div>}
       </header>
 
       {flags.length > 0 && (
-        <ul className="mt-3 flex flex-wrap gap-1.5" aria-label="Status">
+        <ul className="mt-3 flex flex-wrap items-center gap-1.5" aria-label="Status">
           {flags.map((f) => (
             <li key={f.text}>
               {f.fixField && fixHref ? (
-                <Link href={fixHref(f.fixField)} className={cx("inline-block rounded-full border px-2.5 py-0.5 text-sm font-medium underline-offset-2 hover:underline", CHIP[f.tone])}>
+                <Link href={fixHref(f.fixField)} className={cx("inline-flex items-center rounded-full border px-2.5 py-0.5 text-sm font-medium underline-offset-2 hover:underline pointer-coarse:min-h-11", CHIP[f.tone])}>
                   {f.text}
                 </Link>
               ) : (
@@ -140,6 +144,14 @@ export function CardPanel({
             </>
           )}
         </Line>
+        {offers.map((z) => (
+          <div key={z.debtId} className="py-1.5">
+            <dt className="sr-only">Payoff before the 0% ends</dt>
+            <dd className={cx("rounded-lg border px-3 py-2 text-sm text-pretty", z.shortCents > 0 ? CHIP.bad : z.waiting || payoffIsNext(z) ? CHIP.warn : CHIP.neutral)}>
+              <span className="font-medium">Your plan{z.name !== z.cardName ? ` for ${z.name.replace(`${z.cardName} – `, "the ")}` : ""}:</span> {zeroAdvice(z)}
+            </dd>
+          </div>
+        ))}
         {advice.map((a, i) => (
           <div key={`${i}-${a.endsOn}-${a.balanceCents}`} className="py-1.5">
             <dt className="sr-only">Payoff before the special rate ends</dt>
@@ -164,7 +176,7 @@ export function CardPanel({
             </dd>
           </div>
         ))}
-        <Line label="Interest rate">{formatPct(facts.apr)}</Line>
+        <Line label="Interest rate">{`${formatPct(facts.apr)}${facts.aprEstimated ? " (assumed)" : ""}`}</Line>
         {specials.map((s) => (
           <Line key={s} label="Special rate">
             {s}

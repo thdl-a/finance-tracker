@@ -2,8 +2,11 @@ import Link from "next/link";
 import { Suspense, type ReactNode } from "react";
 import { requireProfile } from "@/server/profile-context";
 import { loadRetirement, type RetirementView } from "@/services/retirement";
+import { loadPlan } from "@/services/plan";
 import { formatDate } from "@/core/dates";
 import { formatMoney, formatPct } from "@/core/money";
+import type { RothOutlook } from "@/core/plan";
+import { rothGoalStatus } from "@/core/retirement";
 import {
   Button,
   ButtonLink,
@@ -64,6 +67,41 @@ function Vesting({ vesting: vs }: { vesting: NonNullable<RetirementView["k401"][
   );
 }
 
+/** Where the Roth goal stands, judged against what the plan really puts in (the Dashboard shows the same figures). */
+function RothVerdict({
+  goal,
+  year,
+  roomLeftCents,
+  outlook,
+}: {
+  goal: NonNullable<RetirementView["roth"][number]["plan"]["goal"]>;
+  year: number;
+  roomLeftCents: number | null;
+  outlook: RothOutlook | null;
+}) {
+  const status = rothGoalStatus(goal, year, roomLeftCents, outlook);
+  return (
+    <>
+      <p
+        className={`mt-2 text-sm font-medium ${status === "on_track" ? "text-green-700 dark:text-green-400" : status === "possible" ? "text-amber-800 dark:text-amber-300" : "text-rose-700 dark:text-rose-400"}`}
+      >
+        {status === "on_track"
+          ? goal.requiredMonthlyCents <= 0
+            ? "On track: your balance should grow to this goal without adding more."
+            : "On track: what you're putting in this year is enough."
+          : status === "possible"
+            ? `Possible if you add ${formatMoney(goal.requiredMonthlyCents)} a month.`
+            : "You can't reach this goal by then with a Roth IRA alone. Try a later date or a smaller goal."}
+      </p>
+      {outlook && outlook.shortCents > 0 && (
+        <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+          Your plan adds {formatMoney(outlook.plannedCents)} for {outlook.taxYear} by {formatDate(outlook.deadline)}. That&apos;s {formatMoney(outlook.shortCents)} short of the yearly limit.
+        </p>
+      )}
+    </>
+  );
+}
+
 function EditLink({ id, name }: { id: number; name: string }) {
   return (
     <ButtonLink
@@ -90,7 +128,7 @@ function Row({
     <div className="flex justify-between gap-4 text-sm">
       <dt className="text-slate-600 dark:text-slate-400">{label}</dt>
       <dd
-        className={`tabular-nums font-medium ${tone === "bad" ? "text-rose-600" : tone === "good" ? "text-green-600" : ""}`}
+        className={`tabular-nums font-medium ${tone === "bad" ? "text-rose-700 dark:text-rose-400" : tone === "good" ? "text-green-700 dark:text-green-400" : ""}`}
       >
         {value}
       </dd>
@@ -150,10 +188,10 @@ function EligibilityNote({
     return (
       <p className={`${cls} text-slate-500 dark:text-slate-400`}>
         {compact
-          ? "Save your filing status and income in Roth IRA eligibility to see how much you can put in."
+          ? "Not confirmed: this is the full yearly limit. A high income lowers it, so save your filing status and income in Roth IRA eligibility to confirm yours."
           : prefilled
-            ? "We filled in your salary as your yearly income. Check it and your filing status, then press Save to see how much you can put in."
-            : "Enter your filing status and yearly income above, then press Save to see how much you can put in."}
+            ? "We filled in your salary as your yearly income. Check it and your filing status, then press Save to confirm how much you can put in. Until then we use the full yearly limit."
+            : "Enter your filing status and yearly income above, then press Save to confirm how much you can put in. Until then we use the full yearly limit."}
       </p>
     );
   const r = v.result;
@@ -201,6 +239,8 @@ async function Retirement() {
   const v = await loadRetirement(db, (c) => formatMoney(c), undefined, {
     birthYear: profile.birthYear,
   });
+  // What following the plan puts in the Roth IRA: the same figure the Dashboard shows.
+  const outlook = v.roth.length > 0 ? (await loadPlan(db, "paycheck", { birthYear: profile.birthYear })).rothOutlook : null;
   const m = (c: number) => formatMoney(c);
 
   if (v.isEmpty) {
@@ -232,7 +272,7 @@ async function Retirement() {
     headsUp.push(
       <>
         Add your birth year on{" "}
-        <Link href="/profiles" className="font-medium underline">
+        <Link href="/profiles" className="font-medium underline pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center">
           Profiles
         </Link>{" "}
         so limits include catch-up contributions (age 50+).
@@ -380,7 +420,7 @@ async function Retirement() {
                 </div>
               )}
               {plan.overLimit && (
-                <p className="mt-2 text-sm text-rose-600">
+                <p className="mt-2 text-sm text-rose-700 dark:text-rose-400">
                   Your planned contributions are over this year&apos;s limit.
                 </p>
               )}
@@ -389,7 +429,7 @@ async function Retirement() {
                   {plan.message}
                 </p>
               ) : plan.pctForFullMatch > 0 ? (
-                <p className="mt-3 text-sm text-green-600">
+                <p className="mt-3 text-sm text-green-700 dark:text-green-400">
                   You&apos;re getting the full employer match.
                 </p>
               ) : null}
@@ -405,7 +445,7 @@ async function Retirement() {
               goalDate,
               taxYears,
               contributions,
-            }) => (
+            }, i) => (
               <Card
                 key={account.id}
                 title={
@@ -426,14 +466,14 @@ async function Retirement() {
                         value={m(ty.contributedCents)}
                       />
                       <Row
-                        label={`Most you can put in for ${ty.taxYear}`}
+                        label={`Most you can put in for ${ty.taxYear}${ty.confirmed ? "" : " (not confirmed)"}`}
                         value={ty.limitCents == null ? "—" : m(ty.limitCents)}
                       />
                       <Row
                         label={
-                          ty.taxYear === v.year
+                          (ty.taxYear === v.year
                             ? "You can still add this year"
-                            : `You can still add for ${ty.taxYear}`
+                            : `You can still add for ${ty.taxYear}`) + (ty.confirmed ? "" : " (not confirmed)")
                         }
                         value={
                           ty.roomLeftCents == null ? "—" : m(ty.roomLeftCents)
@@ -457,6 +497,14 @@ async function Retirement() {
                     )}
                   </div>
                 ))}
+                <div className="mb-3">
+                  <EligibilityNote
+                    v={v.eligibility}
+                    year={v.year}
+                    m={m}
+                    compact
+                  />
+                </div>
                 <Disclosure
                   summary={`Record a contribution${contributions.length > 0 ? ` (${contributions.length} recorded)` : ""}`}
                   className="mb-1"
@@ -542,7 +590,7 @@ async function Retirement() {
                         value={m(plan.goal.requiredMonthlyCents)}
                       />
                       <Row
-                        label="Most you can add each month"
+                        label={`Most you can add each month${taxYears.every((ty) => ty.confirmed) ? "" : " (not confirmed)"}`}
                         value={m(plan.goal.maxMonthlyAtLimitCents)}
                       />
                       <Row
@@ -550,31 +598,18 @@ async function Retirement() {
                         value={m(plan.goal.projectedAtMaxCents)}
                       />
                     </dl>
-                    <p
-                      className={`mt-2 text-sm font-medium ${plan.goal.feasible ? "text-green-600" : "text-rose-600"}`}
-                    >
-                      {plan.goal.feasible
-                        ? "On track: you can reach this goal by then within the Roth IRA limit."
-                        : "You can't reach this goal by then with a Roth IRA alone. Try a later date or a smaller goal."}
-                    </p>
+                    {/* The plan looks at the first Roth IRA, so only that one is checked against it. */}
+                    <RothVerdict goal={plan.goal} year={v.year} roomLeftCents={plan.roomLeftCents} outlook={i === 0 ? outlook : null} />
                   </div>
                 ) : (
                   <p className="mt-3 text-sm text-slate-500 dark:text-slate-400">
                     No goal set yet.{" "}
-                    <Link href="/setup?step=retirement" className="underline">
+                    <Link href="/setup?step=retirement" className="underline pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center">
                       Add a goal and date
                     </Link>{" "}
                     to see if you&apos;re on track.
                   </p>
                 )}
-                <div className="mt-3">
-                  <EligibilityNote
-                    v={v.eligibility}
-                    year={v.year}
-                    m={m}
-                    compact
-                  />
-                </div>
               </Card>
             ),
           )}
