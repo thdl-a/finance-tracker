@@ -274,7 +274,7 @@ export function statementPayment(c: {
   payStrategy?: PaySetting | PayStrategy | null;
   promotions?: readonly RatePromo[] | null;
   today: ISODate;
-}): { amountCents: number; minimumCents: number; payInFull: boolean; dueDate: ISODate; daysLeft: number; strategy: PayStrategy; plannedCents: number } | null {
+}): { amountCents: number; minimumCents: number; payInFull: boolean; dueDate: ISODate; daysLeft: number; strategy: PayStrategy; plannedCents: number; zeroUntil: ISODate | null } | null {
   if (!c.statementBalanceCents || c.statementBalanceCents <= 0 || !c.statementDate || !c.dueDay || c.balanceCents <= 0) return null;
   const dueDate = statementDueDate(c.statementDate, c.dueDay);
   const daysLeft = daysBetween(c.today, dueDate);
@@ -302,5 +302,17 @@ export function statementPayment(c: {
       : strategy === "minimum"
         ? minimumCents
         : Math.min(amountCents, Math.max(minimumCents, splitPaymentCents(c, amountCents, dueDate, c.today).totalCents));
-  return { amountCents, minimumCents, payInFull: strategy === "statement_full", dueDate, daysLeft, strategy, plannedCents };
+  return { amountCents, minimumCents, payInFull: strategy === "statement_full", dueDate, daysLeft, strategy, plannedCents, zeroUntil: zeroCoversBalance(c.promotions, c.balanceCents, c.today) };
+}
+
+/**
+ * When a 0% rate (not store financing) covers the whole balance: the day the first such rate ends.
+ * Until then no interest is charged, so "pay the statement to avoid interest" doesn't apply.
+ */
+export function zeroCoversBalance(promos: readonly RatePromo[] | null | undefined, balanceCents: number, today: ISODate): ISODate | null {
+  const zero = liveRatePromos(promos, today).filter((p) => p.kind !== "deferred_interest" && (p.promoApr ?? 0) === 0 && p.endsOn);
+  if (zero.length === 0 || balanceCents <= 0) return null;
+  const covered = zero.some((p) => p.balanceCents == null) ? balanceCents : zero.reduce((s, p) => s + (p.balanceCents ?? 0), 0);
+  if (covered < balanceCents) return null;
+  return zero.map((p) => p.endsOn!).sort()[0];
 }

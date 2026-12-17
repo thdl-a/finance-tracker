@@ -8,10 +8,11 @@ import { FOCUS_RING } from "../button-styles";
 const NAV_ID = "site-nav";
 
 /**
- * Desktop: the sidebar is always visible. Below `md`: a top bar with a Menu button; the sidebar opens as a drawer.
+ * Desktop: the sidebar is always visible. Below `md`: a top bar with a Menu button (and `phoneActions`, e.g. Undo);
+ * the sidebar opens as a drawer.
  * The drawer counts as "open" only for the page it was opened on, so navigating closes it.
  */
-export function SidebarShell({ children }: { children: React.ReactNode }) {
+export function SidebarShell({ children, phoneActions }: { children: React.ReactNode; phoneActions?: React.ReactNode }) {
   const path = usePathname();
   const [openPath, setOpenPath] = useState<string | null>(null);
   const open = openPath === path;
@@ -40,20 +41,23 @@ export function SidebarShell({ children }: { children: React.ReactNode }) {
     <>
       <div className="sticky top-0 z-30 flex items-center justify-between bg-rail px-4 py-2 text-white md:hidden">
         <span className="figure text-xl font-bold tracking-tight">Finance</span>
-        <button
-          ref={menuRef}
-          type="button"
-          aria-expanded={open}
-          aria-controls={NAV_ID}
-          onClick={() => setOpenPath(path)}
-          className={cx(
-            "rounded-lg border border-white/30 px-3 py-1.5 text-sm font-medium hover:bg-rail-hover",
-            FOCUS_RING,
-            "focus-visible:outline-white",
-          )}
-        >
-          Menu
-        </button>
+        <div className="flex items-center gap-2">
+          {phoneActions}
+          <button
+            ref={menuRef}
+            type="button"
+            aria-expanded={open}
+            aria-controls={NAV_ID}
+            onClick={() => setOpenPath(path)}
+            className={cx(
+              "rounded-lg border border-white/30 px-3 py-1.5 pointer-coarse:min-h-11 text-sm font-medium hover:bg-rail-hover",
+              FOCUS_RING,
+              "focus-visible:outline-white",
+            )}
+          >
+            Menu
+          </button>
+        </div>
       </div>
       {open && <div aria-hidden className="fixed inset-0 z-40 bg-slate-900/40 md:hidden" onClick={close} />}
       <aside

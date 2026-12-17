@@ -9,6 +9,7 @@ import { ConfirmButton } from "@/components/confirm-button";
 import { Button, Card, Empty, Input, PageHeader } from "@/components/ui";
 import { RevertButton } from "./revert-button";
 import { PageSkeleton } from "@/components/page-skeleton";
+import { formatDateTime } from "@/core/dates";
 
 export default function HistoryPage({ searchParams }: { searchParams: Promise<{ blocked?: string }> }) {
   return (
@@ -24,7 +25,7 @@ export default function HistoryPage({ searchParams }: { searchParams: Promise<{ 
   );
 }
 
-const when = (iso: string) => new Date(iso).toLocaleString();
+const when = (iso: string) => formatDateTime(iso);
 const kb = (n: number) => `${Math.max(1, Math.round(n / 1024))} KB`;
 
 async function HistoryContent({ searchParams }: { searchParams: Promise<{ blocked?: string }> }) {

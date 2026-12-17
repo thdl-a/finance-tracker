@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { connection } from "next/server";
 import { listProfiles } from "@/profiles";
 import { undoRedoTargets } from "@/db/history";
 import { getActiveProfile } from "@/server/profile-context";
@@ -16,9 +17,9 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { href: "/", label: "Dashboard" },
       { href: "/balances", label: "Update balances" },
-      { href: "/expenses", label: "Spending" },
+      // Import and Currency live inside Spending now, so they light it up.
+      { href: "/expenses", label: "Spending", match: ["/import", "/currency"] },
       { href: "/bills", label: "Bills" },
-      { href: "/overview", label: "Overview" },
     ],
   },
   {
@@ -30,14 +31,11 @@ const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
-    title: "Settings & tools",
+    title: "Settings",
     items: [
       { href: "/setup", label: "Setup" },
-      { href: "/plan-settings", label: "Plan settings" },
-      { href: "/import", label: "Import spending" },
       { href: "/bank-sync", label: "Bank sync" },
-      { href: "/cards/lookup", label: "Card lookup" },
-      { href: "/currency", label: "Currency" },
+      { href: "/plan-settings", label: "Plan settings" },
       { href: "/history", label: "History & saved copies" },
       { href: "/profiles", label: "Profiles" },
     ],
@@ -49,10 +47,27 @@ export async function Sidebar() {
   if (!(await hasSession())) return <SidebarSkeleton />;
   const active = await getActiveProfile();
   const profiles = listProfiles();
-  const { undo, redo } = active ? await undoRedoTargets((await openProfileDb(active.id)).db) : {};
+  const targets = active ? await undoRedoTargets((await openProfileDb(active.id)).db) : {};
+  // The Undo button depends on the time now, so this part renders per request.
+  await connection();
+  // Only a recent change gets a one-click button here; older ones are undone from History, where you can see them.
+  // After a bank sync, the change under it is undone from History, where you can see what the sync added.
+  const undo = recent(targets.undo?.createdAt) && !targets.syncAfterUndo ? targets.undo : undefined;
+  const redo = recent(targets.redo?.createdAt) ? targets.redo : undefined;
+  const olderUndo = !undo && !!targets.undo;
 
   return (
-    <SidebarShell>
+    <SidebarShell
+      phoneActions={
+        undo && (
+          <form action={undoLatestAction}>
+            <button title={`Undo ${undo.title}`} aria-label={`Undo ${undo.title}`} className={PHONE_UNDO}>
+              <span aria-hidden>↶</span> Undo
+            </button>
+          </form>
+        )
+      }
+    >
       <div>
         {active ? (
           <details className="group">
@@ -86,8 +101,13 @@ export async function Sidebar() {
 
       <NavLinks groups={NAV_GROUPS} />
 
-      {(undo || redo || passcodeIsSet()) && (
+      {(undo || redo || olderUndo || passcodeIsSet()) && (
         <div className="mt-auto grid gap-2">
+          {olderUndo && (
+            <Link href="/history" className="rounded-lg px-2 py-1.5 text-sm text-blue-200 underline hover:bg-rail-hover">
+              Undo an older change in History
+            </Link>
+          )}
           {undo && (
             <form action={undoLatestAction}>
               <button title={undo.title} className={HISTORY_BUTTON}>
@@ -112,6 +132,15 @@ export async function Sidebar() {
     </SidebarShell>
   );
 }
+
+/** A change from the last hour: still fresh enough to undo with one click without looking at it first. */
+const RECENT_MS = 60 * 60 * 1000;
+function recent(createdAt: string | undefined) {
+  return !!createdAt && Date.now() - Date.parse(createdAt) < RECENT_MS;
+}
+
+const PHONE_UNDO =
+  "rounded-lg border border-white/30 px-3 py-1.5 text-sm font-medium hover:bg-rail-hover pointer-coarse:min-h-11 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white";
 
 const HISTORY_BUTTON =
   "w-full truncate rounded-lg border border-white/25 px-2 py-1.5 text-left text-sm hover:bg-rail-hover";

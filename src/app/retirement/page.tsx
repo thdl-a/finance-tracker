@@ -129,11 +129,14 @@ function EligibilityNote({
   v,
   m,
   compact,
+  prefilled,
 }: {
   v: RetirementView["eligibility"];
   year: number;
   m: (c: number) => string;
   compact?: boolean;
+  /** The income field shows your salary, not yet saved. */
+  prefilled?: boolean;
 }) {
   const cls = compact ? "text-xs" : "mt-3 text-sm";
   if (!v.rangesEntered)
@@ -146,8 +149,11 @@ function EligibilityNote({
   if (!v.input)
     return (
       <p className={`${cls} text-slate-500 dark:text-slate-400`}>
-        Enter your filing status and yearly income above to see how much you can
-        put in.
+        {compact
+          ? "Save your filing status and income in Roth IRA eligibility to see how much you can put in."
+          : prefilled
+            ? "We filled in your salary as your yearly income. Check it and your filing status, then press Save to see how much you can put in."
+            : "Enter your filing status and yearly income above, then press Save to see how much you can put in."}
       </p>
     );
   const r = v.result;
@@ -315,7 +321,7 @@ async function Retirement() {
               />
               <Button variant="secondary">Save</Button>
             </ActionForm>
-            <EligibilityNote v={v.eligibility} year={v.year} m={m} />
+            <EligibilityNote v={v.eligibility} year={v.year} m={m} prefilled={v.grossAnnualCents > 0} />
           </Card>
         )}
 

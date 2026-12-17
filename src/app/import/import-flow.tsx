@@ -143,9 +143,10 @@ export function ImportFlow({ accounts, maxBytes, initialAccountId }: { accounts:
   return (
     <div className="grid gap-6">
       <Card title="1. Account">
-        <label className="grid max-w-md gap-1 text-sm">
+        <label className="grid max-w-md grid-cols-1 gap-1 text-sm">
           <span className="font-medium">Which account is this file from?</span>
           <Select
+            className="min-w-0"
             value={accountId}
             onChange={(e) => {
               const id = Number(e.target.value);
@@ -169,13 +170,16 @@ export function ImportFlow({ accounts, maxBytes, initialAccountId }: { accounts:
       <Card title="2. File">
         <div className="grid gap-3">
           <div className="flex flex-wrap items-center gap-3">
-            <input
-              ref={fileInput}
-              type="file"
-              accept=".csv,.txt,text/csv,text/plain"
-              onChange={(e) => onFile(e.target.files?.[0])}
-              className="text-sm file:mr-3 file:rounded-lg file:border file:border-slate-300 file:bg-white file:px-3 file:py-1.5 file:text-sm dark:file:border-slate-700 dark:file:bg-slate-900"
-            />
+            <label className="grid gap-1 text-sm">
+              <span className="font-medium">Bank file (.csv or .txt)</span>
+              <input
+                ref={fileInput}
+                type="file"
+                accept=".csv,.txt,text/csv,text/plain"
+                onChange={(e) => onFile(e.target.files?.[0])}
+                className="text-sm pointer-coarse:min-h-11 file:mr-3 file:rounded-lg file:border file:border-slate-300 file:bg-white file:px-3 file:py-1.5 file:text-sm pointer-coarse:file:min-h-11 dark:file:border-slate-700 dark:file:bg-slate-900"
+              />
+            </label>
             {file && (
               <span className="text-sm text-slate-500 dark:text-slate-400">
                 {file.name}
@@ -186,6 +190,7 @@ export function ImportFlow({ accounts, maxBytes, initialAccountId }: { accounts:
             <summary className="cursor-pointer text-slate-600 dark:text-slate-300">Or paste the file contents</summary>
             <div className="mt-2 grid gap-2">
               <textarea
+                aria-label="Pasted file contents"
                 value={pasted}
                 onChange={(e) => setPasted(e.target.value)}
                 rows={6}

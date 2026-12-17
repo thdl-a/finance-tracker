@@ -282,3 +282,19 @@ describe("priority order: set-asides, the Roth deadline and cheap debt", () => {
     expect(lowSavings.lowRateDebts.map((d) => d.name)).toEqual(["Car loan"]);
   });
 });
+
+describe("0% set-asides a normal month can't pay for", () => {
+  it("says how much would still be owed, and is quiet when they're covered", () => {
+    const big = card({ balanceCents: 3_000_000, minPaymentCents: 30_000, promoEndsOn: "2027-12-31" });
+    const plan = buildPlan(base(big, { scheduled: [due({ amountCents: 30_000, minimumCents: 30_000, laterAmountCents: 30_000 })] }), "paycheck");
+    const z = plan.zeroOffers[0];
+    // A normal month: 2 paychecks ($4,000) less rent, spending and the minimum ($2,300) leaves $1,700.
+    expect(z.fundedMonthlyCents).toBe(170_000);
+    expect(z.setAsideMonthlyCents).toBeGreaterThan(170_000);
+    expect(z.shortCents).toBe((z.setAsideMonthlyCents - 170_000) * z.monthsLeft);
+    expect(plan.flags[0]).toMatch(/^Card 0%: your budget leaves about \$1,700\.00 a month to set aside/);
+
+    const small = buildPlan(base(card({ promoEndsOn: "2027-12-31" })), "paycheck").zeroOffers[0];
+    expect(small.shortCents).toBe(0);
+  });
+});

@@ -19,11 +19,11 @@ export function PlanSettingsForm({ settings, estimateText }: { settings: PlanSet
           hint="Debts charging more than this are paid off before you invest more. Investments can go down; paying off debt is a sure saving."
         />
         <PctField
-          label="Interest your savings account pays"
+          label="Interest your savings account pays (optional)"
           name="savingsRate"
           step="0.01"
-          defaultValue={num(settings.savingsRate * 100)}
-          hint="The APY of your high-yield savings. Debts charging this or less only get their minimum: your money earns more in savings."
+          defaultValue={settings.savingsRateFrom ? "" : num(settings.savingsRate * 100)}
+          hint={`${settings.savingsRateFrom ? `Leave blank to use ${settings.savingsRateFrom}'s rate, ${num(settings.savingsRate * 100)}%. ` : "Leave blank to use your savings account's rate. "}Debts charging this or less only get their minimum: your money earns more in savings.`}
         />
         <PctField
           label="Save for retirement (% of pre-tax pay)"

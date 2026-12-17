@@ -141,6 +141,7 @@ try {
   Set-CurrentRelease $Root $short
   Remove-Item $flag -Force
   if ($TestRollback) { Log "TestRollback: treating the health check as failed."; throw "Health check skipped for -TestRollback." }
+  Start-ServerKeeper $Root
   if (-not (Wait-Healthy $short 180)) { throw "Release $short didn't pass its health check within 3 minutes." }
 
   Log "Release $short is live."

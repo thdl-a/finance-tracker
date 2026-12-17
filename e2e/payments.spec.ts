@@ -38,16 +38,19 @@ test("Mark paid: a bill paid from checking shows as paid, checking goes down, an
   await expect(row.getByRole("button", { name: "Mark Lawn care paid" })).toBeVisible();
 });
 
-test("Dashboard: the amount next to Mark paid starts at what's due and can be changed; a partial payment leaves the rest", async ({ page }) => {
+test("Dashboard: Change details pays part of what's due; Mark paid then pays the rest in one tap", async ({ page }) => {
   // The previous test left "Lawn care" ($42.50, due in 3 days) unpaid.
   await page.goto("/");
   const row = page.getByRole("listitem").filter({ hasText: "Lawn care" }).first();
-  const amount = row.getByLabel("Amount to mark paid for Lawn care");
-  await expect(amount).toHaveValue("42.50");
-  await amount.fill("20");
-  await row.getByRole("button", { name: "Mark Lawn care paid" }).click();
+  await row.getByRole("button", { name: "Change details: mark Lawn care paid with a different amount, date or account" }).click();
+  const dialog = page.getByRole("dialog", { name: "Mark Lawn care paid" });
+  await expect(dialog.getByLabel("Amount")).toHaveValue("42.50");
+  await dialog.getByLabel("Amount").fill("20");
+  await dialog.getByRole("button", { name: "Save payment" }).click();
   await expect(page.getByRole("status").getByText(/Marked Lawn care paid: \$20\.00\./)).toBeVisible();
-  // What's left is filled in next time.
-  await expect(amount).toHaveValue("22.50");
   await expect(row).toContainText("$20.00 paid");
+
+  // One tap pays what's left.
+  await row.getByRole("button", { name: "Mark Lawn care paid: $22.50, today" }).click();
+  await expect(page.getByRole("status").getByText(/Marked Lawn care paid: \$22\.50\./)).toBeVisible();
 });

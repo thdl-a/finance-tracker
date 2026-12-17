@@ -308,7 +308,9 @@ type BatchRow = typeof changeBatches.$inferSelect;
  * - undo: the most recently touched action still in effect → revert its tip (the action or its redo).
  * - redo: the most recently undone action → revert its undo; only while no new action came after it.
  */
-export async function undoRedoTargets(db: DB): Promise<{ undo?: BatchRow & { title: string }; redo?: BatchRow & { title: string } }> {
+export async function undoRedoTargets(
+  db: DB,
+): Promise<{ undo?: BatchRow & { title: string }; redo?: BatchRow & { title: string }; syncAfterUndo?: boolean }> {
   const all = await db.select().from(changeBatches).orderBy(desc(changeBatches.id));
   const byId = new Map(all.map((b) => [b.id, b]));
   const rootOf = (b: BatchRow) => {
@@ -333,7 +335,10 @@ export async function undoRedoTargets(db: DB): Promise<{ undo?: BatchRow & { tit
     else if (tip.id > newestAction) redo ??= { ...tip, title: root.label };
     if (undo && redo) break;
   }
-  return { undo, redo };
+  // A bank sync still in effect after the change Undo would revert (e.g. linking accounts, then their
+  // first sync): undoing it in one click could leave the synced rows behind, so the caller sends you to History.
+  const syncAfterUndo = !!undo && all.some((b) => b.origin === "sync" && b.revertOfBatchId == null && b.revertedByBatchId == null && b.id > undo!.id);
+  return { undo, redo, syncAfterUndo };
 }
 
 /** The batch the global "Undo" button reverts. */

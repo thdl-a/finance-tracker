@@ -106,8 +106,9 @@ function PauseButton({ bill }: { bill: Bill }) {
 }
 
 /**
- * Bills and subscriptions with Edit, Pause/Resume and Delete; the one being edited (`editId`) shows its
- * form in place. Paused bills come last. `base`: the page's own address.
+ * Bills and subscriptions with Edit (and Resume on a paused one); the one being edited (`editId`) shows its
+ * form in place, with Pause and Delete under it, away from the everyday buttons. Paused bills come last.
+ * `base`: the page's own address.
  */
 export function BillList({ o, editId, base, progress, empty, payFrom }: { o: Overview; editId: number | null; base: string; progress?: SetupProgress; empty: ReactNode; /** Show "Mark paid" (the Bills page). */ payFrom?: PayFrom }) {
   const bills = [...o.recurring].sort((a, b) => Number(b.active) - Number(a.active));
@@ -136,8 +137,7 @@ export function BillList({ o, editId, base, progress, empty, payFrom }: { o: Ove
               <ButtonLink variant="secondary" size="sm" href={withEdit(base, r.id)} aria-label={`Edit ${r.name}`}>
                 Edit
               </ButtonLink>
-              <PauseButton bill={r} />
-              <DeleteButton kind="recurring" id={r.id} label={`${KIND_LABEL[r.kind]?.toLowerCase() ?? "bill"} ${r.name}`} />
+              {!r.active && <PauseButton bill={r} />}
             </>
           ),
         editing:
@@ -145,6 +145,10 @@ export function BillList({ o, editId, base, progress, empty, payFrom }: { o: Ove
             <>
               <EditingTitle>{r.name}</EditingTitle>
               <BillForm item={r} o={o} base={base} />
+              <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-200 pt-3 dark:border-slate-800">
+                <PauseButton bill={r} />
+                <DeleteButton kind="recurring" id={r.id} label={`${KIND_LABEL[r.kind]?.toLowerCase() ?? "bill"} ${r.name}`} />
+              </div>
             </>
           ) : undefined,
       }))}

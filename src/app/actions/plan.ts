@@ -17,7 +17,8 @@ export async function savePlanSettingsAction(_: ActionState, fd: FormData): Prom
       return n;
     };
     const savingsRate = () => {
-      const v = required(pct(fd, "savingsRate"), "savingsRate");
+      const v = pct(fd, "savingsRate");
+      if (v == null) return null;
       const growth = pct(fd, "expectedReturn");
       if (growth != null && v > growth) throw new FieldError("Savings interest: enter no more than your expected investment growth.", "savingsRate");
       return v;

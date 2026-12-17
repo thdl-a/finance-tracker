@@ -65,9 +65,10 @@ function GridTable({
   lookupOk: boolean;
 }) {
   return (
-    <div className="overflow-x-auto">
-      <table className={cx("w-full table-fixed border-separate border-spacing-1 text-sm", cols.length > 1 ? "min-w-[56rem]" : "min-w-[28rem]")}>
-        <thead>
+    <div className="sm:overflow-x-auto">
+      {/* Phones: one card after another, its quarters stacked under it; wider screens: a table to scroll. */}
+      <table className={cx("w-full border-separate border-spacing-1 text-sm max-sm:block sm:table-fixed", cols.length > 1 ? "sm:min-w-[56rem]" : "sm:min-w-[28rem]")}>
+        <thead className="max-sm:hidden">
           <tr className="text-left text-xs text-slate-500 dark:text-slate-400">
             <th className="w-44 px-2">Card</th>
             {cols.map((c) => {
@@ -81,12 +82,12 @@ function GridTable({
             })}
           </tr>
         </thead>
-        <tbody>
+        <tbody className="max-sm:block">
           {programs.map(({ product, cards }) => {
             const tpl = product.rotating!;
             return (
-              <tr key={product.id} className="align-top">
-                <td className="px-2 py-2">
+              <tr key={product.id} className="align-top max-sm:mb-4 max-sm:block">
+                <td className="px-2 py-2 max-sm:block max-sm:px-0">
                   <p className="font-medium">{product.name}</p>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
                     {formatPct(tpl.rate)}
@@ -130,14 +131,20 @@ function QuarterCell({
   const past = col.end < today;
   const current = col.start <= today && today <= col.end;
   const rules = cards[0].rules.filter((r) => r.kind === "rotating" && r.startsOn === col.start);
-  const cellCls = cx("rounded border p-2", current ? "border-slate-400 dark:border-slate-500" : "border-slate-200 dark:border-slate-800", past && "opacity-60");
+  const cellCls = cx(
+    "rounded border p-2 max-sm:mt-2 max-sm:block max-sm:before:mb-1 max-sm:before:block max-sm:before:text-xs max-sm:before:font-semibold max-sm:before:content-[attr(data-label)]",
+    current ? "border-slate-400 dark:border-slate-500" : "border-slate-200 dark:border-slate-800",
+    past && "opacity-60",
+  );
+  // Phones show the table as stacked rows, so each quarter names itself.
+  const phoneLabel = `${QUARTER_MONTHS[col.quarter - 1]} ${col.year}${current ? " · now" : ""}`;
 
   if (rules.length === 0) {
-    if (past) return <td className={cellCls} data-quarter={col.start} data-current={current || undefined}><span className="text-xs text-slate-500 dark:text-slate-400">—</span></td>;
+    if (past) return <td className={cellCls} data-quarter={col.start} data-current={current || undefined} data-label={phoneLabel}><span className="text-xs text-slate-500 dark:text-slate-400">—</span></td>;
     const rec = drafts.get(draftKey(productId, col.year, col.quarter));
     const soon = current || daysBetween(today, col.start) <= LOOKAHEAD_DAYS;
     return (
-      <td className={cellCls} data-quarter={col.start} data-current={current || undefined}>
+      <td className={cellCls} data-quarter={col.start} data-current={current || undefined} data-label={phoneLabel}>
         {rec?.status === "found" ? (
           <DraftReview productId={productId} col={col} rec={rec} />
         ) : (
@@ -158,7 +165,7 @@ function QuarterCell({
   const r0 = rules[0];
   const sourceLabel = r0.source === "catalog" ? "Categories from the card's calendar" : r0.source === "ai" ? "Categories looked up and approved by you" : "Categories you entered";
   return (
-    <td className={cellCls} data-quarter={col.start} data-current={current || undefined}>
+    <td className={cellCls} data-quarter={col.start} data-current={current || undefined} data-label={phoneLabel}>
       <ul className="flex flex-wrap gap-1">
         {rules.map((r) => (
           <li key={r.id} className="rounded bg-slate-100 px-1.5 py-0.5 text-xs dark:bg-slate-800">

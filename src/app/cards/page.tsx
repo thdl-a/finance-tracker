@@ -68,7 +68,29 @@ async function CardsContent() {
 function BestCards({ data }: { data: RewardsData }) {
   return (
     <Card title={`Best card to use today (${formatDate(data.today)})`}>
-      <div className="overflow-x-auto">
+      {/* Phones: one row per category, the card and why under it. */}
+      <ul className="divide-y divide-slate-100 text-sm sm:hidden dark:divide-slate-800">
+        {data.bestByCategory.map(({ category, quotes }) => {
+          const best = quotes[0];
+          const nudge = quotes.find((q) => q.needsActivation);
+          if (!best) return null;
+          return (
+            <li key={category} className="py-2">
+              <div className="flex items-baseline justify-between gap-3">
+                <span className="min-w-0">{label(category)}</span>
+                <span className="shrink-0 tabular-nums">{formatPct(best.valueRate, 1)}</span>
+              </div>
+              <p className="font-medium">{best.cardName}</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                {best.note}
+                {best.capRemainingCents != null && ` · ${formatMoney(best.capRemainingCents)} left before the bonus limit`}
+                {nudge && <span className="ml-1 text-amber-700 dark:text-amber-400">· {nudge.cardName}: {nudge.note}</span>}
+              </p>
+            </li>
+          );
+        })}
+      </ul>
+      <div className="hidden overflow-x-auto sm:block">
         <table className="w-full text-sm">
           <thead className="text-left text-xs text-slate-500 dark:text-slate-400">
             <tr>

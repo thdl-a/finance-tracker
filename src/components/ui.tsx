@@ -32,9 +32,10 @@ export function PageHeader({ title, subtitle, actions }: { title: string; subtit
 
 export function Card({ title, children, className, actions, id }: { title?: ReactNode; children: ReactNode; className?: string; actions?: ReactNode; id?: string }) {
   return (
-    <section id={id} className={cx("scroll-mt-4 rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900", className)}>
+    // min-w-0: a wide child (a table that scrolls sideways, a long select) never stretches the card past the screen.
+    <section id={id} className={cx("min-w-0 scroll-mt-4 rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900", className)}>
       {(title || actions) && (
-        <div className="mb-4 flex items-center justify-between gap-2">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-x-2 gap-y-2">
           {title && <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">{title}</h2>}
           {actions}
         </div>
@@ -55,7 +56,7 @@ export function Disclosure({ summary, children, className, open }: { summary: Re
     <details className={cx("group", className)} open={open}>
       <summary
         className={cx(
-          "inline-flex cursor-pointer list-none items-center gap-1.5 rounded-lg px-2 py-1 -ml-2 text-sm font-medium text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800 [&::-webkit-details-marker]:hidden",
+          "inline-flex cursor-pointer list-none items-center gap-1.5 rounded-lg px-2 py-1 -ml-2 pointer-coarse:min-h-11 text-sm font-medium text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800 [&::-webkit-details-marker]:hidden",
           FOCUS_RING,
         )}
       >

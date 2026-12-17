@@ -4,6 +4,7 @@ import { useState } from "react";
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Button, Card, Empty } from "@/components/ui";
 import type { RatePoint } from "@/fx/types";
+import { formatDate } from "@/core/dates";
 import { formatRate, lastDays, TREND_CURRENCIES, trendSummary } from "./helpers";
 
 export type Histories = Record<string, RatePoint[]>;
@@ -38,9 +39,9 @@ export function TrendChart({ histories }: { histories: Histories }) {
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={data} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#94a3b833" />
-                <XAxis dataKey="date" tick={{ fontSize: 11 }} minTickGap={32} />
+                <XAxis dataKey="date" tick={{ fontSize: 11 }} minTickGap={32} tickFormatter={(d: string) => formatDate(d, { year: false })} />
                 <YAxis domain={["auto", "auto"]} tick={{ fontSize: 11 }} width={48} tickFormatter={(v: number) => v.toFixed(3)} />
-                <Tooltip formatter={(v) => [formatRate(Number(v)), `${cur} per USD`]} />
+                <Tooltip labelFormatter={(d) => formatDate(String(d))} formatter={(v) => [formatRate(Number(v)), `${cur} per USD`]} />
                 <Line type="monotone" dataKey="rate" stroke="var(--chart-main)" strokeWidth={2} dot={false} isAnimationActive={false} />
               </LineChart>
             </ResponsiveContainer>

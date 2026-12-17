@@ -44,7 +44,7 @@ describe("formatting", () => {
     expect(formatRate(NaN)).toBe("–");
   });
   it("formats asOf in UTC", () => {
-    expect(formatAsOf("2026-12-04T14:00:00Z")).toBe("2026-12-04 14:00 UTC");
+    expect(formatAsOf("2026-12-04T14:00:00Z", "America/New_York")).toBe("Dec 4, 2026 · 9:00 AM");
     expect(formatAsOf("garbage")).toBe("garbage");
   });
   it("labels providers", () => {

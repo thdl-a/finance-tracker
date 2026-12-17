@@ -83,11 +83,11 @@ describe("card panel", () => {
       promotions: [{ kind: "intro_apr", endsOn: "2028-03-02", promoApr: 0 }],
     };
     expect(nextPayment(slate, TODAY)).toMatchObject({ amountCents: 12_511, dueDate: "2026-12-27", extraCents: 0 });
-    // Dec 27, 2026 through Feb 27, 2028: 15 payments
-    expect(promoPayoffAdvice(slate, TODAY)).toEqual([{ label: "0% rate", balanceCents: 1_251_116, endsOn: "2028-03-02", payments: 15, monthlyCents: 83_408, regularCents: 0, onTrack: false }]);
-    // With $710 extra a month it's on track.
-    const extra = { ...slate, extraPaymentCents: 71_000 };
-    expect(nextPayment(extra, TODAY)).toMatchObject({ amountCents: 83_511, extraCents: 71_000, detail: "minimum · includes $710.00 extra · $12,511.16 avoids interest" });
+    // Paid off a month early, as the plan aims: Dec 27, 2026 through Jan 27, 2028 is 14 payments.
+    expect(promoPayoffAdvice(slate, TODAY)).toEqual([{ label: "0% rate", balanceCents: 1_251_116, endsOn: "2028-03-02", payoffBy: "2028-01-27", payments: 14, monthlyCents: 89_366, regularCents: 0, onTrack: false }]);
+    // With $770 extra a month it's on track. The whole balance is at 0%, so no "avoids interest".
+    const extra = { ...slate, extraPaymentCents: 77_000 };
+    expect(nextPayment(extra, TODAY)).toMatchObject({ amountCents: 89_511, extraCents: 77_000, detail: "minimum · includes $770.00 extra · 0% until Mar 2, 2028" });
     expect(promoPayoffAdvice(extra, TODAY)[0].onTrack).toBe(true);
     // Paying in full: no advice needed.
     expect(promoPayoffAdvice({ ...slate, payStrategy: "statement_full" }, TODAY)).toEqual([]);
@@ -106,8 +106,9 @@ describe("card panel", () => {
       extraPaymentCents: 13_000, // $25 minimum + $130 = $155: enough for $600 / 4, not with $1,000 paid first
       promotions: [{ kind: "balance_transfer", endsOn: "2027-03-10", balanceCents: 60_000, promoApr: 0 }],
     };
+    // Paid off a month early (by Feb 10): 3 payments, so $1,600 / 3.
     const [a] = promoPayoffAdvice(card, TODAY);
-    expect(a).toMatchObject({ payments: 4, regularCents: 100_000, monthlyCents: 40_000, onTrack: false });
+    expect(a).toMatchObject({ payoffBy: "2027-02-10", payments: 3, regularCents: 100_000, monthlyCents: 53_334, onTrack: false });
   });
 
   it("split (Automatic with part at 0%): shows the regular part in full + the 0% share", () => {

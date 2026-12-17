@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test("create profile → setup → plan and overview → update balance → undo", async ({ page }) => {
+test("create profile → setup → plan and where you stand → update balance → undo", async ({ page }) => {
   // First run sends you to create a profile.
   await page.goto("/");
   await expect(page).toHaveURL(/\/profiles\?welcome=1/);
@@ -48,22 +48,22 @@ test("create profile → setup → plan and overview → update balance → undo
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
 
-  // Overview: 3,000 − 500
-  await page.goto("/overview");
-  await expect(page.getByText("$2,500.00")).toBeVisible();
-  await expect(page.getByText("10%")).toBeVisible(); // utilization
+  // Where you stand (on the dashboard): 3,000 − 500
+  const stand = page.locator("section").filter({ has: page.getByRole("heading", { name: "Where you stand" }) });
+  await expect(stand.getByText("$2,500.00").first()).toBeVisible();
+  await expect(stand.getByText("10%")).toBeVisible(); // utilization
 
   // Pay off the card
   await page.goto("/balances");
   await page.locator('input[name^="bal_"]').nth(1).fill("0");
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect(page.getByText("1 balance saved.")).toBeVisible();
-  await page.goto("/overview");
-  await expect(page.getByText("$3,000.00").first()).toBeVisible();
+  await page.goto("/");
+  await expect(stand.getByText("$3,000.00").first()).toBeVisible();
 
-  // Undo from the sidebar
+  // Undo from the sidebar (a change this recent gets a one-click button)
   await page.getByRole("button", { name: /Undo/ }).click();
-  await expect(page.getByText("$2,500.00")).toBeVisible();
+  await expect(stand.getByText("$2,500.00").first()).toBeVisible();
 
   // History shows it, with Redo available
   await page.goto("/history");
@@ -83,21 +83,28 @@ test("create profile → setup → plan and overview → update balance → undo
     await current.getByRole("button", { name: "Save", exact: true }).click();
   }
   // The alert links to the card company's activation page and marks it done from there.
-  await page.goto("/overview");
-  const alert = page.locator("li", { hasText: /Freedom Flex ••1234: .*bonus/ });
+  await page.goto("/");
+  const alert = page.getByRole("status").filter({ hasText: /Freedom Flex ••1234: .*bonus/ });
   await expect(alert.getByRole("link", { name: /Activate on the card's site/ })).toHaveAttribute("href", "https://www.chasebonus.com");
+  // Once this quarter's deadline has passed, the alert is about next quarter, which is under "Other quarters".
+  const isNext = /it starts in \d+ days/.test((await alert.textContent()) ?? "");
+  const now = new Date();
+  const nextStart = new Date(Date.UTC(now.getFullYear(), (Math.floor(now.getMonth() / 3) + 1) * 3, 1)).toISOString().slice(0, 10);
+  const cell = isNext ? page.locator(`td[data-quarter="${nextStart}"]`).first() : current;
   await alert.getByRole("button", { name: /I activated/ }).click();
   await expect(page.getByText(/Marked .*Freedom Flex ••1234's bonus activated\./)).toBeVisible();
-  await expect(page.locator("li", { hasText: /Freedom Flex ••1234: .*bonus/ })).toHaveCount(0);
+  await expect(page.getByRole("status").filter({ hasText: /Freedom Flex ••1234: .*bonus/ })).toHaveCount(0);
   await page.goto("/cards");
-  await expect(current.getByText(/✓ ••1234 activated/)).toBeVisible();
-  await expect(page.getByRole("article", { name: /Freedom Flex ••1234/ })).toContainText("✓ Activated");
+  if (isNext) await page.locator("summary", { hasText: "Other quarters" }).click();
+  await expect(cell.getByText(/✓ ••1234 activated/)).toBeVisible();
+  // The card itself shows this quarter only.
+  if (!isNext) await expect(page.getByRole("article", { name: /Freedom Flex ••1234/ })).toContainText("✓ Activated");
   // Taking it back asks first, and can be undone.
   page.once("dialog", (d) => d.accept());
-  await current.getByRole("button", { name: /Mark ••1234's .* not activated/ }).click();
-  await expect(current.getByRole("button", { name: /I activated ••1234/ })).toBeVisible();
+  await cell.getByRole("button", { name: /Mark ••1234's .* not activated/ }).click();
+  await expect(cell.getByRole("button", { name: /I activated ••1234/ })).toBeVisible();
   await page.locator('[aria-live="polite"]').getByRole("button", { name: "Undo" }).click();
-  await expect(current.getByText(/✓ ••1234 activated/)).toBeVisible();
+  await expect(cell.getByText(/✓ ••1234 activated/)).toBeVisible();
   if (await current.getByText("Groceries", { exact: true }).count()) {
     const groceriesRow = page.locator("tr", { hasText: "Groceries" }).first();
     await expect(groceriesRow).toContainText("Freedom Flex");

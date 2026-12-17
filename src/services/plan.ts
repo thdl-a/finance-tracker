@@ -1,10 +1,10 @@
 /** "Your plan": loads a profile's data into the plan engine (core/plan.ts), plus the plan's settings. */
-import { and, eq, gte, lt } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import type { DB } from "@/db/client";
 import { recordChanges } from "@/db/history";
-import { debitSpending, IMPORTED_SOURCES } from "./spending-analysis";
-import { accounts, appSettings, cardPromotions, categoryBudgets, incomeChanges, incomeSources, paycheckAdjustments, transactions, yearlyLimits } from "@/db/schema";
+import { debitSpending, IMPORTED_SOURCES, loadSpendingRows } from "./spending-analysis";
+import { accounts, appSettings, cardPromotions, categoryBudgets, incomeChanges, incomeSources, paycheckAdjustments, yearlyLimits } from "@/db/schema";
 import { openIraTaxYears } from "@/core/retirement";
 import { containsWord, setAside } from "@/core/bills";
 import { addDays, addMonths, advance, formatDate, formatMonth, nextDayOfMonth, rollForward, today as todayFn, type Frequency, type ISODate } from "@/core/dates";
@@ -25,24 +25,47 @@ export const PlanSettingsInput = z.object({
   expectedReturn: z.number().min(0).max(0.3),
   cushionMonths: z.number().min(0).max(12),
   emergencyMonths: z.number().min(0).max(24),
-  savingsRate: z.number().min(0).max(0.2).default(DEFAULT_PLAN_SETTINGS.savingsRate),
+  /** null = use your savings account's rate. */
+  savingsRate: z.number().min(0).max(0.2).nullable().default(null),
+  /** Set when savingsRate was saved by this version (older saves wrote the 4% default along with the rest). */
+  savingsRateSet: z.boolean().optional(),
   retirementPct: z.number().min(0).max(0.9).default(DEFAULT_PLAN_SETTINGS.retirementPct),
   spendingMonthlyCents: z.number().int().min(0).nullable(),
 });
 
+/**
+ * The plan's settings. The savings rate comes from your savings account (the best rate among savings
+ * accounts that have one) unless you typed your own in Plan settings. Older saves wrote the 4% built-in
+ * default along with the other settings, so a 4% saved before `savingsRateSet` existed follows the account.
+ */
 export async function loadPlanSettings(db: DB): Promise<PlanSettings> {
-  const [row] = await db.select().from(appSettings).where(eq(appSettings.key, SETTINGS_KEY));
-  if (!row) return { ...DEFAULT_PLAN_SETTINGS };
-  try {
-    return { ...DEFAULT_PLAN_SETTINGS, ...PlanSettingsInput.partial().parse(JSON.parse(row.value)) };
-  } catch {
-    return { ...DEFAULT_PLAN_SETTINGS };
+  const [[row], acctRows] = await Promise.all([
+    db.select().from(appSettings).where(eq(appSettings.key, SETTINGS_KEY)),
+    db.select({ name: accounts.name, type: accounts.type, rate: accounts.annualRate, archived: accounts.archived }).from(accounts),
+  ]);
+  let stored: Partial<z.infer<typeof PlanSettingsInput>> = {};
+  if (row) {
+    try {
+      stored = PlanSettingsInput.partial().parse(JSON.parse(row.value));
+    } catch {
+      stored = {};
+    }
   }
+  const { savingsRate: own, savingsRateSet, ...rest } = stored;
+  const settings: PlanSettings = { ...DEFAULT_PLAN_SETTINGS, ...rest, savingsRateFrom: null };
+  if (own != null && (savingsRateSet || own !== LEGACY_SAVINGS_DEFAULT)) return { ...settings, savingsRate: own };
+  const best = acctRows
+    .filter((a) => !a.archived && (a.type === "savings" || a.type === "hysa") && a.rate != null && a.rate > 0)
+    .sort((a, b) => b.rate! - a.rate!)[0];
+  if (best) return { ...settings, savingsRate: best.rate!, savingsRateFrom: best.name };
+  return { ...settings, savingsRate: own ?? DEFAULT_PLAN_SETTINGS.savingsRate };
 }
+
+const LEGACY_SAVINGS_DEFAULT = 0.04;
 
 export async function savePlanSettings(db: DB, input: z.input<typeof PlanSettingsInput>) {
   const v = PlanSettingsInput.parse(input);
-  const value = JSON.stringify(v);
+  const value = JSON.stringify({ ...v, savingsRateSet: true });
   return recordChanges(db, "Changed plan settings", async (rec) => {
     const [row] = await rec.tx.select().from(appSettings).where(eq(appSettings.key, SETTINGS_KEY));
     return row ? rec.update(appSettings, SETTINGS_KEY, { value }) : rec.insert(appSettings, { key: SETTINGS_KEY, value });
@@ -172,10 +195,9 @@ export async function estimateSpending(
 
   const thisMonth = `${today.slice(0, 7)}-01`;
   const from = addMonths(thisMonth, -3);
-  const rows = await db
-    .select({ date: transactions.date, cents: transactions.amountUsdCents, merchant: transactions.merchant, description: transactions.description, accountId: transactions.accountId, source: transactions.source })
-    .from(transactions)
-    .where(and(gte(transactions.date, from), lt(transactions.date, thisMonth), eq(transactions.isTransfer, false)));
+  const rows = (await loadSpendingRows(db, { from, to: addDays(thisMonth, -1) }))
+    .filter((t) => t.moved == null)
+    .map((t) => ({ date: t.date, cents: t.amountUsdCents, merchant: t.merchant, description: t.description, accountId: t.accountId, source: t.source }));
   const names = billNames.map((n) => n.toLowerCase().trim()).filter((n) => n.length >= 3);
   const isBill = (r: { merchant: string | null; description: string | null }) => {
     const text = `${r.merchant ?? ""} ${r.description ?? ""}`.toLowerCase();
@@ -187,9 +209,25 @@ export async function estimateSpending(
     const m = r.date.slice(0, 7);
     byMonth.set(m, (byMonth.get(m) ?? 0) + r.cents);
   }
+  // A first month the records start partway into (a bank linked on the 13th) would pull the average down:
+  // drop it when there are full months, else scale it up to a whole month and say so.
+  const firstDate = rows.reduce<ISODate | null>((min, r) => (min == null || r.date < min ? r.date : min), null);
+  let partial: { month: string; from: ISODate } | null = null;
+  if (firstDate && Number(firstDate.slice(8, 10)) > 3 && byMonth.has(firstDate.slice(0, 7))) {
+    const month = firstDate.slice(0, 7);
+    if (byMonth.size > 1) byMonth.delete(month);
+    else {
+      const monthEnd = addDays(addMonths(`${month}-01`, 1), -1);
+      const days = Number(monthEnd.slice(8, 10));
+      const covered = days - Number(firstDate.slice(8, 10)) + 1;
+      byMonth.set(month, Math.round((byMonth.get(month)! * days) / covered));
+      partial = { month, from: firstDate };
+    }
+  }
   const months = [...byMonth.keys()].sort();
   const restCents = byMonth.size ? Math.round([...byMonth.values()].reduce((s, c) => s + c, 0) / byMonth.size) : 0;
-  const span = (ms: string[]) => (ms.length === 1 ? formatMonth(ms[0]) : `${formatMonth(ms[0])} – ${formatMonth(ms[ms.length - 1])}`);
+  const span = (ms: string[]) =>
+    partial ? `${formatDate(partial.from)} on, scaled to a full month` : ms.length === 1 ? formatMonth(ms[0]) : `${formatMonth(ms[0])} – ${formatMonth(ms[ms.length - 1])}`;
 
   if (debit.parts.length > 0) {
     const debitMonths = [...new Set(debit.parts.flatMap((p) => p.months))].sort();
@@ -198,10 +236,10 @@ export async function estimateSpending(
     return {
       monthlyCents: debit.totalCents + restCents,
       source: "debit",
-      detail: `Debit ${formatMoney(debit.totalCents)} (from ${where}) + ${formatMoney(restCents)} other spending (your average for ${span(months)}, not counting bills)`,
+      detail: `Debit ${formatMoney(debit.totalCents)} (from ${where}) + ${formatMoney(restCents)} other spending (your average from ${span(months)}, not counting bills)`,
     };
   }
-  if (byMonth.size > 0) return { monthlyCents: restCents, source: "history", detail: `Your average for ${span(months)}, not counting bills` };
+  if (byMonth.size > 0) return { monthlyCents: restCents, source: "history", detail: `Your monthly average from ${span(months)}, not counting bills` };
   const budgets = await db.select().from(categoryBudgets).where(eq(categoryBudgets.active, true));
   const limits = budgets.reduce((s, b) => s + b.monthlyLimitCents, 0);
   if (limits > 0) return { monthlyCents: limits, source: "limits", detail: "The total of your spending limits (no spending history yet)" };

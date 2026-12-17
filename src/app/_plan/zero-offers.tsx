@@ -22,6 +22,12 @@ export function ZeroOffers({ offers }: { offers: ZeroOffer[] }) {
             {z.promoId != null && <> · set aside so far {formatMoney(z.setAsideCents)}</>}
             {!z.urgent && z.setAsideMonthlyCents > 0 && <> · set aside {formatMoney(z.setAsideMonthlyCents)} a month</>}
           </p>
+          {z.shortCents > 0 && (
+            <p className="mt-1 text-sm text-rose-700 dark:text-rose-300">
+              Your budget leaves about {formatMoney(z.fundedMonthlyCents)} a month for this, so about {formatMoney(z.shortCents)} would still be owed
+              when it&apos;s due. Whatever is left starts charging interest after {formatDate(z.endsOn)}.
+            </p>
+          )}
           {z.promoId != null && (
             <Disclosure className="mt-1" summary="Update">
               <ActionForm action={setPromoSetAsideAction} className="flex flex-wrap items-end gap-3">

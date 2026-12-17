@@ -69,7 +69,7 @@ export function HowItDecides({ plan }: { plan: Plan }) {
         </li>
         <li>
           <strong>Anything left</strong> goes to savings.
-          {plan.cheapDebts.length > 0 && ` ${debts(plan.cheapDebts)} ${plan.cheapDebts.length === 1 ? "charges" : "charge"} no more than your savings pays (${formatPct(s.savingsRate)}), so ${plan.cheapDebts.length === 1 ? "it gets" : "they get"} only the minimum.`}
+          {plan.cheapDebts.length > 0 && ` ${debts(plan.cheapDebts)} ${plan.cheapDebts.length === 1 ? "charges" : "charge"} no more than your savings pays (${s.savingsRateFrom ? `${s.savingsRateFrom}, ` : ""}${formatPct(s.savingsRate)}), so ${plan.cheapDebts.length === 1 ? "it gets" : "they get"} only the minimum.`}
         </li>
       </ol>
       <p className="mt-3 text-sm text-slate-600 dark:text-slate-400">Change the expected growth, savings rate, cushion or emergency fund in Plan settings. This is a guide, not financial advice.</p>

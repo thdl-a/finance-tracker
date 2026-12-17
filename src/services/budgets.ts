@@ -1,9 +1,10 @@
 /** Category budgets (monthly limits). Writes go through change history (undoable). */
-import { and, eq, gte, lte } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { z } from "zod";
 import type { DB } from "@/db/client";
+import { loadSpendingRows } from "./spending-analysis";
 import { recordChanges } from "@/db/history";
-import { categoryBudgets, transactions } from "@/db/schema";
+import { categoryBudgets } from "@/db/schema";
 import { budgetStatuses, type BudgetStatus } from "@/core/budgets";
 import { categoryLabel } from "@/core/categories";
 import { formatMoney } from "@/core/money";
@@ -31,14 +32,11 @@ export async function clearBudget(db: DB, category: string) {
   return recordChanges(db, `Cleared ${categoryLabel(category)} budget`, (rec) => rec.delete(categoryBudgets, existing.id));
 }
 
-/** Spending per category for a `YYYY-MM` month (non-transfer, imported and manual). */
+/** Spending per category for a `YYYY-MM` month (imported and manual; moved money left out). */
 export async function monthSpending(db: DB, month: string) {
-  const rows = await db
-    .select({ category: transactions.category, cents: transactions.amountUsdCents })
-    .from(transactions)
-    .where(and(gte(transactions.date, `${month}-01`), lte(transactions.date, `${month}-31`), eq(transactions.isTransfer, false)));
+  const rows = await loadSpendingRows(db, { from: `${month}-01`, to: `${month}-31` });
   const byCat = new Map<string, number>();
-  for (const r of rows) byCat.set(r.category, (byCat.get(r.category) ?? 0) + r.cents);
+  for (const r of rows) if (r.moved == null) byCat.set(r.category, (byCat.get(r.category) ?? 0) + r.amountUsdCents);
   return byCat;
 }
 

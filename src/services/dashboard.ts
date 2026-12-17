@@ -60,7 +60,7 @@ export async function loadDashboard(db: DB, today = todayFn()) {
     .map((c) => ({
       id: c.id,
       productId: c.cardProductId,
-      name: `${productById.get(c.cardProductId ?? -1)?.name ?? acctById.get(c.accountId)!.name} ••${c.last4}`,
+      name: `${acctById.get(c.accountId)!.name} ••${c.last4}`,
       balanceCents: bal(c.accountId),
       /** null = not added yet. */
       creditLimitCents: c.creditLimitCents,

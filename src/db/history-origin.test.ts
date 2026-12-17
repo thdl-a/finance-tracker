@@ -41,6 +41,17 @@ describe("bank-sync batches and the Undo button", () => {
     expect(undo?.id).not.toBe(batchId);
   });
 
+  it("says when a sync still in effect came after the change Undo would revert", async () => {
+    await addAccount(db, { name: "Rainy Day", type: "savings", balanceCents: 5_000 });
+    const rainy = (await db.query.accounts.findMany()).find((a) => a.name === "Rainy Day")!;
+    expect((await undoRedoTargets(db)).syncAfterUndo).toBe(false);
+    const { batchId } = await syncBatch(rainy.id, 7_700);
+    expect(await undoRedoTargets(db)).toMatchObject({ syncAfterUndo: true, undo: expect.objectContaining({ title: expect.stringMatching(/Rainy Day/) }) });
+    // With that sync undone, one-click Undo is safe again.
+    await revertBatch(db, batchId);
+    expect((await undoRedoTargets(db)).syncAfterUndo).toBe(false);
+  });
+
   it("a sync batch can still be undone from History; its ledger rows stay", async () => {
     const [account] = await db.query.accounts.findMany();
     const { batchId } = await syncBatch(account.id, 222_200);

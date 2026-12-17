@@ -3,7 +3,7 @@
  * transactions, with the choices you make on the Debit spending tab (merchant rules, one-offs, your own
  * amounts). Choices live in app_settings as JSON, and every change can be undone.
  */
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, lte } from "drizzle-orm";
 import type { DB } from "@/db/client";
 import { recordChanges } from "@/db/history";
 import { accounts, appSettings, housing, loans, recurringExpenses, transactions } from "@/db/schema";
@@ -11,10 +11,12 @@ import { categoryLabel } from "@/core/categories";
 import { today as todayFn, type ISODate } from "@/core/dates";
 import { merchantKey } from "@/core/merchant-categories";
 import { analyzeSpending, NOT_SPENDING, type MerchantRule, type SpendingAnalysis } from "@/core/spending-analysis";
+import { movedReasons, pairingWindow, type MovedReason, type RowChoice } from "@/core/spending-kind";
 
 const RULES_KEY = "spending.merchantRules";
 const ONE_OFFS_KEY = "spending.oneOffs";
 const OVERRIDES_KEY = "spending.planOverrides";
+const ROW_CHOICES_KEY = "spending.rowChoices";
 
 /** Account types a debit card spends from. */
 export const DEBIT_TYPES = ["checking"] as const;
@@ -43,6 +45,74 @@ async function writeJson(rec: Parameters<Parameters<typeof recordChanges>[2]>[0]
 export const loadMerchantRules = (db: DB) => loadJson<Record<string, MerchantRule>>(db, RULES_KEY);
 const loadOneOffs = (db: DB) => loadJson<Record<string, "one_off" | "normal">>(db, ONE_OFFS_KEY);
 const loadOverrides = (db: DB) => loadJson<Record<string, Record<string, number>>>(db, OVERRIDES_KEY);
+const loadRowChoices = (db: DB) => loadJson<Record<string, RowChoice>>(db, ROW_CHOICES_KEY);
+
+type Txn = typeof transactions.$inferSelect;
+export type SpendingRow = Txn & { moved: MovedReason | null };
+
+/**
+ * Transactions dated `from`–`to` (both optional), each with why it's moved money rather than spending
+ * (`moved`), or null when it counts. Reads a few days either side so both halves of a move between your
+ * own accounts are seen. See core/spending-kind for the rules.
+ */
+export async function loadSpendingRows(db: DB, range: { from?: ISODate; to?: ISODate } = {}): Promise<SpendingRow[]> {
+  const win = range.from && range.to ? pairingWindow(range.from, range.to) : range;
+  const conds = [];
+  if (win.from) conds.push(gte(transactions.date, win.from));
+  if (win.to) conds.push(lte(transactions.date, win.to));
+  const [rows, acctRows, leaveOut, merchantRules, rowChoices] = await Promise.all([
+    db.select().from(transactions).where(conds.length ? and(...conds) : undefined),
+    db.select({ id: accounts.id, type: accounts.type }).from(accounts),
+    paymentsToLeaveOut(db),
+    loadMerchantRules(db),
+    loadRowChoices(db),
+  ]);
+  const reasons = movedReasons(
+    rows.map((t) => ({ id: t.id, date: t.date, amountCents: t.amountUsdCents, merchant: t.merchant, description: t.description, isTransfer: t.isTransfer, accountId: t.accountId, source: t.source })),
+    { accountTypes: new Map(acctRows.map((a) => [a.id, a.type])), loanPayees: leaveOut.payeeNames, merchantRules, rowChoices },
+  );
+  return rows
+    .filter((t) => (!range.from || t.date >= range.from) && (!range.to || t.date <= range.to))
+    .map((t) => ({ ...t, moved: reasons.get(t.id) ?? null }));
+}
+
+/** One bank row counted as spending, as moved money, or back to the automatic choice (`null`). */
+export async function setRowChoice(db: DB, id: number, choice: RowChoice | null) {
+  const [row] = await db.select().from(transactions).where(eq(transactions.id, id));
+  if (!row) throw new Error("That transaction is gone. Refresh the page.");
+  const all = await loadRowChoices(db);
+  if (choice == null) delete all[String(id)];
+  else all[String(id)] = choice;
+  const name = row.merchant || row.description || "Transaction";
+  const label = choice === "moved" ? `${name}: not spending` : choice === "spending" ? `${name}: counts as spending` : `${name}: automatic`;
+  return recordChanges(db, label, (rec) => writeJson(rec, ROW_CHOICES_KEY, all));
+}
+
+/** Several rows at once, as one change: a new category, or left out of spending. */
+export async function updateRows(db: DB, ids: number[], change: { category: string } | { choice: RowChoice }) {
+  const unique = [...new Set(ids)].filter((n) => Number.isInteger(n));
+  if (unique.length === 0) throw new Error("Select at least one row first.");
+  const rows = await db.select({ id: transactions.id }).from(transactions).where(inArray(transactions.id, unique));
+  if (rows.length === 0) throw new Error("Those transactions are gone. Refresh the page.");
+  const n = rows.length;
+  const what = n === 1 ? "1 transaction" : `${n} transactions`;
+  if ("category" in change)
+    return recordChanges(db, `${what}: ${categoryLabel(change.category)}`, async (rec) => {
+      for (const r of rows) await rec.update(transactions, r.id, { category: change.category });
+    });
+  const all = await loadRowChoices(db);
+  for (const r of rows) all[String(r.id)] = change.choice;
+  return recordChanges(db, `${what}: ${change.choice === "moved" ? "not spending" : "counts as spending"}`, (rec) => writeJson(rec, ROW_CHOICES_KEY, all));
+}
+
+/** A bank row's category; with `always`, every row from that merchant (now and later). */
+export async function setRowCategory(db: DB, id: number, category: string, always: boolean) {
+  const [row] = await db.select().from(transactions).where(eq(transactions.id, id));
+  if (!row) throw new Error("That transaction is gone. Refresh the page.");
+  const name = row.merchant || row.description || "Transaction";
+  if (always) return setMerchantRule(db, row.merchant || row.description || "", category, name);
+  return recordChanges(db, `${name}: ${categoryLabel(category)}`, (rec) => rec.update(transactions, id, { category }));
+}
 
 /**
  * Checking accounts, with how many imported transactions each has (most first). Only imported bank files
@@ -86,15 +156,18 @@ export async function loadDebitAnalysis(db: DB, accountId?: number | null, today
 }
 
 async function analyzeAccount(db: DB, accountId: number, today: ISODate): Promise<SpendingAnalysis> {
-  const [rows, leaveOut, merchantRules, oneOffs, overrides] = await Promise.all([
-    db.select().from(transactions).where(and(eq(transactions.accountId, accountId), inArray(transactions.source, IMPORTED_SOURCES))),
+  const [all, leaveOut, merchantRules, oneOffs, overrides] = await Promise.all([
+    loadSpendingRows(db),
     paymentsToLeaveOut(db),
     loadMerchantRules(db),
     loadOneOffs(db),
     loadOverrides(db),
   ]);
+  const rows = all.filter((t) => t.accountId === accountId && (IMPORTED_SOURCES as string[]).includes(t.source));
   return analyzeSpending(
-    rows.map((t) => ({ id: t.id, date: t.date, amountCents: t.amountUsdCents, merchant: t.merchant, description: t.description, category: t.category, isTransfer: t.isTransfer })),
+    // Moved money (a card payment, a move to savings...) is left out like a transfer; money coming in stays
+    // and merchants marked "Not spending" stay as they were, so the analysis counts them under their own reasons.
+    rows.map((t) => ({ id: t.id, date: t.date, amountCents: t.amountUsdCents, merchant: t.merchant, description: t.description, category: t.category, isTransfer: t.isTransfer || (t.moved != null && t.moved !== "money_in" && t.moved !== "not_spending") })),
     { today, ...leaveOut, merchantRules, oneOffs, overrides: overrides[String(accountId)] ?? {} },
   );
 }
