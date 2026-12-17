@@ -89,6 +89,19 @@ function Wait-Healthy($Release, $TimeoutSec) {
   return $false
 }
 
+# Start the "Finance server" task (run-server.ps1) if it isn't running: it is what starts the app.
+# On a first install nothing has started it yet, so a health check would wait for nothing.
+function Start-ServerKeeper($Root) {
+  try {
+    $task = Get-ScheduledTask -TaskName "Finance server" -ErrorAction Stop
+    if ("$($task.State)" -eq "Running") { return }
+    Start-ScheduledTask -TaskName "Finance server" -ErrorAction Stop
+    Write-Log $Root "deploy" "Started the 'Finance server' task."
+  } catch {
+    Write-Log $Root "deploy" ("Couldn't start the 'Finance server' task: " + $_.Exception.Message)
+  }
+}
+
 # Process ids listening on the app's port.
 function Get-PortOwners {
   try {

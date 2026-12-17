@@ -53,9 +53,8 @@ Copy over any keys you use on your laptop (`ANTHROPIC_API_KEY`, `FX_*`). Only yo
 ## 5. First deploy and passcode
 ```powershell
 powershell -ExecutionPolicy Bypass -File C:\Finance\repo\scripts\windows\deploy.ps1 -Ref main
-Start-ScheduledTask -TaskName "Finance server"
 ```
-The first build takes a few minutes. The build log is in `C:\Finance\logs\build-*.log`. Then set the passcode (8+ characters) in the release folder named in `C:\Finance\current.txt`:
+This builds the app, starts it and checks that it answers. The first build takes a few minutes. The build log is in `C:\Finance\logs\build-*.log`. Then set the passcode (8+ characters) in the release folder named in `C:\Finance\current.txt`:
 ```powershell
 cd C:\Finance\releases\$(Get-Content C:\Finance\current.txt)
 npm run passcode
