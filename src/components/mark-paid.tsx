@@ -23,9 +23,9 @@ const dollars = (c: number) => (c / 100).toFixed(2);
  * "Mark paid" for one due date: opens a small form (amount, date paid, paid from), filled in with what's
  * due, today and the usual account. Saving moves the money and shows "Marked … paid" with Undo.
  *
- * `inline` (the Dashboard): an amount box sits next to the button, filled in with what's due (the
- * minimum, the statement balance, or whatever the card's way of paying sends). Mark paid saves that
- * amount, paid today from the usual account; "Other date or account" opens the full form.
+ * `inline` (the Dashboard): Mark paid saves what's due in one tap (the minimum, the statement balance,
+ * or whatever the card's way of paying sends), paid today from the usual account; "Change details"
+ * opens the full form. With no known amount it opens the form straight away.
  */
 export function MarkPaid({
   itemRef,
@@ -34,6 +34,7 @@ export function MarkPaid({
   amountCents,
   payFrom,
   inline,
+  quiet,
 }: {
   itemRef: string;
   name: string;
@@ -41,16 +42,11 @@ export function MarkPaid({
   amountCents: number | null;
   payFrom: PayFrom;
   inline?: boolean;
+  /** Autopay: the payment happens anyway, so the button steps back. */
+  quiet?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const prefill = amountCents != null && amountCents > 0 ? dollars(amountCents) : "";
-  const [amount, setAmount] = useState(prefill);
-  // After a partial payment the amount due changes: start again from the new one.
-  const [prefillSeen, setPrefillSeen] = useState(prefill);
-  if (prefill !== prefillSeen) {
-    setPrefillSeen(prefill);
-    setAmount(prefill);
-  }
   // Which form the last result came from, so its error shows there.
   const [source, setSource] = useState<"inline" | "dialog">("dialog");
   const toast = useToast();
@@ -100,36 +96,28 @@ export function MarkPaid({
 
   return (
     <>
-      {inline ? (
+      {inline && prefill ? (
+        // One tap records the amount the row already shows, paid today from the usual account.
+        // Anything else (part of it, another day or account) goes through "Change details".
         <form onSubmit={(e) => submit(e, "inline")} className="flex flex-wrap items-center justify-end gap-x-2 gap-y-1">
           <input type="hidden" name="ref" value={itemRef} />
           <input type="hidden" name="dueOn" value={dueOn} />
           <input type="hidden" name="paidOn" value={payFrom.today} />
           <input type="hidden" name="fromAccountId" value={fromId != null ? String(fromId) : ""} />
-          <span className="relative">
-            <span aria-hidden className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-sm text-slate-500 dark:text-slate-400">
-              $
-            </span>
-            <input
-              name="amount"
-              inputMode="decimal"
-              placeholder="0.00"
-              value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-              aria-label={`Amount to mark paid for ${name}`}
-              aria-invalid={source === "inline" && !!state?.error ? true : undefined}
-              disabled={pending}
-              className="w-28 rounded-lg border border-slate-300 bg-white py-1 pl-5 pr-2.5 text-right text-sm tabular-nums outline-none focus:border-blue-600 focus-visible:ring-2 focus-visible:ring-blue-600/40 aria-[invalid=true]:border-rose-500 dark:border-slate-600 dark:bg-slate-950"
-            />
-          </span>
+          <input type="hidden" name="amount" value={prefill} />
+          <button
+            type="button"
+            onClick={openDialog}
+            aria-label={`Change details: mark ${name} paid with a different amount, date or account`}
+            className="inline-flex items-center rounded-md px-2 py-1 pointer-coarse:min-h-11 text-sm text-slate-600 underline hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
+          >
+            Change details
+          </button>
           <FormPendingContext.Provider value={pending}>
-            <Button variant="secondary" size="sm" aria-label={`Mark ${name} paid`}>
+            <Button variant={quiet ? "ghost" : "secondary"} size="sm" aria-label={`Mark ${name} paid: $${prefill}, today`}>
               Mark paid
             </Button>
           </FormPendingContext.Provider>
-          <button type="button" onClick={openDialog} className="text-sm text-slate-600 underline hover:text-slate-900 dark:text-slate-400 dark:hover:text-white">
-            Other date or account
-          </button>
           {source === "inline" && state?.error && (
             <p role="alert" className="basis-full text-right text-sm text-rose-700 dark:text-rose-300">
               {state.error}
@@ -137,7 +125,7 @@ export function MarkPaid({
           )}
         </form>
       ) : (
-        <Button type="button" variant="secondary" size="sm" onClick={openDialog} aria-label={`Mark ${name} paid`}>
+        <Button type="button" variant={quiet ? "ghost" : "secondary"} size="sm" onClick={openDialog} aria-label={`Mark ${name} paid`}>
           Mark paid
         </Button>
       )}
@@ -161,7 +149,7 @@ export function MarkPaid({
             <input type="hidden" name="dueOn" value={dueOn} />
             <FormPendingContext.Provider value={pending}>
               <fieldset disabled={pending} className="grid gap-3">
-                <MoneyField label="Amount" name="amount" required autoFocus defaultValue={inline ? amount : prefill} />
+                <MoneyField label="Amount" name="amount" required autoFocus defaultValue={prefill} />
                 <DateField label="Date paid" name="paidOn" required defaultValue={payFrom.today} fromYear={year - 1} toYear={year} />
                 <SelectField
                   label="Paid from"

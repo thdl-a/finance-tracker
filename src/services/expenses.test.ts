@@ -11,6 +11,7 @@ import { createProfile, openProfileDb } from "@/profiles";
 import { addAccount, addCreditCard, addLoan } from "./setup";
 import { addRotatingQuarter, loadRewards, setQuarterActivated } from "./rewards";
 import { addExpense, deleteExpense, listExpenses, updateExpense } from "./expenses";
+import { setRowCategory, setRowChoice, updateRows } from "./spending-analysis";
 
 let dir: string;
 let db: DB;
@@ -80,5 +81,72 @@ describe("expenses service", () => {
     expect(data.earnedYtd.get(card.id)).toBe(7_500);
     const groceries = data.bestByCategory.find((b) => b.category === "groceries")!;
     expect(groceries.quotes[0].valueRate).toBeLessThan(0.05); // cap used up → base rate
+  });
+
+  it("leaves moved money out of the total, and lets you correct a bank row", async () => {
+    const { result: main } = await addAccount(db, { name: "Main checking", type: "checking", balanceCents: 100_000 });
+    const { result: spare } = await addAccount(db, { name: "Spare checking", type: "checking", balanceCents: 100_000 });
+    const bank = (date: string, amountCents: number, text: string, accountId: number) => ({
+      date, amountCents, amountUsdCents: amountCents, merchant: text, description: text, accountId, source: "simplefin" as const, externalId: `t-${date}-${text}`,
+    });
+    const [coffee, pay, out, into, deli] = await db
+      .insert(transactions)
+      .values([
+        bank("2027-06-03", 650, "CORNER COFFEE", main.id),
+        bank("2027-06-04", -200_000, "ACME PAYROLL", main.id),
+        bank("2027-06-05", 30_000, "Zelle payment to SAM", main.id),
+        bank("2027-06-05", -30_000, "ZELLE RECEIVED SAM", spare.id),
+        bank("2027-06-07", 1_200, "DELI EXPRESS", main.id),
+      ])
+      .returning();
+    const june = () => listExpenses(db, { from: "2027-06-01", to: "2027-06-30" });
+
+    let list = await june();
+    expect(list.totalCents).toBe(1_850);
+    expect(new Map(list.moved.map((t) => [t.id, t.moved]))).toEqual(
+      new Map([
+        [pay.id, "money_in"],
+        [out.id, "own_accounts"],
+        [into.id, "own_accounts"],
+      ]),
+    );
+    expect(list.movedOutCents).toBe(30_000);
+    expect(list.movedInCents).toBe(230_000);
+
+    // Not spending, then back.
+    const { batchId } = await setRowChoice(db, deli.id, "moved");
+    list = await june();
+    expect(list.totalCents).toBe(650);
+    expect(list.moved.find((t) => t.id === deli.id)?.moved).toBe("marked");
+    await revertBatch(db, batchId);
+    expect((await june()).totalCents).toBe(1_850);
+
+    // A category for one row, then for the merchant.
+    await setRowCategory(db, coffee.id, "dining", false);
+    expect((await june()).rows.find((t) => t.id === coffee.id)?.category).toBe("dining");
+    await setRowCategory(db, deli.id, "groceries", true);
+    const [d] = await db.select().from(transactions).where(eq(transactions.id, deli.id));
+    expect(d.category).toBe("groceries");
+  });
+
+  it("searches, and changes several rows at once as one undoable change", async () => {
+    const { result: acct } = await addAccount(db, { name: "Search checking", type: "checking", balanceCents: 0 });
+    const add = (amountCents: number, description: string) =>
+      addExpense(db, { date: "2027-08-04", amountCents, category: "other", accountId: acct.id, description }).then((r) => r.result.id);
+    const a = await add(900, "Corner Bakery");
+    const b = await add(1_100, "Bakery on Main");
+    await add(2_000, "Fuel stop");
+    const aug = (q?: string) => listExpenses(db, { from: "2027-08-01", to: "2027-08-31", q });
+
+    expect((await aug("bakery")).rows.map((t) => t.id).sort()).toEqual([a, b].sort());
+    expect((await aug("  BAKERY ")).totalCents).toBe(2_000);
+
+    const { batchId } = await updateRows(db, [a, b], { category: "dining" });
+    expect((await aug("bakery")).rows.every((t) => t.category === "dining")).toBe(true);
+    await updateRows(db, [a], { choice: "moved" });
+    expect((await aug()).totalCents).toBe(3_100);
+    await revertBatch(db, batchId);
+    expect((await aug("bakery")).rows.map((t) => t.category)).toEqual(["other"]);
+    await expect(updateRows(db, [], { category: "dining" })).rejects.toThrow(/Select at least one/);
   });
 });

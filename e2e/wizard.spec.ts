@@ -159,5 +159,8 @@ test("income: split a paycheck between accounts by percent; the plan counts what
 
   await page.goto("/");
   await expect(page.getByText(/of it is deposited straight into Ally HYSA/).first()).toBeVisible();
-  await expect(page.getByText("direct deposit", { exact: true }).first()).toBeVisible();
+  // The first paycheck can be short (it depends on today's date), so look in the later ones too.
+  const later = page.getByRole("region", { name: "Next paychecks" }).locator("summary", { hasText: "Paycheck on" });
+  for (const s of await later.all()) await s.click();
+  await expect(page.getByText("direct deposit", { exact: true }).filter({ visible: true }).first()).toBeVisible();
 });

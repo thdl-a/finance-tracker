@@ -4,13 +4,14 @@
  */
 import { resolvePayStrategy } from "@/core/statements";
 import { cardAprOf } from "@/core/stand-ins";
-import { and, eq, gte, inArray } from "drizzle-orm";
+import { and, eq, gte } from "drizzle-orm";
 import { z } from "zod";
 import type { DB } from "@/db/client";
+import { loadSpendingRows } from "./spending-analysis";
 import { recordChanges } from "@/db/history";
-import { accounts, balanceSnapshots, cardProducts, cardPromotions, creditCards, payments, rewardRules, transactions } from "@/db/schema";
+import { accounts, balanceSnapshots, cardProducts, cardPromotions, creditCards, payments, rewardRules } from "@/db/schema";
 import { latestBalances } from "@/core/networth";
-import { addDays, today, type ISODate } from "@/core/dates";
+import { addDays, formatDate, today, type ISODate } from "@/core/dates";
 import { isKnownCategory } from "@/catalog/schema";
 import { PromotionInput } from "./setup";
 import { PAYMENTS_LOOKBACK_DAYS } from "./overview";
@@ -71,11 +72,9 @@ export async function loadRewards(db: DB, today: ISODate) {
   // Spending this year on each card (enough history for quarter/year caps and billing cycles).
   const yearStart = `${today.slice(0, 4)}-01-01`;
   const accountIds = mine.map((c) => c.accountId);
+  const cardAccounts = new Set(accountIds);
   const txns = accountIds.length
-    ? await db
-        .select()
-        .from(transactions)
-        .where(and(inArray(transactions.accountId, accountIds), eq(transactions.isTransfer, false)))
+    ? (await loadSpendingRows(db, { from: yearStart, to: today })).filter((t) => t.moved == null && t.accountId != null && cardAccounts.has(t.accountId))
     : [];
   const cardByAccount = new Map(mine.map((c) => [c.accountId, c.id]));
   const spend = txns
@@ -91,7 +90,7 @@ export async function loadRewards(db: DB, today: ISODate) {
     const activatedOn = new Map(activations.filter((p) => p.activatedOn).map((p) => [p.rewardRuleId!, p.activatedOn!]));
     const engine: CardForRewards = {
       id: c.id,
-      name: `${product?.name ?? acctById.get(c.accountId)!.name} ••${c.last4}`,
+      name: `${acctById.get(c.accountId)!.name} ••${c.last4}`,
       baseRate: product?.baseRate ?? 0,
       centsPerPoint: product?.centsPerPoint ?? 1,
       statementDay: c.statementDay,
@@ -200,7 +199,7 @@ export async function setQuarterActivated(db: DB, creditCardId: number, startsOn
   const missing = quarterRules.filter((r) => !rows.some((p) => p.rewardRuleId === r.id));
   if (rows.length === 0 && missing.length === 0) throw new Error("This card has no bonus to turn on for that quarter. Check its categories under Rotating categories.");
   const on = activated ? (activatedOn ?? today()) : null;
-  return recordChanges(db, `${activated ? "Activated" : "Un-activated"} quarter starting ${startsOn}`, async (rec) => {
+  return recordChanges(db, `${activated ? "Activated" : "Un-activated"} quarter starting ${formatDate(startsOn)}`, async (rec) => {
     for (const r of rows) await rec.update(cardPromotions, r.id, { activated, activatedOn: on });
     for (const r of missing) await rec.insert(cardPromotions, activationReminder(creditCardId, r, activated, on));
   });

@@ -39,11 +39,12 @@ export function DuesList({
                 {d.autopay != null && (
                   <span
                     className={cx(
-                      "ml-2 whitespace-nowrap rounded px-1.5 py-0.5 text-xs font-medium",
+                      "ml-2 rounded px-1.5 py-0.5 text-xs font-medium",
+                      !d.payoff && "whitespace-nowrap",
                       d.autopay ? "bg-green-100 text-green-900 dark:bg-green-950 dark:text-green-200" : "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300",
                     )}
                   >
-                    {d.autopay ? "Autopay" : "You pay"}
+                    {d.autopay ? "Autopay" : d.payoff ? "You pay: one-time payoff, autopay won't cover it" : "You pay"}
                   </span>
                 )}
               </span>
@@ -65,7 +66,7 @@ export function DuesList({
             </div>
             {canMark && (
               <div className="ml-[4.25rem] mt-1">
-                <MarkPaid itemRef={d.ref!} name={d.name} dueOn={d.date} amountCents={d.amountCents} payFrom={payFrom!} inline />
+                <MarkPaid itemRef={d.ref!} name={d.name} dueOn={d.date} amountCents={d.amountCents} payFrom={payFrom!} inline quiet={d.autopay === true} />
               </div>
             )}
             {hasMore && (
@@ -212,16 +213,22 @@ export function PeriodPlan({ p, view, payFrom, title }: { p: PlanPeriod; view: "
               <MoneyStrip p={p} />
             </div>
           ))}
-        <div className="mt-2 flex flex-wrap justify-between gap-x-4 text-sm tabular-nums">
-          <span>
-            Must pay <strong>{formatMoney(p.fixedCents)}</strong>
-          </span>
+        {/* Must pay leads: it's what this pay has to cover. Left over follows, quieter. */}
+        <div className="mt-3 flex flex-wrap items-end justify-between gap-x-6 gap-y-2 tabular-nums">
+          <p>
+            <span className="block text-sm text-slate-600 dark:text-slate-400">Must pay</span>
+            <span className={cx("figure font-bold leading-tight", title ? "text-3xl" : "text-xl")}>{formatMoney(p.fixedCents)}</span>
+          </p>
           {p.spareCents < 0 ? (
-            <span className="font-semibold text-rose-700 dark:text-rose-300">Short {formatMoney(-p.spareCents)}</span>
+            <p className="text-right text-rose-700 dark:text-rose-300">
+              <span className="block text-sm">Short</span>
+              <span className={cx("figure font-bold leading-tight", title ? "text-3xl" : "text-xl")}>{formatMoney(-p.spareCents)}</span>
+            </p>
           ) : (
-            <span>
-              Left over <strong>{formatMoney(p.spareCents)}</strong>
-            </span>
+            <p className="text-right">
+              <span className="block text-sm text-slate-600 dark:text-slate-400">Left over</span>
+              <span className={cx("figure font-semibold leading-tight", title ? "text-xl" : "text-lg")}>{formatMoney(p.spareCents)}</span>
+            </p>
           )}
         </div>
         {p.toSavingsCents > 0 && (
@@ -291,9 +298,9 @@ export function PeriodPlan({ p, view, payFrom, title }: { p: PlanPeriod; view: "
           <h2 className="text-xl font-semibold">{title}</h2>
           <p className="text-sm text-blue-200">Covers {periodRange(p)}</p>
         </div>
-        <div className="text-right">
-          <p className="figure text-4xl font-bold tabular-nums sm:text-5xl">{formatMoney(p.incomeCents)}</p>
+        <div className="sm:text-right">
           <p className="text-sm text-blue-200">{takeHome}</p>
+          <p className="figure text-xl font-semibold tabular-nums">{formatMoney(p.incomeCents)}</p>
         </div>
       </header>
       <div className="p-5">{body}</div>

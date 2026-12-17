@@ -6,7 +6,7 @@ for (const [path, heading] of [
   ["/", /Dashboard/],
   ["/?view=month", /Dashboard/],
   ["/plan-settings", /How your plan works/],
-  ["/overview", /Overview/],
+  ["/overview", /Dashboard/], // merged into the Dashboard: redirects there
   ["/expenses", /Spending/],
   ["/expenses?tab=limits", /Spending/],
   ["/setup?step=housing", /Setup/],

@@ -68,7 +68,7 @@ export async function CreditScore({ db }: { db: DB }) {
           </ul>
         </Disclosure>
       )}
-      <Disclosure summary={trend ? "Add a newer score" : "Add your score"} open={!trend}>
+      <Disclosure summary={trend ? "Add a newer score" : "Add your score"}>
         <ActionForm action={addCreditScoreAction} resetOnSuccess className="grid gap-3">
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <TextField label="Score" name="score" type="number" min={300} max={850} inputMode="numeric" required />

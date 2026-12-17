@@ -10,11 +10,14 @@ import { ExpenseForm } from "./expense-form";
 import { DebitTab } from "./debit-tab";
 import { loadDebitAnalysis, loadMerchantRules } from "@/services/spending-analysis";
 import { DeleteExpenseButton } from "./delete-button";
+import { BankRowControls, BulkBar, CountAsSpendingButton, SelectRow } from "./bank-row";
+import { MOVED_LABEL } from "@/core/spending-kind";
 import { DeleteForm } from "@/components/undo-toast";
 import {
   Button,
   ButtonLink,
   Card,
+  Disclosure,
   Empty,
   Input,
   PageHeader,
@@ -38,7 +41,15 @@ export default function ExpensesPage({ searchParams }: PageProps<"/expenses">) {
         title="Spending"
         subtitle="Your spending for the month and where it went. Bills on the Bills page are already counted, so don't add them here."
         actions={
-          <ButtonLink href="/expenses#add-expense">Add expense</ButtonLink>
+          <>
+            <ButtonLink variant="ghost" href="/currency">
+              Currency converter
+            </ButtonLink>
+            <ButtonLink variant="secondary" href="/import">
+              Import a file
+            </ButtonLink>
+            <ButtonLink href="/expenses#add-expense">Add expense</ButtonLink>
+          </>
         }
       />
       <Suspense fallback={<PageSkeleton />}>
@@ -63,6 +74,7 @@ async function ExpensesContent({
     rawMonth && /^\d{4}-\d{2}$/.test(rawMonth) ? rawMonth : today.slice(0, 7);
   const accountId = Number(one(sp.account)) || null;
   const category = one(sp.category) || null;
+  const q = one(sp.q)?.trim() || null;
   const rawTab = one(sp.tab);
   const tab = rawTab === "limits" || rawTab === "debit" ? rawTab : "spending";
 
@@ -74,13 +86,14 @@ async function ExpensesContent({
       to: `${month}-31`,
       accountId,
       category,
+      q,
     }),
   ]);
   const accountName = new Map(accounts.map((a) => [a.id, a.name]));
   const tabHref = (t: "spending" | "limits" | "debit") =>
     t === "debit" ? "/expenses?tab=debit" : `/expenses?month=${month}${t === "limits" ? "&tab=limits" : ""}`;
   const qs = (m: string) =>
-    `/expenses?month=${m}${accountId ? `&account=${accountId}` : ""}${category ? `&category=${category}` : ""}`;
+    `/expenses?month=${m}${accountId ? `&account=${accountId}` : ""}${category ? `&category=${category}` : ""}${q ? `&q=${encodeURIComponent(q)}` : ""}`;
   const prev = addMonths(`${month}-01`, -1).slice(0, 7);
   const next = addMonths(`${month}-01`, 1).slice(0, 7);
 
@@ -127,7 +140,7 @@ async function ExpensesContent({
           {budgets.length === 0 ? (
             <p className="mb-4 text-sm text-slate-600 dark:text-slate-400">
               No spending limits yet. Pick a category and a monthly amount to
-              see your progress here and on your overview.
+              see your progress here and on your dashboard.
             </p>
           ) : (
             <ul className="mb-4 grid gap-3">
@@ -238,10 +251,25 @@ async function ExpensesContent({
                   </option>
                 ))}
               </Select>
+              <Input
+                type="search"
+                name="q"
+                defaultValue={q ?? ""}
+                placeholder="Search"
+                aria-label="Search transactions"
+                className="min-w-0 max-sm:w-full"
+              />
               <Button variant="secondary">Apply</Button>
             </form>
 
-            {data.rows.length === 0 ? (
+            {data.rows.length === 0 && data.moved.length === 0 && q ? (
+              <Empty>
+                Nothing in {formatMonth(month)} matches &ldquo;{q}&rdquo;.{" "}
+                <Link href={qs(month).replace(/&q=[^&]*/, "")} className="underline">
+                  Clear the search
+                </Link>
+              </Empty>
+            ) : data.rows.length === 0 && data.moved.length === 0 ? (
               <Empty>
                 No spending recorded for {formatMonth(month)}. Add some below,
                 or{" "}
@@ -251,69 +279,136 @@ async function ExpensesContent({
                 .
               </Empty>
             ) : (
-              <div className="grid gap-6 lg:grid-cols-[1fr_16rem]">
-                <ul className="divide-y divide-slate-200 dark:divide-slate-800">
-                  {data.rows.map((t) => (
-                    <li key={t.id} className="py-2.5">
-                      <div className="flex items-center gap-3">
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate font-medium">
-                            {t.description ||
-                              t.merchant ||
-                              categoryLabel(t.category)}
-                          </p>
-                          <p className="text-xs text-slate-500 dark:text-slate-400">
-                            {formatDate(t.date)} · {categoryLabel(t.category)} ·{" "}
-                            {t.accountId
-                              ? (accountName.get(t.accountId) ?? "Account")
-                              : "No account"}{" "}
-                            ·{" "}
-                            {t.source === "manual"
-                              ? "added by you"
-                              : "from bank file"}
-                            {t.notes ? ` · ${t.notes}` : ""}
-                          </p>
-                        </div>
-                        <span className="tabular-nums">
-                          {formatMoney(t.amountUsdCents)}
-                        </span>
-                        <DeleteExpenseButton id={t.id} />
-                      </div>
-                      {t.source === "manual" && t.accountId ? (
-                        <details className="mt-2">
-                          <summary
-                            className={`${buttonClass("secondary", "sm")} cursor-pointer list-none [&::-webkit-details-marker]:hidden`}
-                          >
-                            Edit
-                          </summary>
-                          <div className="mt-2">
-                            <ExpenseForm
-                              accounts={accounts.map((a) => ({
-                                id: a.id,
-                                name: a.name,
-                              }))}
-                              today={today}
-                              edit={{
-                                id: t.id,
-                                date: t.date,
-                                amount: (t.amountCents / 100).toFixed(2),
-                                category: t.category,
-                                accountId: t.accountId,
-                                description: t.description ?? "",
-                                notes: t.notes ?? "",
-                              }}
+              <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_16rem]">
+                <div className="min-w-0">
+                  {data.rows.some((t) => t.source !== "manual") && (
+                    <p className="mb-2 text-xs text-slate-500 dark:text-slate-400">
+                      Rows from your bank keep the bank&apos;s amount and date.
+                      Use Change to fix a category or leave a row out of
+                      spending.
+                    </p>
+                  )}
+                  {data.rows.length === 0 && (
+                    <p className="py-2.5 text-sm text-slate-600 dark:text-slate-300">
+                      No spending in {formatMonth(month)} yet, only money moved
+                      between accounts.
+                    </p>
+                  )}
+                  {data.rows.length > 1 && <BulkBar />}
+                  <ul className="divide-y divide-slate-200 dark:divide-slate-800">
+                    {data.rows.map((t) => (
+                      <li key={t.id} className="py-2.5">
+                        <div className="flex items-center gap-3">
+                          {data.rows.length > 1 && (
+                            <SelectRow
+                              id={t.id}
+                              name={t.description || t.merchant || categoryLabel(t.category)}
                             />
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate font-medium">
+                              {t.description ||
+                                t.merchant ||
+                                categoryLabel(t.category)}
+                            </p>
+                            <p className="text-xs text-slate-500 dark:text-slate-400">
+                              {formatDate(t.date)} · {categoryLabel(t.category)}{" "}
+                              ·{" "}
+                              {t.accountId
+                                ? (accountName.get(t.accountId) ?? "Account")
+                                : "No account"}{" "}
+                              ·{" "}
+                              {t.source === "manual"
+                                ? "added by you"
+                                : t.source === "simplefin"
+                                  ? "from bank sync"
+                                  : "from bank file"}
+                              {t.notes ? ` · ${t.notes}` : ""}
+                            </p>
                           </div>
-                        </details>
-                      ) : t.source !== "manual" ? (
-                        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                          This came from a bank file, so it can&apos;t be
-                          edited. You can delete it.
-                        </p>
-                      ) : null}
-                    </li>
-                  ))}
-                </ul>
+                          <span className="tabular-nums">
+                            {formatMoney(t.amountUsdCents)}
+                          </span>
+                          <DeleteExpenseButton id={t.id} />
+                        </div>
+                        {t.source === "manual" && t.accountId ? (
+                          <details className="mt-2">
+                            <summary
+                              className={`${buttonClass("secondary", "sm")} cursor-pointer list-none [&::-webkit-details-marker]:hidden`}
+                            >
+                              Edit
+                            </summary>
+                            <div className="mt-2">
+                              <ExpenseForm
+                                accounts={accounts.map((a) => ({
+                                  id: a.id,
+                                  name: a.name,
+                                }))}
+                                today={today}
+                                edit={{
+                                  id: t.id,
+                                  date: t.date,
+                                  amount: (t.amountCents / 100).toFixed(2),
+                                  category: t.category,
+                                  accountId: t.accountId,
+                                  description: t.description ?? "",
+                                  notes: t.notes ?? "",
+                                }}
+                              />
+                            </div>
+                          </details>
+                        ) : t.source !== "manual" ? (
+                          <BankRowControls
+                            id={t.id}
+                            category={t.category}
+                            merchant={t.merchant}
+                          />
+                        ) : null}
+                      </li>
+                    ))}
+                  </ul>
+                  {data.moved.length > 0 && (
+                    <Disclosure
+                      className="mt-4 border-t border-slate-200 pt-3 dark:border-slate-800"
+                      summary={`Moved money, not spending: ${data.moved.length} ${data.moved.length === 1 ? "row" : "rows"} (${formatMoney(data.movedOutCents)} out, ${formatMoney(data.movedInCents)} in)`}
+                    >
+                      <p className="mb-2 text-xs text-slate-500 dark:text-slate-400">
+                        Transfers, card and loan payments, and money coming in.
+                        They aren&apos;t in the total above.
+                      </p>
+                      <ul className="divide-y divide-slate-200 dark:divide-slate-800">
+                        {data.moved.map((t) => (
+                          <li
+                            key={t.id}
+                            className="flex items-center gap-3 py-2"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <p className="truncate text-sm">
+                                {t.description || t.merchant || "Transaction"}
+                              </p>
+                              <p className="text-xs text-slate-500 dark:text-slate-400">
+                                {formatDate(t.date)} · {MOVED_LABEL[t.moved!]} ·{" "}
+                                {t.accountId
+                                  ? (accountName.get(t.accountId) ?? "Account")
+                                  : "No account"}
+                              </p>
+                            </div>
+                            <span className="tabular-nums text-sm">
+                              {formatMoney(t.amountUsdCents)}
+                            </span>
+                            {t.moved !== "transfer" &&
+                              t.moved !== "not_spending" && (
+                                <CountAsSpendingButton
+                                  id={t.id}
+                                  marked={t.moved === "marked"}
+                                />
+                              )}
+                          </li>
+                        ))}
+                      </ul>
+                    </Disclosure>
+                  )}
+                </div>
                 <aside>
                   <h3 className="mb-2 text-xs font-semibold text-slate-500 dark:text-slate-400">
                     By category

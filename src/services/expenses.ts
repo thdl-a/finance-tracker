@@ -1,9 +1,10 @@
 /**
  * Manual expenses. They are ordinary `transactions` rows (source "manual"), so spending on a card
  * counts toward reward caps exactly like imported rows. Writes go through change history (undoable).
- * Only manual rows can be edited; imported rows can be deleted (re-importing would bring them back).
+ * Only manual rows can be edited in full; imported rows can change category or be marked not spending
+ * (services/spending-analysis), or be deleted (re-importing would bring them back).
  */
-import { and, asc, desc, eq, gte, lte } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { z } from "zod";
 import type { DB } from "@/db/client";
 import { recordChanges } from "@/db/history";
@@ -11,6 +12,7 @@ import { accounts, transactions } from "@/db/schema";
 import { CATEGORY_KEYS, categoryLabel } from "@/core/categories";
 import { today } from "@/core/dates";
 import { formatMoney } from "@/core/money";
+import { loadSpendingRows } from "./spending-analysis";
 
 /** Accounts a purchase can be charged to (not loans, retirement or assets). */
 export const EXPENSE_ACCOUNT_TYPES = ["credit_card", "checking", "savings", "hysa", "hsa"] as const;
@@ -88,15 +90,14 @@ export async function deleteExpense(db: DB, id: number) {
   );
 }
 
-export async function listExpenses(db: DB, opts: { from: string; to: string; accountId?: number | null; category?: string | null }) {
-  const conds = [gte(transactions.date, opts.from), lte(transactions.date, opts.to), eq(transactions.isTransfer, false)];
-  if (opts.accountId) conds.push(eq(transactions.accountId, opts.accountId));
-  if (opts.category) conds.push(eq(transactions.category, opts.category));
-  const rows = await db
-    .select()
-    .from(transactions)
-    .where(and(...conds))
-    .orderBy(desc(transactions.date), desc(transactions.id));
+export async function listExpenses(db: DB, opts: { from: string; to: string; accountId?: number | null; category?: string | null; q?: string | null }) {
+  const q = opts.q?.trim().toLowerCase() || null;
+  const all = (await loadSpendingRows(db, { from: opts.from, to: opts.to }))
+    .filter((t) => (!opts.accountId || t.accountId === opts.accountId) && (!opts.category || t.category === opts.category))
+    .filter((t) => !q || `${t.merchant ?? ""} ${t.description ?? ""} ${t.notes ?? ""}`.toLowerCase().includes(q))
+    .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
+  const rows = all.filter((t) => t.moved == null);
+  const moved = all.filter((t) => t.moved != null);
 
   const byCat = new Map<string, number>();
   let totalCents = 0;
@@ -107,8 +108,11 @@ export async function listExpenses(db: DB, opts: { from: string; to: string; acc
   const totalsByCategory = [...byCat.entries()]
     .map(([category, cents]) => ({ category, totalCents: cents }))
     .sort((a, b) => b.totalCents - a.totalCents);
-  return { rows, totalsByCategory, totalCents };
+  const movedOutCents = moved.filter((t) => t.amountUsdCents > 0).reduce((s, t) => s + t.amountUsdCents, 0);
+  const movedInCents = moved.filter((t) => t.amountUsdCents < 0).reduce((s, t) => s - t.amountUsdCents, 0);
+  return { rows, moved, movedOutCents, movedInCents, totalsByCategory, totalCents };
 }
+
 
 /** Accounts the add form can offer. */
 export async function expenseAccounts(db: DB) {

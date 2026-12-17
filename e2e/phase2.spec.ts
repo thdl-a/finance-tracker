@@ -48,7 +48,12 @@ test("bills page: add a bill in one form, edit it, pause it and resume it", asyn
   await expect(page).toHaveURL(/\/bills$/);
   await expect(row).toContainText("$12.99 monthly");
 
-  await row.getByRole("button", { name: "Pause Spotify" }).click();
+  // Pause and Delete live inside Edit, away from the everyday buttons.
+  await expect(row.getByRole("button", { name: "Pause Spotify" })).toHaveCount(0);
+  await row.getByRole("link", { name: "Edit Spotify" }).click();
+  await page.getByRole("button", { name: "Pause Spotify" }).click();
+  await expect(page.getByRole("button", { name: "Resume Spotify" })).toBeVisible();
+  await page.goto("/bills");
   const paused = page.getByRole("listitem").filter({ has: page.getByRole("button", { name: "Resume Spotify" }) });
   await expect(paused).toContainText("Paused");
   await expect(paused).toContainText("not in your plan until you resume it");
@@ -74,8 +79,8 @@ test("set a category budget and see progress on Spending", async ({ page }) => {
   await expect(budgets).toContainText("$85.00 of $100.00");
   await expect(budgets.getByRole("progressbar", { name: /Dining & restaurants budget used/ })).toHaveAttribute("aria-valuenow", "85");
 
-  // 85% used: shows on the overview.
-  await page.goto("/overview");
+  // 85% used: shows on the dashboard, under Needs attention.
+  await page.goto("/");
   await expect(page.getByText(/Dining & restaurants: \$85\.00 of \$100\.00 \(85%\)/)).toBeVisible();
 });
 

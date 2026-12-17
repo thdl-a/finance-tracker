@@ -8,7 +8,8 @@ export const FOCUS_RING = "focus-visible:outline-2 focus-visible:outline-offset-
 
 export function buttonClass(variant: ButtonVariant = "primary", size: ButtonSize = "md", extra?: string) {
   return join(
-    "inline-flex items-center justify-center gap-1.5 rounded-lg font-medium transition disabled:cursor-not-allowed disabled:opacity-50",
+    // Touch screens: every button is at least 44px tall, however small it looks with a mouse.
+    "inline-flex items-center justify-center gap-1.5 rounded-lg font-medium transition disabled:cursor-not-allowed disabled:opacity-50 pointer-coarse:min-h-11",
     FOCUS_RING,
     size === "sm" && "px-2.5 py-1 text-sm",
     size === "md" && "px-4 py-2 text-sm",

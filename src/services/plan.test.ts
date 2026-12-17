@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import { closeAllConnections, type DB } from "@/db/client";
-import { accounts, balanceSnapshots, creditCards, incomeSources, loans, recurringExpenses, retirementSettings, savingsGoals } from "@/db/schema";
+import { accounts, appSettings, balanceSnapshots, creditCards, incomeSources, loans, recurringExpenses, retirementSettings, savingsGoals } from "@/db/schema";
 import { revertBatch } from "@/db/history";
 import { today as todayFn } from "@/core/dates";
 import { buildDebts } from "./debt";
@@ -114,13 +114,24 @@ describe("editing records", () => {
 describe("plan settings and setup skips", () => {
   it("defaults, saves and undoes plan settings", async () => {
     const db = await freshDb();
-    expect(await loadPlanSettings(db)).toEqual({ expectedReturn: 0.075, cushionMonths: 1, emergencyMonths: 3, savingsRate: 0.04, retirementPct: 0.2, spendingMonthlyCents: null });
+    expect(await loadPlanSettings(db)).toEqual({ expectedReturn: 0.075, cushionMonths: 1, emergencyMonths: 3, savingsRate: 0.04, savingsRateFrom: null, retirementPct: 0.2, spendingMonthlyCents: null });
     const { batchId } = await savePlanSettings(db, { expectedReturn: 0.06, cushionMonths: 2, emergencyMonths: 6, spendingMonthlyCents: 80_000 });
     expect(await loadPlanSettings(db)).toMatchObject({ expectedReturn: 0.06, spendingMonthlyCents: 80_000 });
     await savePlanSettings(db, { expectedReturn: 0.07, cushionMonths: 2, emergencyMonths: 6, spendingMonthlyCents: null });
     expect((await loadPlanSettings(db)).expectedReturn).toBe(0.07);
     await revertBatch(db, batchId + 1);
     expect((await loadPlanSettings(db)).expectedReturn).toBe(0.06);
+  });
+  it("takes the savings rate from your savings account unless you typed one", async () => {
+    const db = await freshDb();
+    await addAccount(db, { name: "Rainy Day Savings", type: "savings", balanceCents: 100_000, annualRate: 0.032 });
+    expect(await loadPlanSettings(db)).toMatchObject({ savingsRate: 0.032, savingsRateFrom: "Rainy Day Savings" });
+    // A 4% saved by an older version was the built-in default: the account wins.
+    await db.insert(appSettings).values({ key: "plan.settings", value: JSON.stringify({ expectedReturn: 0.075, cushionMonths: 1, emergencyMonths: 3, savingsRate: 0.04, spendingMonthlyCents: null }) });
+    expect((await loadPlanSettings(db)).savingsRate).toBe(0.032);
+    // Typed in now, even 4%, it sticks.
+    await savePlanSettings(db, { expectedReturn: 0.075, cushionMonths: 1, emergencyMonths: 3, savingsRate: 0.04, spendingMonthlyCents: null });
+    expect(await loadPlanSettings(db)).toMatchObject({ savingsRate: 0.04, savingsRateFrom: null });
   });
   it("remembers skipped setup steps", async () => {
     const db = await freshDb();
@@ -145,8 +156,17 @@ describe("spending estimate", () => {
     await addExpense(db, { date: "2026-12-02", amountCents: 99_000, category: "groceries", accountId: acct.id, description: "This month" });
     const est = await estimateSpending(db, ["Netflix"], TODAY, null);
     expect(est).toMatchObject({ source: "history", monthlyCents: 40_000 });
-    expect(est.detail).toBe("Your average for October 2026 – November 2026, not counting bills");
+    expect(est.detail).toBe("Your monthly average from October 2026 – November 2026, not counting bills");
     expect(await estimateSpending(db, [], TODAY, 12_300)).toMatchObject({ source: "override", monthlyCents: 12_300 });
+  });
+  it("scales a first month that starts partway in, and says so", async () => {
+    const db = await freshDb();
+    const acct = (await addAccount(db, { name: "Checking", type: "checking", balanceCents: 0 })).result;
+    // Records start Nov 16: 15 of November's 30 days.
+    await addExpense(db, { date: "2026-11-16", amountCents: 30_000, category: "groceries", accountId: acct.id, description: "Market" });
+    const est = await estimateSpending(db, [], TODAY, null);
+    expect(est).toMatchObject({ source: "history", monthlyCents: 60_000 });
+    expect(est.detail).toBe("Your monthly average from Nov 16, 2026 on, scaled to a full month, not counting bills");
   });
 });
 

@@ -163,6 +163,18 @@ export function formatDate(d: ISODate | null | undefined, opts: { year?: boolean
   return opts.year === false ? s : `${s}, ${y}`;
 }
 
+/**
+ * A moment (an ISO timestamp) in local time: "Dec 13, 2026 · 8:45 PM". `timeZone` is for tests.
+ * Not a timestamp → returned as is.
+ */
+export function formatDateTime(iso: string, timeZone?: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  const parts = new Intl.DateTimeFormat("en-US", { year: "numeric", month: "2-digit", day: "2-digit", hour: "numeric", minute: "2-digit", hour12: true, timeZone }).formatToParts(d);
+  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
+  return `${formatDate(`${get("year")}-${get("month")}-${get("day")}`)} · ${get("hour")}:${get("minute")} ${get("dayPeriod").toUpperCase()}`;
+}
+
 /** "2026-12" (or a full date) → "December 2026". */
 export function formatMonth(ym: string): string {
   const [y, m] = ym.split("-").map(Number);

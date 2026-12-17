@@ -32,6 +32,11 @@ export default function BalancesPage() {
       <PageHeader
         title="Update balances"
         subtitle="Type the new balance for anything that changed. We keep the old ones to show your progress, and every save can be undone. Got a new account or card? Add it in Setup."
+        actions={
+          <ButtonLink variant="secondary" href="/bank-sync">
+            Bank sync
+          </ButtonLink>
+        }
       />
       <Suspense fallback={<PageSkeleton />}>
         <BalancesForm />

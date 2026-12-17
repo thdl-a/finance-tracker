@@ -30,6 +30,14 @@ export function StatementDue({ p, autopay }: { p: NonNullable<ReturnType<typeof 
       </>
     );
   }
+  if (p.zeroUntil) {
+    return (
+      <>
+        Minimum <span className="font-medium tabular-nums">{formatMoney(p.minimumCents)}</span> due {formatDate(p.dueDate)} · 0% until {formatDate(p.zeroUntil)}
+        {auto}
+      </>
+    );
+  }
   return (
     <>
       Minimum <span className="font-medium tabular-nums">{formatMoney(p.minimumCents)}</span> due by {formatDate(p.dueDate)} · pay{" "}

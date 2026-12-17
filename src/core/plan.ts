@@ -43,6 +43,8 @@ export interface PlanSettings {
   emergencyMonths: number;
   /** Yearly interest your savings account pays; debts charging this or less never get extra payments. */
   savingsRate: number;
+  /** Where savingsRate comes from: a savings account's name, or null when you typed it in Plan settings. */
+  savingsRateFrom?: string | null;
   /** Share of pre-tax pay to save for retirement, your 401(k) and Roth IRA together; the plan stops adding to the 401(k) there. */
   retirementPct: number;
   /** Your own monthly everyday-spending figure; null = estimate it. */
@@ -255,6 +257,8 @@ export interface PlanDue {
   extraCents?: number;
   /** Display only: paid automatically. Undefined = not known. */
   autopay?: boolean;
+  /** A one-time payoff of a 0% balance: you make it; autopay won't send it. */
+  payoff?: boolean;
   /** What it is, for "Mark paid" (see PlanScheduled). */
   ref?: string;
   /** Already paid toward this due date; `amountCents` is what's left (0 = paid). */
@@ -471,8 +475,9 @@ function withPayoffs(dues: PlanDue[], debts: SimDebt[], from: ISODate, to: ISODa
         // Never more from savings than the payment itself (part of it may be marked paid already).
         due.fromSavingsCents = Math.min(due.amountCents, (due.fromSavingsCents ?? 0) + fromSavings);
         due.autopay = false; // a one-time payoff isn't what autopay sends: you make this payment
+        due.payoff = true;
       } else {
-        out.push({ date: d.zero.payoffBy, name: card, kind: "card", amountCents: d.balanceCents, detail: payoffDetail, fromSavingsCents: fromSavings, autopay: false });
+        out.push({ date: d.zero.payoffBy, name: card, kind: "card", amountCents: d.balanceCents, detail: payoffDetail, fromSavingsCents: fromSavings, autopay: false, payoff: true });
       }
     } else if (d.zero.payoffBy >= to) {
       const m = setAsideMonthly(d.balanceCents, d.zero.saved, d.minPaymentCents, from, d.zero.payoffBy, d.recurringExtraCents);
@@ -554,6 +559,16 @@ export interface ZeroOffer {
   monthlyToClearCents: number;
   /** Of that, what goes to savings each month (the rest is the minimum). */
   setAsideMonthlyCents: number;
+  /**
+   * About how much will still be owed when it's due, if a normal month's left-over money (after bills,
+   * spending and minimums) is all that goes to set-asides, earliest payoff first. 0 = covered. It's an
+   * at-best figure: steps before set-asides (emergency fund, Roth) can take some of that money too.
+   */
+  shortCents: number;
+  /** A normal month's left-over money this offer gets, at best (see shortCents). */
+  fundedMonthlyCents: number;
+  /** Months of set-asides until payoffBy. */
+  monthsLeft: number;
 }
 
 const FREQ_WORDS: Record<Frequency, string> = {
@@ -654,14 +669,29 @@ export function buildPlan(input: PlanInput, view: PlanView, count = 6): Plan {
         minimumCents: Math.min(d.minPaymentCents, d.balanceCents),
         monthlyToClearCents: m.monthlyToClear,
         setAsideMonthlyCents: m.setAside,
+        shortCents: 0,
+        fundedMonthlyCents: m.setAside,
+        monthsLeft: m.months,
       };
     });
-  const flags = zeroOffers
-    .filter((z) => addMonths(z.endsOn, -3) <= today)
-    .map((z) => `${z.name} 0% ends ${formatDate(z.endsOn)}: ${money(z.balanceCents)} left. ${z.urgent ? "Pay it off" : "Plan to pay it off"} by ${formatDate(z.payoffBy)}${z.setAsideCents > 0 ? ` (${money(z.setAsideCents)} already set aside)` : ""}.`);
-  const totalSetAside = zeroOffers.reduce((s, z) => s + z.setAsideCents, 0);
   const minimumsCents = debts.reduce((s, d) => s + Math.min(d.minPaymentCents, d.balanceCents), 0);
   const monthlyExpensesCents = billsCents + spendingCents + minimumsCents;
+  // Can a normal month pay for the set-asides? Earliest payoff gets the money first.
+  let spareMonthly = Math.max(0, typicalMonthIncomeCents - monthlyExpensesCents);
+  for (const z of [...zeroOffers].sort((a, b) => a.payoffBy.localeCompare(b.payoffBy))) {
+    if (z.urgent || z.setAsideMonthlyCents <= 0) continue;
+    const funded = Math.min(z.setAsideMonthlyCents, spareMonthly);
+    spareMonthly -= funded;
+    z.fundedMonthlyCents = funded;
+    z.shortCents = (z.setAsideMonthlyCents - funded) * z.monthsLeft;
+  }
+  const flags = zeroOffers
+    .filter((z) => z.shortCents > 0)
+    .map((z) => `${z.name} 0%: your budget leaves about ${money(z.fundedMonthlyCents)} a month to set aside, not ${money(z.setAsideMonthlyCents)}. About ${money(z.shortCents)} would still be owed on ${formatDate(z.payoffBy)}, and start charging interest after ${formatDate(z.endsOn)}.`);
+  flags.push(...zeroOffers
+    .filter((z) => addMonths(z.endsOn, -3) <= today)
+    .map((z) => `${z.name} 0% ends ${formatDate(z.endsOn)}: ${money(z.balanceCents)} left. ${z.urgent ? "Pay it off" : "Plan to pay it off"} by ${formatDate(z.payoffBy)}${z.setAsideCents > 0 ? ` (${money(z.setAsideCents)} already set aside)` : ""}.`));
+  const totalSetAside = zeroOffers.reduce((s, z) => s + z.setAsideCents, 0);
 
   const checkingMin = input.checking.minBalanceCents;
   const cushionByMonths = Math.round(settings.cushionMonths * monthlyExpensesCents);
@@ -777,7 +807,11 @@ export function buildPlan(input: PlanInput, view: PlanView, count = 6): Plan {
       if (amt > 0) undatedMins.push({ label: d.name, amountCents: amt, detail: `minimum ${money(Math.min(d.minPaymentCents, d.balanceCents))} a month` });
     }
     if (undatedMins.length) fixed.push({ key: "minimums", label: "Minimum payments on debts", amountCents: total(undatedMins), detail: "No due day set, so this paycheck's share. Add a due day to place them on their date.", items: undatedMins });
-    if (spendingCents > 0) fixed.push({ key: "spending", label: input.spending.label ?? "Everyday spending", amountCents: Math.round(spendingCents * f), detail: input.spending.detail });
+    if (spendingCents > 0) {
+      const share = Math.round(spendingCents * f);
+      const detail = share === spendingCents ? input.spending.detail : `This paycheck's share of ${money(spendingCents)} a month. ${input.spending.detail}`;
+      fixed.push({ key: "spending", label: input.spending.label ?? "Everyday spending", amountCents: share, detail });
+    }
 
     // Store financing: extra beyond the minimum so it's cleared before back-interest.
     const deadlinePaid = new Map<string, number>();

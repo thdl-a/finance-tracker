@@ -174,6 +174,8 @@ export function buildAlerts(i: AlertInputs): Alert[] {
             ? `pay ${money(stmt.plannedCents)} by ${formatDate(stmt.dueDate)}: the regular balance plus this month's share of the 0% balance`
             : stmt.payInFull || stmt.minimumCents >= stmt.amountCents
             ? `pay ${money(stmt.amountCents)} by ${formatDate(stmt.dueDate)} to avoid interest`
+            : stmt.zeroUntil
+            ? `minimum ${money(stmt.minimumCents)} due ${formatDate(stmt.dueDate)} · 0% until ${formatDate(stmt.zeroUntil)}`
             : `pay at least ${money(stmt.minimumCents)} by ${formatDate(stmt.dueDate)} (${money(stmt.amountCents)} avoids interest)`
         } (${stmt.daysLeft === 0 ? "due today" : `${stmt.daysLeft} days left`})`,
         date: stmt.dueDate,

@@ -1,5 +1,5 @@
 import { convert, crossRate, type Currency, type UsdRates } from "@/core/fx";
-import { formatDate } from "@/core/dates";
+import { formatDate, formatDateTime } from "@/core/dates";
 import { toCents } from "@/core/money";
 
 export const CURRENCIES: Currency[] = ["USD", "CAD", "GBP", "EUR"];
@@ -49,10 +49,8 @@ export function buildRateTable(rates: UsdRates, currencies: Currency[] = CURRENC
 }
 
 /** Deterministic (timezone independent) "2026-12-04 14:00 UTC"; falls back to the raw string. */
-export function formatAsOf(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return `${d.toISOString().slice(0, 16).replace("T", " ")} UTC`;
+export function formatAsOf(iso: string, timeZone?: string): string {
+  return formatDateTime(iso, timeZone);
 }
 
 const PROVIDER_NAMES: Record<string, string> = { frankfurter: "Frankfurter", openexchangerates: "Open Exchange Rates" };

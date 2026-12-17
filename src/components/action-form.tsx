@@ -41,14 +41,21 @@ export function ActionForm({
   className,
   resetOnSuccess,
   doneHref,
+  id,
 }: {
   action: (state: State, fd: FormData) => Promise<State>;
   children: ReactNode;
   className?: string;
   resetOnSuccess?: boolean;
   doneHref?: string;
+  /** For fields elsewhere on the page that join this form (`form={id}`); with resetOnSuccess, their checkboxes clear too. */
+  id?: string;
 }) {
   const [state, formAction, pending] = useActionState(action, undefined);
+  useEffect(() => {
+    if (!id || !resetOnSuccess || !state?.ok) return;
+    document.querySelectorAll<HTMLInputElement>(`input[type="checkbox"][form="${CSS.escape(id)}"]`).forEach((el) => (el.checked = false));
+  }, [id, resetOnSuccess, state]);
   const [, startTransition] = useTransition();
   // Remount the fields (clearing them) once per successful save.
   const [seen, setSeen] = useState(state);
@@ -96,7 +103,7 @@ export function ActionForm({
   }
 
   return (
-    <form ref={formRef} onSubmit={onSubmit} className={className} key={resetKey} aria-busy={pending || undefined}>
+    <form ref={formRef} id={id} onSubmit={onSubmit} className={className} key={resetKey} aria-busy={pending || undefined}>
       <FormPendingContext.Provider value={pending}>
         <fieldset disabled={pending} className="contents">
           {children}

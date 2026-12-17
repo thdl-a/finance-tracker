@@ -60,7 +60,7 @@ test("card setup, a few questions at a time: statement, pay strategy and a defer
   await expect(panel).toContainText("40% used");
   await expect(panel).toContainText("Pays the minimum");
   await expect(panel).toContainText("includes $50.00 extra");
-  await expect(panel).toContainText(/Suggested: pay \$[\d,.]+ a month on this card to clear \$800\.00 before the store financing ends/);
+  await expect(panel).toContainText(/Suggested: pay \$[\d,.]+ a month on this card to clear \$800\.00 by Jun 30, \d{4}/);
   await expect(panel).toContainText(`until Jun 30, ${year} on $800.00`);
 
   // Delete is inside Edit, not on the panel.

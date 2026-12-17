@@ -12,7 +12,7 @@ import {
   updateProfileAction,
 } from "@/app/actions/profiles";
 import { ActionForm } from "@/components/action-form";
-import { formatDate } from "@/core/dates";
+import { formatDate, formatDateTime } from "@/core/dates";
 import { ConfirmButton } from "@/components/confirm-button";
 import { Button, Card, Dot, Input, PageHeader, Select } from "@/components/ui";
 import { PageSkeleton } from "@/components/page-skeleton";
@@ -125,7 +125,7 @@ async function ProfilesContent({ searchParams }: { searchParams: PageProps<"/pro
               <li key={d.trashId} className="flex flex-wrap items-center gap-2 py-3">
                 <Dot color={d.profile.color} />
                 <span>{d.profile.name}</span>
-                <span className="text-xs text-slate-500 dark:text-slate-400">deleted {new Date(d.deletedAt).toLocaleString()}</span>
+                <span className="text-xs text-slate-500 dark:text-slate-400">deleted {formatDateTime(d.deletedAt)}</span>
                 <div className="ml-auto flex gap-2">
                   <form action={restoreProfileAction}>
                     <input type="hidden" name="trashId" value={d.trashId} />

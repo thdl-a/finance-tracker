@@ -20,6 +20,7 @@ import {
   type PayStrategy,
 } from "./statements";
 import { cardAprOf } from "./stand-ins";
+import { zeroPayoffDate } from "./plan";
 
 export interface CardFacts {
   balanceCents: number;
@@ -106,7 +107,8 @@ function paymentDue(c: CardFacts, today: ISODate): NextPayment | { nothingDue: s
     const added = amountCents - base;
     if (base >= sp.amountCents) return { amountCents, dueDate: sp.dueDate, detail: `statement balance, avoids interest${plus(added)}`, extraCents: added };
     if (sp.strategy === "split") return { amountCents, dueDate: sp.dueDate, detail: `regular balance in full + this month's share of the 0% balance${plus(added)}`, extraCents: added };
-    return { amountCents, dueDate: sp.dueDate, detail: `minimum${plus(added)} · ${formatMoney(sp.amountCents)} avoids interest`, extraCents: added };
+    const why = sp.zeroUntil ? `0% until ${formatDate(sp.zeroUntil)}` : `${formatMoney(sp.amountCents)} avoids interest`;
+    return { amountCents, dueDate: sp.dueDate, detail: `minimum${plus(added)} · ${why}`, extraCents: added };
   }
   if (c.balanceCents <= 0) return { nothingDue: "Nothing owed" };
   if (!c.dueDay) return null;
@@ -134,7 +136,9 @@ export interface PayoffAdvice {
   label: string;
   balanceCents: number;
   endsOn: ISODate;
-  /** Payments left before it ends (one per due date). */
+  /** The date to have it paid by: for 0% and other special rates, a month before it ends (as the plan aims); store financing, the end date. */
+  payoffBy: ISODate;
+  /** Payments left before `payoffBy` (one per due date). */
   payments: number;
   /** What to pay each month to clear it in time. */
   monthlyCents: number;
@@ -190,7 +194,9 @@ export function promoPayoffAdvice(c: CardFacts, today: ISODate): PayoffAdvice[] 
     .filter((p) => p.endsOn)
     .map((p) => {
       const balanceCents = Math.min(c.balanceCents, p.balanceCents ?? c.balanceCents);
-      const payments = firstDue && c.dueDay ? paymentsUntil(firstDue, p.endsOn!, c.dueDay) : Math.max(1, monthsBetween(today, p.endsOn!));
+      // Same deadline as the plan: a month early, so a late statement can't push it past the end.
+      const payoffBy = p.kind === "deferred_interest" ? p.endsOn! : zeroPayoffDate(p.endsOn!, c.dueDay, today).payoffBy;
+      const payments = firstDue && c.dueDay ? (firstDue <= payoffBy ? paymentsUntil(firstDue, payoffBy, c.dueDay) : 1) : Math.max(1, monthsBetween(today, payoffBy));
       const rate = p.kind === "deferred_interest" ? 0 : (p.promoApr ?? 0);
       // The rest of the card at the regular rate (none when the whole card is on the special rate).
       const regular = whole ? 0 : Math.max(0, c.balanceCents - partsTotal);
@@ -199,6 +205,7 @@ export function promoPayoffAdvice(c: CardFacts, today: ISODate): PayoffAdvice[] 
         label: p.kind === "deferred_interest" ? "Store financing" : rate === 0 ? "0% rate" : "Special rate",
         balanceCents,
         endsOn: p.endsOn!,
+        payoffBy,
         payments,
         monthlyCents,
         regularCents: regular,

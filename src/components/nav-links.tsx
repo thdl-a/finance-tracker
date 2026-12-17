@@ -8,6 +8,8 @@ import { FOCUS_RING } from "./button-styles";
 export interface NavItem {
   href: string;
   label: string;
+  /** Other pages that belong to this one (e.g. Import under Spending): they highlight it too. */
+  match?: string[];
 }
 export interface NavGroup {
   /** Heading for the group; the first group has none and uses bigger links. */
@@ -21,7 +23,7 @@ export function NavLinks({ groups }: { groups: NavGroup[] }) {
   // The most specific matching link wins (so /cards/lookup doesn't also light up /cards). "/" matches only exactly.
   const active = groups
     .flatMap((g) => g.items)
-    .filter((n) => (n.href === "/" ? path === "/" : path === n.href || path.startsWith(`${n.href}/`)))
+    .filter((n) => (n.href === "/" ? path === "/" : [n.href, ...(n.match ?? [])].some((h) => path === h || path.startsWith(`${h}/`))))
     .sort((a, b) => b.href.length - a.href.length)[0]?.href;
   return (
     <nav className="flex flex-col gap-5" aria-label="Main">

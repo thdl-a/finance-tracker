@@ -37,7 +37,7 @@ function Stat({ label, value, hint }: { label: string; value: string; hint?: str
   );
 }
 
-export function DebtPlanner({ debts, today }: { debts: DebtItem[]; today: ISODate }) {
+export function DebtPlanner({ debts, today, planSays }: { debts: DebtItem[]; today: ISODate; planSays: string[] }) {
   const sum = useMemo(() => summarizeDebts(debts), [debts]);
   const [budgetText, setBudgetText] = useState((sum.defaultBudgetCents / 100).toFixed(2));
   const parsed = Number(budgetText);
@@ -81,22 +81,30 @@ export function DebtPlanner({ debts, today }: { debts: DebtItem[]; today: ISODat
   return (
     <div className="grid gap-6">
       <section className="rounded-xl border border-blue-200 bg-blue-50 p-5 dark:border-blue-900 dark:bg-blue-950">
+        {/* The headline is the plan's own order, so this page never contradicts the dashboard. */}
+        <p className="text-lg font-semibold text-slate-900 dark:text-slate-100">{planSays[0]}</p>
+        {planSays.length > 1 && (
+          <ul className="mt-1 grid gap-0.5 text-sm text-slate-700 dark:text-slate-300">
+            {planSays.slice(1).map((l) => (
+              <li key={l}>{l}</li>
+            ))}
+          </ul>
+        )}
         {belowMin ? (
-          <p className="text-lg font-semibold text-rose-800 dark:text-rose-200">
-            Your monthly amount is less than your minimum payments ({money(sum.minimumsCents)}). Raise it under Compare options.
+          <p className="mt-3 text-sm font-medium text-rose-800 dark:text-rose-200">
+            What-if: your monthly amount is less than your minimum payments ({money(sum.minimumsCents)}). Raise it under Compare options.
           </p>
         ) : best ? (
-          <p className="text-lg font-semibold text-slate-900 dark:text-slate-100">
-            Pay {money(budgetCents)} a month toward debt. Put anything extra on <strong>{firstTarget}</strong>. Debt-free by{" "}
-            <strong>{formatMonth(addMonths(today, cmp[best].months).slice(0, 7))}</strong>.
+          <p className="mt-3 text-sm text-slate-700 dark:text-slate-300">
+            What-if, by today&apos;s rates: paying {money(budgetCents)} a month toward debt, {firstTarget} first, you&apos;d be debt-free by{" "}
+            <strong>{formatMonth(addMonths(today, cmp[best].months).slice(0, 7))}</strong>. Compare orders below.
           </p>
         ) : (
-          <p className="text-lg font-semibold text-rose-800 dark:text-rose-200">
-            At {money(budgetCents)} a month, interest grows faster than you pay it off. Try a higher amount under Compare options.
+          <p className="mt-3 text-sm font-medium text-rose-800 dark:text-rose-200">
+            What-if: at {money(budgetCents)} a month, interest grows faster than you pay it off. Try a higher amount under Compare options.
           </p>
         )}
         <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
-          These are estimates; nothing here is saved.{" "}
           <Link href="/" className="font-medium underline">
             Your plan decides how much extra goes to debt each paycheck →
           </Link>
@@ -112,7 +120,39 @@ export function DebtPlanner({ debts, today }: { debts: DebtItem[]; today: ISODat
       )}
 
       <Card title="Your debts">
-        <div className="overflow-x-auto">
+        {/* Phones: one row per debt, the numbers under its name. */}
+        <ul className="divide-y divide-slate-100 text-sm sm:hidden dark:divide-slate-800">
+          {debts.map((d) => {
+            const href = editHref(d.id);
+            return (
+              <li key={d.id} className="py-2">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="min-w-0 font-medium">{d.name}</span>
+                  {href && (
+                    <ButtonLink href={href} variant="ghost" size="sm" aria-label={`Edit ${d.name}`}>
+                      Edit
+                    </ButtonLink>
+                  )}
+                </div>
+                <dl className="mt-1 grid grid-cols-3 gap-2 text-xs text-slate-600 dark:text-slate-400">
+                  <div>
+                    <dt>Balance</dt>
+                    <dd className="text-sm tabular-nums text-slate-900 dark:text-slate-100">{money(d.balanceCents)}</dd>
+                  </div>
+                  <div>
+                    <dt>Interest rate</dt>
+                    <dd className="text-sm tabular-nums text-slate-900 dark:text-slate-100">{formatPct(d.apr)}</dd>
+                  </div>
+                  <div>
+                    <dt>Minimum</dt>
+                    <dd className="text-sm tabular-nums text-slate-900 dark:text-slate-100">{money(d.minPaymentCents)}</dd>
+                  </div>
+                </dl>
+              </li>
+            );
+          })}
+        </ul>
+        <div className="hidden overflow-x-auto sm:block">
           <table className="w-full text-sm">
             <thead className="text-left text-sm text-slate-600 dark:text-slate-400">
               <tr>

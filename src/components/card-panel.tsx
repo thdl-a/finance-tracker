@@ -146,8 +146,8 @@ export function CardPanel({
             <dd className={cx("rounded-lg border px-3 py-2 text-sm", a.onTrack ? CHIP.good : CHIP.warn)}>
             {a.onTrack ? "✓ On track: " : "Suggested: "}
             pay <strong className="tabular-nums">{formatMoney(a.monthlyCents)}</strong> a month on this card to clear{" "}
-            <span className="tabular-nums">{formatMoney(a.balanceCents)}</span> before the {a.label.toLowerCase()} ends {formatDate(a.endsOn)} ({a.payments} payment
-            {a.payments === 1 ? "" : "s"} left)
+            <span className="tabular-nums">{formatMoney(a.balanceCents)}</span> by {formatDate(a.payoffBy)} ({a.payments} payment{a.payments === 1 ? "" : "s"} left
+            {a.payoffBy < a.endsOn && <>; the {a.label.toLowerCase()} ends {formatDate(a.endsOn)}</>})
             {a.regularCents > 0 && (
               <>
                 {" "}
