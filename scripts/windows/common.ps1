@@ -123,7 +123,7 @@ function Stop-AppServer($Root) {
     if ($id -gt 0) { Stop-Process -Id $id -Force -ErrorAction SilentlyContinue }
   }
   $deadline = (Get-Date).AddSeconds(30)
-  while ((Get-PortOwners).Count -gt 0) {
+  while (@(Get-PortOwners).Count -gt 0) {
     if ((Get-Date) -gt $deadline) { throw "Port $($script:Port) is still in use after 30 seconds." }
     Start-Sleep -Milliseconds 500
   }

@@ -19,7 +19,7 @@ while ($true) {
   $next = Join-Path $dir "node_modules\next\dist\bin\next"
   if (-not (Test-Path $next)) { Write-Log $Root "server" "Release $release isn't built ($next missing)."; Start-Sleep -Seconds 30; continue }
 
-  if ((Get-PortOwners).Count -gt 0) {
+  if (@(Get-PortOwners).Count -gt 0) {
     Write-Log $Root "server" "Port $($script:Port) is already in use; waiting."
     Start-Sleep -Seconds 10
     continue
