@@ -33,6 +33,7 @@ export function proxy(request: NextRequest) {
       // public scheme and host, and a redirect needs both.
       const to = request.nextUrl.clone(); // same internal origin, so the rewrite never leaves the server
       to.pathname = "/sign-in";
+      to.protocol = "http:"; // behind Tailscale Serve this says https, but the server itself only speaks http
       to.search = result.next === "/" ? "" : `?next=${encodeURIComponent(result.next)}`;
       return NextResponse.rewrite(to);
     }

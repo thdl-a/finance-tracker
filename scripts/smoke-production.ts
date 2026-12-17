@@ -48,6 +48,11 @@ async function main() {
     const homeHtml = await home.text();
     check("pages show sign-in instead", home.status === 200 && homeHtml.includes("Passcode") && homeHtml.includes("/bills?tab=paused"), String(home.status));
 
+    // Tailscale Serve answers over https and passes requests on with this header.
+    const viaServe = await fetch(`${BASE}/bills?tab=paused`, { headers: { "x-forwarded-proto": "https" }, redirect: "manual" });
+    const viaServeHtml = await viaServe.text();
+    check("pages show sign-in behind an https proxy", viaServe.status === 200 && viaServeHtml.includes("Passcode") && viaServeHtml.includes("/bills?tab=paused"), String(viaServe.status));
+
     const signIn = await fetch(`${BASE}/sign-in`);
     const html = await signIn.text();
     check("sign-in page loads", signIn.status === 200 && html.includes("Passcode"), String(signIn.status));
