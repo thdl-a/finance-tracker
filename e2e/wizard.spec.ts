@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 
 // Runs last (alphabetical): the profile already has income, a checking account, cards and bills.
 test("setup: edit an account's minimum balance, skip a step, review, then see the plan", async ({ page }) => {

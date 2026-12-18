@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 
 // Runs after core-flow/phase2 (alphabetical): the profile has pay, a checking account, a card and bills.
 test("your plan shows each paycheck in order, a month view, and saves its settings", async ({ page }) => {

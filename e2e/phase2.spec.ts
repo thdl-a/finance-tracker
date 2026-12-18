@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 
 // Runs after core-flow (alphabetical): a profile with "TD Checking" and a card already exists.
 test("bills checklist adds a missing bill and hides it", async ({ page }) => {

@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 
 // Runs after core-flow (alphabetical), which created a profile with a "TD Checking" account.
 test("add a manual expense, see it in the month total, delete and undo", async ({ page }) => {

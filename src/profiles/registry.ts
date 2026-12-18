@@ -1,7 +1,7 @@
 /**
  * Profile registry. Each profile is a separate person with its own SQLite database:
  *
- *   <DATA_DIR>/profiles.json                         registry (names, colors, lock settings)
+ *   <DATA_DIR>/profiles.json                         registry (names, colors, PINs)
  *   <DATA_DIR>/profiles/<id>/finance.db              the profile's data
  *   <DATA_DIR>/profiles/<id>/restore-points/*.db     full-database restore points
  *   <DATA_DIR>/trash/<id>__<timestamp>/              deleted profiles (restorable until purged)
@@ -16,11 +16,12 @@ import { sleepSync, withFileRetry } from "./fs-retry";
 import { closeConnection, getCachedConnection, type OpenDb } from "@/db/client";
 import { dataDir } from "@/db/env";
 import { seedProfile } from "@/db/seed-profile";
+import { afterFailure, createPin, PinSchema, secondsToWait, verifyPin } from "@/auth/pin";
 
 export const PROFILE_COLORS = ["slate", "blue", "green", "amber", "rose", "violet", "teal"] as const;
 
 /**
- * Reserved for a future lock. The plan: a passphrase that derives the libSQL encryption key
+ * Reserved for encrypting a profile's database (the PIN below only keeps people out in the app). The plan: a passphrase that derives the libSQL encryption key
  * (scrypt), so the lock also encrypts the profile's database file — a PIN alone protects nothing
  * once someone opens the file directly. Null = unlocked.
  */
@@ -43,6 +44,10 @@ const ProfileSchema = z.object({
   createdAt: z.string(),
   updatedAt: z.string(),
   lock: LockSchema.default(null),
+  /** The profile's 4-digit PIN (src/auth/pin.ts). Every profile but the demo must set one. */
+  pin: PinSchema.nullable().default(null),
+  /** The made-up demo profile (npm run seed:demo): no PIN needed. */
+  demo: z.boolean().default(false),
 });
 export type Profile = z.infer<typeof ProfileSchema>;
 
@@ -166,7 +171,7 @@ function checkBirthYear(y: number | null | undefined): number | null {
   return y;
 }
 
-export async function createProfile(input: { name: string; color?: Profile["color"]; birthYear?: number | null }): Promise<Profile> {
+export async function createProfile(input: { name: string; color?: Profile["color"]; birthYear?: number | null; demo?: boolean }): Promise<Profile> {
   const reg = readRegistry();
   const name = assertName(reg, input.name);
   let id = newId();
@@ -179,6 +184,8 @@ export async function createProfile(input: { name: string; color?: Profile["colo
     createdAt: now(),
     updatedAt: now(),
     lock: null,
+    pin: null,
+    demo: input.demo ?? false,
   };
   mkdirSync(paths.profileDir(id), { recursive: true });
   // Register first so openProfileDb can find it; roll back if the database can't be created.
@@ -213,6 +220,73 @@ export function updateProfile(id: string, patch: { name?: string; color?: Profil
   return next;
 }
 
+// ---------------------------------------------------------------- PINs
+
+function patchProfile(id: string, change: (p: Profile) => Profile): Profile {
+  const reg = readRegistry();
+  const idx = reg.profiles.findIndex((p) => p.id === id);
+  if (idx < 0) throw new ProfileError("Profile not found.", "not_found");
+  const profiles = [...reg.profiles];
+  profiles[idx] = change(profiles[idx]);
+  writeRegistry({ ...reg, profiles });
+  return profiles[idx];
+}
+
+/** Does opening this profile need a PIN? Every profile does, except the demo. */
+export const needsPin = (p: Pick<Profile, "demo">) => !p.demo;
+
+/** Set or change a profile's PIN. Every browser that had it open has to enter the new one. */
+export function setProfilePin(id: string, pin: string): Profile {
+  try {
+    return patchProfile(id, (p) => ({ ...p, pin: createPin(pin, p.pin), updatedAt: now() }));
+  } catch (err) {
+    if (err instanceof ProfileError) throw err;
+    throw new ProfileError((err as Error).message, "invalid");
+  }
+}
+
+/** Forget a profile's PIN (from the computer that runs the app): the next person to open it chooses a new one. */
+export function resetProfilePin(id: string): Profile {
+  return patchProfile(id, (p) => ({ ...p, pin: null, updatedAt: now() }));
+}
+
+export type PinCheck = { ok: true } | { ok: false; waitSeconds: number };
+
+/**
+ * Check a PIN, counting wrong ones: after 3 in a row the next try waits (src/auth/pin.ts). While
+ * waiting, nothing is checked, so the wait can't be skipped by guessing faster.
+ */
+export function checkProfilePin(id: string, pin: string, nowMs = Date.now()): PinCheck {
+  const p = getProfile(id);
+  if (!p.pin) return { ok: false, waitSeconds: 0 };
+  const wait = secondsToWait(p.pin, nowMs);
+  if (wait > 0) return { ok: false, waitSeconds: wait };
+  if (verifyPin(pin, p.pin)) {
+    if (p.pin.failures > 0 || p.pin.waitUntil) patchProfile(id, (x) => ({ ...x, pin: { ...x.pin!, failures: 0, waitUntil: null } }));
+    return { ok: true };
+  }
+  const next = patchProfile(id, (x) => ({ ...x, pin: afterFailure(x.pin!, nowMs) }));
+  return { ok: false, waitSeconds: secondsToWait(next.pin!, nowMs) };
+}
+
+/**
+ * Check the PIN of a deleted profile (to bring it back or erase it), counting wrong ones in its trash
+ * entry, so the wait carries on from before it was deleted and survives a restart. No PIN: ok.
+ */
+export function checkTrashPin(trashId: string, pin: string, nowMs = Date.now()): PinCheck {
+  const entry = listDeletedProfiles().find((d) => d.trashId === trashId);
+  if (!entry) throw new ProfileError("Deleted profile not found.", "not_found");
+  const rec = entry.profile.pin;
+  if (!rec || entry.profile.demo) return { ok: true };
+  const wait = secondsToWait(rec, nowMs);
+  if (wait > 0) return { ok: false, waitSeconds: wait };
+  const ok = verifyPin(pin, rec);
+  const next = ok ? { ...rec, failures: 0, waitUntil: null } : afterFailure(rec, nowMs);
+  const file = path.join(paths.trashDir(), trashId, "profile.json");
+  writeFileSync(file, JSON.stringify({ profile: { ...entry.profile, pin: next }, deletedAt: entry.deletedAt }, null, 2));
+  return ok ? { ok: true } : { ok: false, waitSeconds: secondsToWait(next, nowMs) };
+}
+
 /** Copy a profile (all data, no restore points) under a new name — handy for what-if scenarios. */
 export async function duplicateProfile(id: string, name: string): Promise<Profile> {
   const source = getProfile(id);
@@ -224,7 +298,10 @@ export async function duplicateProfile(id: string, name: string): Promise<Profil
   mkdirSync(paths.profileDir(newIdValue), { recursive: true });
   // VACUUM INTO makes a consistent copy even while the source is open.
   await client.execute({ sql: "VACUUM INTO ?", args: [paths.dbFile(newIdValue)] });
-  const profile: Profile = { ...source, id: newIdValue, name: cleanName, createdAt: now(), updatedAt: now(), lock: null };
+  // The copy keeps the PIN (whoever made it could open the original), without its wrong tries. A copy
+  // of the demo isn't the demo: it may get real figures, so it needs a PIN of its own.
+  const pin = source.pin ? { ...source.pin, failures: 0, waitUntil: null } : null;
+  const profile: Profile = { ...source, id: newIdValue, name: cleanName, createdAt: now(), updatedAt: now(), lock: null, pin, demo: false };
   writeRegistry({ ...reg, profiles: [...reg.profiles, profile] });
   return profile;
 }

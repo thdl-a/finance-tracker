@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 import { debitCsv } from "../src/importers/__fixtures__/debit-csv";
 
 // Runs after core-flow (alphabetical): the profile has "TD Checking".

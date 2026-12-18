@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 import { authFilePath, createAuthFile, removeAuthFile, writeAuthFile } from "../src/auth/core";
 
 const PASSCODE = "e2e passcode 123";
