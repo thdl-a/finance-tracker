@@ -10,8 +10,15 @@
  *   npm run profile -- fingerprint [<id>]   (integrity check + row counts, to compare two copies)
  *   npm run profile -- snapshot <id> "label"
  *   npm run profile -- snapshots <id>
+ *   npm run profile -- reset-pin <id or name>   (forgotten PIN: the next person to open it chooses a new one)
  */
 import { loadEnvForScripts } from "@/db/env";
+
+/** A profile for the terminal: never its PIN record (hash and signing secret). */
+const show = <T extends { pin?: unknown }>(p: T) => {
+  const { pin, ...rest } = p;
+  return { ...rest, pin: pin ? "set" : "none" };
+};
 
 async function main() {
   loadEnvForScripts();
@@ -24,19 +31,22 @@ async function main() {
       console.table(p.listProfiles().map(({ id, name, color, createdAt }) => ({ id, name, color, createdAt })));
       break;
     case "create":
-      console.log(await p.createProfile({ name: a }));
+      console.log(show(await p.createProfile({ name: a })));
       break;
     case "rename":
-      console.log(p.updateProfile(a, { name: b }));
+      console.log(show(p.updateProfile(a, { name: b })));
       break;
     case "delete":
-      console.log(await p.deleteProfile(a));
+      {
+        const d = await p.deleteProfile(a);
+        console.log({ ...d, profile: show(d.profile) });
+      }
       break;
     case "trash":
       console.table(p.listDeletedProfiles().map((d) => ({ trashId: d.trashId, name: d.profile.name, deletedAt: d.deletedAt })));
       break;
     case "restore":
-      console.log(p.restoreDeletedProfile(a));
+      console.log(show(p.restoreDeletedProfile(a)));
       break;
     case "purge":
       p.purgeDeletedProfile(a);
@@ -51,6 +61,17 @@ async function main() {
         if (b === "--tables") console.table(f.tables);
         if (f.integrity !== "ok") process.exitCode = 1;
       }
+      break;
+    }
+    case "reset-pin": {
+      const target = p.listProfiles().find((x) => x.id === a || x.name.toLowerCase() === (a ?? "").toLowerCase());
+      if (!target) {
+        console.error(`No profile "${a}". Run: npm run profile -- list`);
+        process.exitCode = 1;
+        break;
+      }
+      p.resetProfilePin(target.id);
+      console.log(`Reset the PIN for ${target.name}. The next person to open it chooses a new one.`);
       break;
     }
     case "snapshot":

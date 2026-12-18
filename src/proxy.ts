@@ -5,6 +5,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { authFilePath, readAuthFile, SESSION_COOKIE } from "@/auth/core";
 import { gate } from "@/auth/gate";
+import { issueUnlock, readPinOf, UNLOCK_COOKIE, UNLOCK_COOKIE_OPTIONS, unlockProfileId, verifyUnlock } from "@/auth/pin";
 import { dataDir } from "@/db/env";
 
 export function proxy(request: NextRequest) {
@@ -22,7 +23,7 @@ export function proxy(request: NextRequest) {
 
   switch (result.kind) {
     case "allow":
-      return NextResponse.next();
+      return withUnlock(request, pagePath(url));
     case "bad-host":
       return new NextResponse("This address isn't allowed. Open the app at its usual address.", { status: 421 });
     case "unauthorized":
@@ -38,6 +39,31 @@ export function proxy(request: NextRequest) {
       return NextResponse.rewrite(to);
     }
   }
+}
+
+/** The page's address without Next's internal `_rsc` value (a client navigation adds it). */
+function pagePath(url: NextRequest["nextUrl"]) {
+  const params = new URLSearchParams(url.search);
+  params.delete("_rsc");
+  const q = params.toString();
+  return url.pathname + (q ? `?${q}` : "");
+}
+
+/**
+ * Passes the page asked for on to the server (so unlocking a profile can come back to it), and keeps
+ * an unlocked profile open for another 5 minutes from this request: it locks only when left alone.
+ */
+function withUnlock(request: NextRequest, path: string) {
+  const forward = new Headers(request.headers);
+  forward.set("x-fin-path", path);
+  const res = NextResponse.next({ request: { headers: forward } });
+  const token = request.cookies.get(UNLOCK_COOKIE)?.value;
+  const id = unlockProfileId(token);
+  const pin = id ? readPinOf(dataDir(), id) : undefined;
+  if (id && pin && verifyUnlock(token, id, pin)) {
+    res.cookies.set(UNLOCK_COOKIE, issueUnlock(id, pin), UNLOCK_COOKIE_OPTIONS);
+  }
+  return res;
 }
 
 export const config = {

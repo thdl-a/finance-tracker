@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 
 test("create profile → setup → plan and where you stand → update balance → undo", async ({ page }) => {
   // First run sends you to create a profile.
@@ -7,7 +7,11 @@ test("create profile → setup → plan and where you stand → update balance �
   await page.getByPlaceholder("Name, e.g. Alex").fill("E2E Person");
   await page.getByLabel("Birth year").fill("1990");
   await page.getByRole("button", { name: "Create" }).click();
-  // A new profile goes straight to setup.
+  // A new profile chooses its PIN first (typed twice), then goes straight to setup.
+  await expect(page.getByText("Choose a 4-digit PIN for this profile.")).toBeVisible();
+  await page.getByRole("textbox", { name: "New PIN", exact: true }).fill("2468");
+  await page.getByRole("textbox", { name: "The same PIN again" }).fill("2468");
+  await page.getByRole("button", { name: "Save PIN and open" }).click();
   await expect(page).toHaveURL(/\/setup/);
   await expect(page.getByRole("heading", { name: "Setup" })).toBeVisible();
   // First visit: a welcome, then the steps.

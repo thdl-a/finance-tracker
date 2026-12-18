@@ -1,6 +1,6 @@
 import { Suspense } from "react";
-import { listDeletedProfiles, listProfiles, PROFILE_COLORS } from "@/profiles";
-import { getActiveProfile } from "@/server/profile-context";
+import { listDeletedProfiles, listProfiles, needsPin, PROFILE_COLORS } from "@/profiles";
+import { getActiveProfile, isUnlocked } from "@/server/profile-context";
 import { requireSession } from "@/server/auth";
 import {
   createProfileAction,
@@ -8,13 +8,14 @@ import {
   duplicateProfileAction,
   purgeProfileAction,
   restoreProfileAction,
-  switchProfileAction,
   updateProfileAction,
 } from "@/app/actions/profiles";
+import { changePinAction } from "@/app/actions/pin";
 import { ActionForm } from "@/components/action-form";
+import { SwitchProfileButton } from "@/components/profile-buttons";
+import { buttonClass } from "@/components/button-styles";
 import { Field } from "@/components/field";
 import { formatDate, formatDateTime } from "@/core/dates";
-import { ConfirmButton } from "@/components/confirm-button";
 import { Button, Card, Dot, Input, PageHeader, Select } from "@/components/ui";
 import { PageSkeleton } from "@/components/page-skeleton";
 
@@ -58,6 +59,8 @@ async function ProfilesContent({ searchParams }: { searchParams: PageProps<"/pro
   const profiles = listProfiles();
   const deleted = listDeletedProfiles();
   const active = await getActiveProfile();
+  const open = new Set<string>();
+  for (const p of profiles) if (await isUnlocked(p)) open.add(p.id);
 
   return (
     <div className="grid gap-6">
@@ -87,18 +90,18 @@ async function ProfilesContent({ searchParams }: { searchParams: PageProps<"/pro
                 <div className="flex items-center gap-2">
                   <Dot color={p.color} />
                   <span className="font-medium">{p.name}</span>
-                  {active?.id === p.id ? (
-                    <span className="rounded bg-slate-100 px-1.5 text-xs text-slate-600 dark:bg-slate-800 dark:text-slate-300">active</span>
+                  {!open.has(p.id) && <span className="rounded bg-slate-100 px-1.5 text-xs text-slate-600 dark:bg-slate-800 dark:text-slate-300">locked</span>}
+                  {active?.id === p.id && open.has(p.id) ? (
+                    <span className="rounded bg-slate-100 px-1.5 text-xs text-slate-600 dark:bg-slate-800 dark:text-slate-300">open</span>
                   ) : (
-                    <form action={switchProfileAction}>
-                      <input type="hidden" name="id" value={p.id} />
-                      <Button variant="ghost" className="text-xs">
-                        Switch to
-                      </Button>
-                    </form>
+                    <SwitchProfileButton id={p.id} className={buttonClass("ghost", "md", "text-xs")}>
+                      {open.has(p.id) ? "Switch to" : "Open"}
+                    </SwitchProfileButton>
                   )}
-                  <span className="ml-auto text-xs text-slate-500 dark:text-slate-400">created {formatDate(p.createdAt.slice(0, 10))}</span>
+                  {open.has(p.id) && <span className="ml-auto text-xs text-slate-500 dark:text-slate-400">created {formatDate(p.createdAt.slice(0, 10))}</span>}
                 </div>
+                {/* A locked profile shows only its name: open it with its PIN to change it. */}
+                {open.has(p.id) && (
                 <details>
                   <summary className="cursor-pointer py-1 text-sm text-slate-600 pointer-coarse:py-3 dark:text-slate-400">Edit, make a copy, or delete</summary>
                   <div className="mt-3 grid gap-5 sm:pl-4">
@@ -136,8 +139,26 @@ async function ProfilesContent({ searchParams }: { searchParams: PageProps<"/pro
                       </Button>
                       <span className="basis-full text-xs text-slate-500 dark:text-slate-400">Moves to Trash — you can bring it back.</span>
                     </ActionForm>
+                    {needsPin(p) && p.pin && (
+                      <ActionForm action={changePinAction} className={fieldRow} resetOnSuccess>
+                        <input type="hidden" name="id" value={p.id} />
+                        <Field label="Current PIN">
+                          <PinInput name="current" autoComplete="current-password" />
+                        </Field>
+                        <Field label="New PIN">
+                          <PinInput name="pin" autoComplete="new-password" />
+                        </Field>
+                        <Field label="New PIN again">
+                          <PinInput name="confirm" autoComplete="new-password" />
+                        </Field>
+                        <Button variant="secondary" className={besideFields}>
+                          Change PIN
+                        </Button>
+                      </ActionForm>
+                    )}
                   </div>
                 </details>
+                )}
               </li>
             ))}
           </ul>
@@ -149,26 +170,42 @@ async function ProfilesContent({ searchParams }: { searchParams: PageProps<"/pro
         <Card title="Trash">
           <ul className="divide-y divide-slate-200 dark:divide-slate-800">
             {deleted.map((d) => (
-              <li key={d.trashId} className="flex flex-wrap items-center gap-2 py-3">
-                <Dot color={d.profile.color} />
-                <span>{d.profile.name}</span>
-                <span className="text-xs text-slate-500 dark:text-slate-400">deleted {formatDateTime(d.deletedAt)}</span>
-                <div className="ml-auto flex gap-2">
-                  <form action={restoreProfileAction}>
+              <li key={d.trashId} className="grid gap-3 py-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Dot color={d.profile.color} />
+                  <span>{d.profile.name}</span>
+                  <span className="text-xs text-slate-500 dark:text-slate-400">deleted {formatDateTime(d.deletedAt)}</span>
+                </div>
+                <div className="grid gap-4 sm:pl-4">
+                  <ActionForm action={restoreProfileAction} className={fieldRow}>
                     <input type="hidden" name="trashId" value={d.trashId} />
-                    <Button variant="secondary">Restore</Button>
-                  </form>
-                  <form action={purgeProfileAction}>
-                    <input type="hidden" name="trashId" value={d.trashId} />
-                    <ConfirmButton
-                      variant="danger"
-                      title="Permanently delete — cannot be undone"
-                      confirm={`Permanently erase ${d.profile.name}'s data? This cannot be undone.`}
-                      typeToConfirm={d.profile.name}
-                    >
-                      Delete forever
-                    </ConfirmButton>
-                  </form>
+                    {d.profile.pin && !d.profile.demo && (
+                      <Field label="Its PIN">
+                        <PinInput name="pin" autoComplete="off" />
+                      </Field>
+                    )}
+                    <Button variant="secondary" className={d.profile.pin && !d.profile.demo ? besideFields : undefined}>
+                      Restore
+                    </Button>
+                  </ActionForm>
+                  <details>
+                    <summary className="cursor-pointer py-1 text-sm text-slate-600 pointer-coarse:py-3 dark:text-slate-400">Delete forever</summary>
+                    <ActionForm action={purgeProfileAction} className={`${fieldRow} mt-3`}>
+                      <input type="hidden" name="trashId" value={d.trashId} />
+                      {d.profile.pin && !d.profile.demo && (
+                        <Field label="Its PIN">
+                          <PinInput name="pin" autoComplete="off" />
+                        </Field>
+                      )}
+                      <Field label={`Type "${d.profile.name}" to confirm`}>
+                        <Input name="confirm" autoComplete="off" />
+                      </Field>
+                      <Button variant="danger" className={besideFields}>
+                        Delete forever
+                      </Button>
+                      <span className="basis-full text-xs text-slate-500 dark:text-slate-400">Erases {d.profile.name}&apos;s data for good. This can&apos;t be undone.</span>
+                    </ActionForm>
+                  </details>
                 </div>
               </li>
             ))}
@@ -177,4 +214,9 @@ async function ProfilesContent({ searchParams }: { searchParams: PageProps<"/pro
       )}
     </div>
   );
+}
+
+/** A 4-digit PIN box: digits only, shown as dots. */
+function PinInput(props: { name: string; autoComplete: string }) {
+  return <Input type="password" inputMode="numeric" pattern="[0-9]{4}" minLength={4} maxLength={4} required className="sm:w-28" {...props} />;
 }

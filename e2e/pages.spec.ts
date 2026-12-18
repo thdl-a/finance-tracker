@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 
 // Smoke: every screen renders without a server error. Runs after core-flow created a profile.
 for (const [path, heading] of [

@@ -90,6 +90,7 @@ Run it as a [home server](docs/it/home-server.md): one always-on PC holds the da
 | --- | --- |
 | `npm run dev` / `npm start` | Run the app (localhost only) |
 | `npm run passcode` | Set or change the sign-in passcode (`-- status`, `-- off`) |
+| `npm run profile -- reset-pin "Name"` | Forget a profile's PIN; the next person to open it chooses a new one |
 | `npm run deploy` | Home server: move `production` to a pushed, CI-green `main`; the PC deploys it |
 | `npm run build` | Production build |
 | `npm test` | Unit tests (Vitest) |

@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 import { startFakeSimplefin, type FakeSimplefin, type WireAccount } from "../src/simplefin/fake-server";
 
 // Runs after core-flow (alphabetical): the profile has "TD Checking". Everything here is fictional and

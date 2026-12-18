@@ -1,12 +1,14 @@
 import Link from "next/link";
 import { connection } from "next/server";
-import { listProfiles } from "@/profiles";
+import { listProfiles, needsPin } from "@/profiles";
+import { IDLE_SECONDS } from "@/auth/pin";
 import { undoRedoTargets } from "@/db/history";
-import { getActiveProfile } from "@/server/profile-context";
+import { getActiveProfile, isUnlocked } from "@/server/profile-context";
 import { hasSession, passcodeIsSet } from "@/server/auth";
 import { signOutAction } from "@/app/sign-in/actions";
 import { openProfileDb } from "@/profiles";
-import { switchProfileAction } from "@/app/actions/profiles";
+import { IdleLock } from "./idle-lock";
+import { LockButton, SwitchProfileButton } from "./profile-buttons";
 import { redoLatestAction, undoLatestAction } from "@/app/actions/history";
 import { Dot } from "./ui";
 import { NavLinks } from "./nav-links";
@@ -18,7 +20,10 @@ export async function Sidebar() {
   if (!(await hasSession())) return <SidebarSkeleton />;
   const active = await getActiveProfile();
   const profiles = listProfiles();
-  const targets = active ? await undoRedoTargets((await openProfileDb(active.id)).db) : {};
+  // A locked profile shows only its name: nothing from its data (Undo would name a change).
+  const unlocked = active ? await isUnlocked(active) : false;
+  const lockable = !!active && unlocked && needsPin(active);
+  const targets = active && unlocked ? await undoRedoTargets((await openProfileDb(active.id)).db) : {};
   // The Undo button depends on the time now, so this part renders per request.
   await connection();
   // Only a recent change gets a one-click button here; older ones are undone from History, where you can see them.
@@ -43,6 +48,7 @@ export async function Sidebar() {
         )
       }
     >
+      {lockable && <IdleLock seconds={IDLE_SECONDS} />}
       <div>
         {active ? (
           <details className="group">
@@ -57,12 +63,9 @@ export async function Sidebar() {
               {profiles
                 .filter((p) => p.id !== active.id)
                 .map((p) => (
-                  <form key={p.id} action={switchProfileAction}>
-                    <input type="hidden" name="id" value={p.id} />
-                    <button className="flex w-full items-center gap-2 rounded-lg px-2 py-1 text-left text-sm hover:bg-rail-hover pointer-coarse:min-h-11">
-                      <Dot color={p.color} /> {p.name}
-                    </button>
-                  </form>
+                  <SwitchProfileButton key={p.id} id={p.id} className="flex w-full items-center gap-2 rounded-lg px-2 py-1 text-left text-sm hover:bg-rail-hover pointer-coarse:min-h-11">
+                    <Dot color={p.color} /> {p.name}
+                  </SwitchProfileButton>
                 ))}
               <Link href="/profiles" className="flex items-center rounded-lg px-2 py-1 text-sm text-blue-200 hover:bg-rail-hover pointer-coarse:min-h-11">
                 Manage profiles…
@@ -78,7 +81,7 @@ export async function Sidebar() {
 
       <NavLinks groups={NAV_GROUPS} />
 
-      {(undo || redo || olderUndo || passcodeIsSet()) && (
+      {(undo || redo || olderUndo || lockable || passcodeIsSet()) && (
         <div className="mt-auto grid grid-cols-1 gap-2">
           {olderUndo && (
             <Link href="/history" className="flex items-center rounded-lg px-2 py-1.5 text-sm text-blue-200 underline hover:bg-rail-hover pointer-coarse:min-h-11">
@@ -104,6 +107,11 @@ export async function Sidebar() {
                 </span>
               </button>
             </form>
+          )}
+          {lockable && (
+            <LockButton title="Lock this profile: its PIN is needed to open it again" className="w-full rounded-lg px-2 py-1.5 text-left text-sm text-blue-200 hover:bg-rail-hover pointer-coarse:min-h-11">
+              Lock {active.name}
+            </LockButton>
           )}
           {passcodeIsSet() && (
             <form action={signOutAction}>

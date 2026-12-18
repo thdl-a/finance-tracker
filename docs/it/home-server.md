@@ -147,6 +147,7 @@ SimpleFIN Bridge brings in balances and transactions once a day. Set it up on th
 | Deploy now | `powershell -ExecutionPolicy Bypass -File C:\Finance\repo\scripts\windows\deploy.ps1` |
 | Restart the app | `Stop-ScheduledTask "Finance server"; Start-ScheduledTask "Finance server"` |
 | Change the passcode | In the current release folder: `npm run passcode` (signs out every device) |
+| Reset a forgotten profile PIN | In the current release folder: `npm run profile -- reset-pin "Name"`. The next person to open that profile chooses a new PIN |
 | Back up now | In the current release folder: `npm run backup`. The last nightly backup is shown on *History & saved copies*. |
 | Undo a bad update | Deploys roll back on their own if the new version doesn't start. Otherwise, the database copies from before each deploy are in `DATA_DIR\deploy-backups\`, and `npm run profile -- snapshots <id>` lists restore points. |
 

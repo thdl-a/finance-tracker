@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 
 // Runs after core-flow (alphabetical): the profile has pay and "TD Checking".
 test("Mark paid: a bill paid from checking shows as paid, checking goes down, and Undo puts it back", async ({ page }) => {

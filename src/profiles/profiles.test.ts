@@ -20,6 +20,12 @@ import {
   restoreFromPoint,
   updateProfile,
   paths,
+  checkProfilePin,
+  needsPin,
+  resetProfilePin,
+  setProfilePin,
+  getProfile,
+  checkTrashPin,
 } from "@/profiles";
 
 let dir: string;
@@ -224,5 +230,63 @@ describe("catalog sync", () => {
     expect((await db.select().from(rewardRules)).length).toBe(before);
     const custom = (await db.select().from(rewardRules)).find((r) => r.kind === "top_category");
     expect(custom?.eligibleCategories).toContain("dining");
+  });
+});
+
+describe("profile PINs", () => {
+  it("every profile needs one except the demo; set, check, count wrong tries, reset", async () => {
+    const p = await createProfile({ name: "Pin Person" });
+    const demo = await createProfile({ name: "Pin Demo", demo: true });
+    expect(needsPin(p)).toBe(true);
+    expect(needsPin(demo)).toBe(false);
+    expect(p.pin).toBeNull();
+    expect(() => setProfilePin(p.id, "12")).toThrow(/4 digits/);
+    setProfilePin(p.id, "2580");
+    const now = Date.now();
+    expect(checkProfilePin(p.id, "2580", now)).toEqual({ ok: true });
+    expect(checkProfilePin(p.id, "0000", now)).toEqual({ ok: false, waitSeconds: 0 });
+    expect(checkProfilePin(p.id, "0000", now)).toEqual({ ok: false, waitSeconds: 0 });
+    expect(checkProfilePin(p.id, "0000", now)).toEqual({ ok: false, waitSeconds: 30 });
+    // While waiting, even the right PIN isn't checked.
+    expect(checkProfilePin(p.id, "2580", now + 1000)).toEqual({ ok: false, waitSeconds: 29 });
+    expect(checkProfilePin(p.id, "2580", now + 31_000)).toEqual({ ok: true });
+    expect(getProfile(p.id).pin?.failures).toBe(0);
+    resetProfilePin(p.id);
+    expect(getProfile(p.id).pin).toBeNull();
+  });
+
+  it("a copy keeps the PIN; a restored profile keeps its PIN", async () => {
+    const p = await createProfile({ name: "Pin Copy" });
+    setProfilePin(p.id, "1470");
+    const copy = await duplicateProfile(p.id, "Pin Copy 2");
+    expect(checkProfilePin(copy.id, "1470")).toEqual({ ok: true });
+    const { trashId } = await deleteProfile(p.id);
+    expect(listDeletedProfiles().find((d) => d.trashId === trashId)?.profile.pin).not.toBeNull();
+    const back = restoreDeletedProfile(trashId);
+    expect(checkProfilePin(back.id, "1470")).toEqual({ ok: true });
+  });
+
+  it("a deleted profile's PIN is counted in its trash entry, carrying on its wait", async () => {
+    const p = await createProfile({ name: "Pin Trash" });
+    setProfilePin(p.id, "3690");
+    const now = Date.now();
+    checkProfilePin(p.id, "0000", now);
+    checkProfilePin(p.id, "0000", now);
+    const { trashId } = await deleteProfile(p.id);
+    expect(checkTrashPin(trashId, "0000", now)).toEqual({ ok: false, waitSeconds: 30 });
+    expect(checkTrashPin(trashId, "3690", now + 1000)).toEqual({ ok: false, waitSeconds: 29 });
+    expect(listDeletedProfiles().find((d) => d.trashId === trashId)?.profile.pin?.failures).toBe(3);
+    expect(checkTrashPin(trashId, "3690", now + 31_000)).toEqual({ ok: true });
+  });
+
+  it("a copy of the demo isn't the demo, and doesn't carry wrong tries", async () => {
+    const demo = await createProfile({ name: "Pin Demo Src", demo: true });
+    const copy = await duplicateProfile(demo.id, "Pin Demo Copy");
+    expect(copy.demo).toBe(false);
+    expect(needsPin(copy)).toBe(true);
+    const p = await createProfile({ name: "Pin Tries" });
+    setProfilePin(p.id, "1212");
+    checkProfilePin(p.id, "0000");
+    expect((await duplicateProfile(p.id, "Pin Tries 2")).pin?.failures).toBe(0);
   });
 });
