@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { officialNameUnder } from "@/core/card-names";
 import { skipKey } from "@/core/setup-fields";
 import { loadSkippedFields } from "@/services/setup";
 import { Suspense } from "react";
@@ -176,6 +177,7 @@ function YourCards({ data, skipped, offers }: { data: RewardsData; skipped: Read
               <CardPanel
                 key={v.card.id}
                 name={name}
+                official={officialNameUnder(v)}
                 issuer={v.product?.issuer ?? v.account.institution}
                 network={v.product?.network}
                 facts={facts}

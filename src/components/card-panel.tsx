@@ -32,6 +32,7 @@ function Line({ label, children }: { label: string; children: ReactNode }) {
 export function CardPanel({
   id,
   name,
+  official,
   issuer,
   network,
   facts,
@@ -44,6 +45,8 @@ export function CardPanel({
   /** The anchor id, so Edit links can scroll to it. */
   id?: string;
   name: string;
+  /** The card's official name, shown under a nickname. */
+  official?: string;
   issuer?: string | null;
   network?: string | null;
   facts: CardFacts;
@@ -72,6 +75,7 @@ export function CardPanel({
       <header className="flex items-start gap-3">
         <div className="min-w-0 flex-1">
           <h3 className="text-balance text-lg font-semibold leading-tight">{name}</h3>
+          {official && <p className="text-sm text-slate-700 dark:text-slate-300">{official}</p>}
           {(issuer || network) && <p className="text-sm text-slate-600 dark:text-slate-400">{[issuer, network ? NETWORK[network] : null].filter(Boolean).join(" · ")}</p>}
         </div>
         {actions && <div className="flex shrink-0 items-center gap-1">{actions}</div>}

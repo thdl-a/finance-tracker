@@ -2,6 +2,7 @@ import Link from "next/link";
 import { setFieldSkippedAction } from "@/app/actions/setup";
 import { Button, ButtonLink, Card, Disclosure } from "@/components/ui";
 import { nextChargeDate } from "@/core/bills";
+import { officialNameUnder } from "@/core/card-names";
 import { formatDate, today } from "@/core/dates";
 import { formatMoney } from "@/core/money";
 import { requireProfile } from "@/server/profile-context";
@@ -75,7 +76,7 @@ export async function ReviewStep({ o, progress }: { o: Overview; progress: Setup
       : [],
     cards: o.cards.map((c) => ({
       key: `c${c.id}`,
-      text: `${c.account.name} ••${c.last4}`,
+      text: [`${c.account.name} ••${c.last4}`, officialNameUnder(c)].filter(Boolean).join(" · "),
       edit: { step: "cards" as const, key: c.id, name: `${c.account.name} ••${c.last4}` },
     })),
     loans: o.loans.map((l) => ({

@@ -6,7 +6,7 @@ test("Mark paid: a bill paid from checking shows as paid, checking goes down, an
   soon.setDate(soon.getDate() + 3);
   const month = soon.toLocaleString("en-US", { month: "short" });
 
-  await page.goto("/bills");
+  await page.goto("/bills?add=1");
   const add = page.locator("#add-bill");
   await add.getByLabel("Name", { exact: true }).fill("Lawn care");
   await add.getByLabel("Amount").fill("42.50");
@@ -33,7 +33,7 @@ test("Mark paid: a bill paid from checking shows as paid, checking goes down, an
 
   // Undo (sidebar) reverses the latest change: the payment.
   await page.goto("/bills");
-  await row.getByRole("link", { name: "Edit Lawn care" }).waitFor();
+  await expect(row).toContainText("paid ✓ for");
   await page.getByRole("button", { name: /Undo/ }).first().click();
   await expect(row.getByRole("button", { name: "Mark Lawn care paid" })).toBeVisible();
 });
