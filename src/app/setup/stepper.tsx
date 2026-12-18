@@ -24,10 +24,30 @@ function stateOf(id: SetupStepId, p: SetupProgress): StepState {
   return { done: !skipped && p.counts[id as DataStepId] > 0, skipped, later: skipped ? 0 : p.laterCount[id as DataStepId] };
 }
 
+/** The steps setup goes through, then Review. */
+const flowSteps = (p: SetupProgress) => SETUP_STEPS.filter((s) => s.id === "review" || (p.flow as string[]).includes(s.id));
+/** Quick setup's steps for later (retirement, goals). */
+const laterSteps = (p: SetupProgress) => SETUP_STEPS.filter((s) => s.id !== "review" && !(p.flow as string[]).includes(s.id));
+
 function StepList({ step, progress }: { step: SetupStepId; progress: SetupProgress }) {
+  const later = laterSteps(progress);
+  return (
+    <>
+      <StepLinks steps={flowSteps(progress)} step={step} progress={progress} />
+      {later.length > 0 && (
+        <div>
+          <p className="px-2.5 pb-1 pt-2 text-xs font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">Any time</p>
+          <StepLinks steps={later} step={step} progress={progress} />
+        </div>
+      )}
+    </>
+  );
+}
+
+function StepLinks({ steps, step, progress }: { steps: (typeof SETUP_STEPS)[number][]; step: SetupStepId; progress: SetupProgress }) {
   return (
     <ol className="grid gap-0.5">
-      {SETUP_STEPS.map((s) => {
+      {steps.map((s) => {
         const st = stateOf(s.id, progress);
         const here = s.id === step;
         return (
@@ -88,17 +108,18 @@ function Bar({ progress }: { progress: SetupProgress }) {
 
 /**
  * The setup steps: a list down the left on wide screens; on a phone, "4 of 8 · Cards ▾" that opens it.
- * Review comes after them and isn't counted as a step.
+ * Review comes after them and isn't counted as a step. Quick setup lists its own steps, then the ones
+ * for later under "Any time".
  * Each step shows ✓ done, skipped, or how many fields wait to be added. The bar counts finished steps.
  */
 export function Stepper({ step, progress }: { step: SetupStepId; progress: SetupProgress }) {
-  const idx = SETUP_STEPS.findIndex((s) => s.id === step);
+  const idx = (progress.flow as string[]).indexOf(step);
   return (
     <nav aria-label="Setup steps" className="lg:sticky lg:top-4">
       <details className="group rounded-xl border border-slate-200 bg-white lg:hidden dark:border-slate-800 dark:bg-slate-900">
         <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-4 py-3 text-base font-medium [&::-webkit-details-marker]:hidden">
           <span>
-            {step === "review" ? STEP_INFO.review.short : `${idx + 1} of ${progress.totalCount} · ${STEP_INFO[step].short}`}
+            {step === "review" || idx < 0 ? STEP_INFO[step].short : `${idx + 1} of ${progress.totalCount} · ${STEP_INFO[step].short}`}
           </span>
           <span aria-hidden className="text-sm text-slate-500 transition-transform group-open:rotate-180 dark:text-slate-400">
             ▼

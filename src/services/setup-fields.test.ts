@@ -9,7 +9,7 @@ import { creditCards, loans, recurringExpenses, savingsGoals, skippedFields } fr
 import { revertBatch } from "@/db/history";
 import { createProfile, openProfileDb } from "@/profiles";
 import { setStepSkipped } from "./plan";
-import { addCreditCard, addLoan, addRecurring, addSavingsGoal, deleteRecord, loadSkippedFields, setFieldSkipped, setRecurringActive, updateCreditCard, updateLoan, updateRecurring, updateSavingsGoal } from "./setup";
+import { addCreditCard, addLoan, addRecurring, addRecurringMany, addSavingsGoal, deleteRecord, loadSkippedFields, setFieldSkipped, setRecurringActive, updateCreditCard, updateLoan, updateRecurring, updateSavingsGoal } from "./setup";
 import { loadSetupProgress } from "./setup-progress";
 
 let dir: string;
@@ -161,5 +161,18 @@ describe("pausing a bill", () => {
     await revertBatch(db, paused!.batchId);
     expect((await db.select().from(recurringExpenses).where(eq(recurringExpenses.id, bill.id)))[0].active).toBe(true);
     await deleteRecord(db, "recurring", bill.id, "Pool pass");
+  });
+});
+
+describe("bills added together", () => {
+  it("adds several bills as one change, so one Undo takes them all back", async () => {
+    const before = (await db.select().from(recurringExpenses)).length;
+    const { batchId } = await addRecurringMany(db, [
+      { name: "Electric", kind: "bill", amountCents: 9_000, frequency: "monthly", nextChargeOn: "2026-12-20", category: "utilities" },
+      { name: "Netflix", kind: "subscription", amountCents: 1_549, frequency: "monthly", category: "streaming" },
+    ]);
+    expect((await db.select().from(recurringExpenses)).length).toBe(before + 2);
+    await revertBatch(db, batchId);
+    expect((await db.select().from(recurringExpenses)).length).toBe(before);
   });
 });

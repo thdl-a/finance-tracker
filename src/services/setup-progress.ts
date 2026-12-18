@@ -16,7 +16,7 @@ import {
   type PlanImpact,
 } from "@/core/setup-fields";
 import { loadOverview } from "./overview";
-import { loadSkippedSteps } from "./plan";
+import { loadSetupMode, loadSkippedSteps } from "./plan";
 
 /** Order matters: accounts come first so later steps (paid with / deposited into) have something to pick. */
 export const SETUP_STEPS = [
@@ -33,6 +33,12 @@ export const SETUP_STEPS = [
 ] as const;
 export type SetupStepId = (typeof SETUP_STEPS)[number]["id"];
 export type DataStepId = Exclude<SetupStepId, "review">;
+
+/**
+ * Quick setup: only what the plan needs to say what to pay and when. Retirement and goals wait for
+ * later (they get what's left over), as does every detail past each record's first screens.
+ */
+export const QUICK_STEPS: readonly DataStepId[] = ["accounts", "income", "housing", "cards", "loans", "recurring"];
 
 /** One empty field of one record: shown under "Still to add", linking to that field in its edit form. */
 export interface StillToAdd {
@@ -59,10 +65,16 @@ export interface SkippedField {
 }
 
 export interface SetupProgress {
+  /** Quick setup was chosen. */
+  quick: boolean;
+  /** The steps setup goes through, in order: QUICK_STEPS in quick setup, else every data step. */
+  flow: DataStepId[];
+  /** Quick setup's steps for later (retirement, goals) with nothing added and not skipped. */
+  later: DataStepId[];
   /** Items added per step. */
   counts: Record<DataStepId, number>;
   skipped: DataStepId[];
-  /** Steps with something added or marked "doesn't apply". */
+  /** Steps of `flow` with something added or marked "doesn't apply". */
   doneCount: number;
   /** Steps to do. Review isn't one: it's the last look over them, so "Step 3 of 8" and "7 of 8 done" agree. */
   totalCount: number;
@@ -86,11 +98,12 @@ function fieldHref(kind: FieldKind, step: DataStepId, editKey: number, field: st
 }
 
 export async function loadSetupProgress(db: DB, o?: Awaited<ReturnType<typeof loadOverview>>): Promise<SetupProgress> {
-  const [ov, skippedRaw, housingRows, skipRows] = await Promise.all([
+  const [ov, skippedRaw, housingRows, skipRows, mode] = await Promise.all([
     o ?? loadOverview(db),
     loadSkippedSteps(db),
     db.select().from(housing).limit(1),
     db.select().from(skippedFields),
+    loadSetupMode(db),
   ]);
   const counts: Record<DataStepId, number> = {
     accounts: ov.bankAccounts.length,
@@ -102,9 +115,12 @@ export async function loadSetupProgress(db: DB, o?: Awaited<ReturnType<typeof lo
     recurring: ov.recurring.length,
     goals: ov.goals.length,
   };
+  const quick = mode === "quick";
   const ids = DATA_STEPS;
+  const flow = quick ? [...QUICK_STEPS] : [...ids];
   const skipped = ids.filter((id) => skippedRaw.includes(id));
-  const done = ids.filter((id) => counts[id] > 0 || skipped.includes(id));
+  const done = flow.filter((id) => counts[id] > 0 || skipped.includes(id));
+  const later = ids.filter((id) => !flow.includes(id) && counts[id] === 0 && !skipped.includes(id));
 
   // ---- field-level: Still to add and Skipped
   const records: { [K in FieldKind]: FieldRecords[K][] } = {
@@ -147,12 +163,15 @@ export async function loadSetupProgress(db: DB, o?: Awaited<ReturnType<typeof lo
   for (const s of stillToAdd) laterCount[s.step]++;
 
   return {
+    quick,
+    flow,
+    later,
     counts,
     skipped,
     doneCount: done.length,
-    totalCount: ids.length,
-    complete: done.length === ids.length,
-    nextStep: ids.find((id) => !done.includes(id)) ?? null,
+    totalCount: flow.length,
+    complete: done.length === flow.length,
+    nextStep: flow.find((id) => !done.includes(id)) ?? null,
     stillToAdd,
     laterCount,
     skippedFields: skippedList,

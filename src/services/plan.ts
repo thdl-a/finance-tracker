@@ -167,6 +167,23 @@ export const loadSkippedSteps = (db: DB) => loadList(db, SKIPPED_KEY);
 export const setStepSkipped = (db: DB, step: string, skipped: boolean) =>
   setInList(db, SKIPPED_KEY, step, skipped, skipped ? `Skipped setup step: ${step}` : `Un-skipped setup step: ${step}`);
 
+const MODE_KEY = "setup.mode";
+/** Quick setup asks only what the plan needs; full setup goes through every step. */
+export type SetupMode = "quick" | "full";
+
+/** The setup chosen on the welcome screen (full for profiles set up before there was a choice). */
+export async function loadSetupMode(db: DB): Promise<SetupMode> {
+  const [row] = await db.select().from(appSettings).where(eq(appSettings.key, MODE_KEY));
+  return row?.value === "quick" ? "quick" : "full";
+}
+
+export async function saveSetupMode(db: DB, mode: SetupMode) {
+  return recordChanges(db, mode === "quick" ? "Chose quick setup" : "Chose full setup", async (rec) => {
+    const [row] = await rec.tx.select().from(appSettings).where(eq(appSettings.key, MODE_KEY));
+    return row ? rec.update(appSettings, MODE_KEY, { value: mode }) : rec.insert(appSettings, { key: MODE_KEY, value: mode });
+  });
+}
+
 /** Common bills (core/bills COMMON_BILLS keys) marked "doesn't apply", so setup stops suggesting them. */
 export const loadSkippedCommonBills = (db: DB) => loadList(db, SKIPPED_BILLS_KEY);
 

@@ -235,7 +235,8 @@ function attentionItems(
       ),
     });
 
-  const toAdd = progress.stillToAdd.length;
+  // Details left empty, plus quick setup's steps for later (retirement, goals).
+  const toAdd = progress.stillToAdd.length + progress.later.length;
   if (!progress.complete && progress.nextStep)
     items.push({
       key: "setup",

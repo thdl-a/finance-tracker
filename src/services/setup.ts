@@ -393,6 +393,15 @@ export async function addRecurring(db: DB, input: RecurringInput) {
   return recordChanges(db, `Added ${v.kind}: ${v.name}`, (rec) => rec.insert(recurringExpenses, v));
 }
 
+/** Several bills at once (quick setup's one-screen list): one change, so one Undo takes them all back. */
+export async function addRecurringMany(db: DB, inputs: RecurringInput[]) {
+  const rows = inputs.map((i) => RecurringInput.parse(i));
+  const label = rows.length === 1 ? `Added ${rows[0].kind}: ${rows[0].name}` : `Added ${rows.length} bills`;
+  return recordChanges(db, label, async (rec) => {
+    for (const v of rows) await rec.insert(recurringExpenses, v);
+  });
+}
+
 export const GoalInput = z.object({
   name,
   /** null = add later (only a reminder: goals are funded by their monthly amount, not the target). */

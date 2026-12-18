@@ -4,6 +4,8 @@ import { PageSkeleton } from "@/components/page-skeleton";
 import { requireProfile } from "@/server/profile-context";
 import { loadOverview } from "@/services/overview";
 import { loadSkippedCommonBills } from "@/services/plan";
+import { nextAfter, prevBefore } from "./wizard/flow";
+import { QuickBills } from "./quick-bills";
 import { loadPlan } from "@/services/plan";
 import { loadSetupProgress, SETUP_STEPS, type DataStepId, type SetupStepId } from "@/services/setup-progress";
 import { skipStepAction } from "./actions";
@@ -53,10 +55,12 @@ async function SetupContent({ searchParams }: { searchParams: PageProps<"/setup"
   const progress = await loadSetupProgress(db, o);
 
   const step: SetupStepId = SETUP_STEPS.find((s) => s.id === rawStep)?.id ?? progress.nextStep ?? "accounts";
-  const idx = SETUP_STEPS.findIndex((s) => s.id === step);
-  const current = SETUP_STEPS[idx];
-  const prev = SETUP_STEPS[idx - 1];
-  const next = SETUP_STEPS[idx + 1];
+  const current = SETUP_STEPS.find((s) => s.id === step)!;
+  // Back and Continue follow the steps setup goes through (quick setup's, or all of them).
+  const prevId = prevBefore(step, progress);
+  const prev = prevId ? { id: prevId } : undefined;
+  const next = nextAfter(step, progress);
+  const inFlow = (progress.flow as string[]).includes(step);
   const isReview = step === "review";
   const isSkipped = progress.skipped.includes(step as DataStepId);
   const hasItems = !isReview && progress.counts[step as DataStepId] > 0;
@@ -79,7 +83,7 @@ async function SetupContent({ searchParams }: { searchParams: PageProps<"/setup"
       <div className="grid min-w-0 gap-6">
         <div>
           <p className="text-sm font-medium text-slate-600 dark:text-slate-400">
-            {isReview ? "Last check" : `Step ${idx + 1} of ${progress.totalCount}`}
+            {isReview ? "Last check" : inFlow ? `Step ${progress.flow.indexOf(step as DataStepId) + 1} of ${progress.totalCount}` : "Any time"}
           </p>
           <h2 className="text-xl font-semibold tracking-tight">{current.title}</h2>
           <p className="mt-1 max-w-3xl text-base text-slate-600 dark:text-slate-400">{STEP_INFO[step].intro}</p>
@@ -104,13 +108,18 @@ async function SetupContent({ searchParams }: { searchParams: PageProps<"/setup"
         {step === "cards" && <CardsStep o={o} progress={progress} edit={edit} field={field} add={wizard} offers={offers} />}
         {step === "loans" && <LoansStep o={o} progress={progress} edit={edit} add={wizard} />}
         {step === "retirement" && <RetirementStep o={o} progress={progress} edit={edit} add={wizard} />}
-        {step === "recurring" && <RecurringStep o={o} progress={progress} edit={edit} add={wizard} skippedBills={await loadSkippedCommonBills(db)} />}
+        {step === "recurring" &&
+          (progress.quick && edit == null && !isSkipped ? (
+            <QuickBills o={o} skipped={await loadSkippedCommonBills(db)} />
+          ) : (
+            <RecurringStep o={o} progress={progress} edit={edit} add={wizard} skippedBills={await loadSkippedCommonBills(db)} />
+          ))}
         {step === "goals" && <GoalsStep o={o} progress={progress} edit={edit} add={wizard} />}
         {isReview && <ReviewStep o={o} progress={progress} />}
         {edit != null && field && <FocusField name={field} within={step === "housing" ? undefined : `item-${edit}`} />}
 
-        {/* In the wizard each screen has its own buttons: only Back and "doesn't apply" stay here. */}
-        {!isReview && wizardOn && (
+        {/* In the wizard each screen has its own buttons: only Back and "doesn't apply" stay here. Quick setup's bills have their own too. */}
+        {!isReview && wizardOn && !(progress.quick && step === "recurring") && (
           <div className="flex flex-wrap items-center gap-2 border-t border-slate-200 pt-4 dark:border-slate-800">
             {prev && (
               <ButtonLink variant="secondary" href={stepHref(prev.id)}>
@@ -124,7 +133,7 @@ async function SetupContent({ searchParams }: { searchParams: PageProps<"/setup"
                   <input type="hidden" name="skip" value="1" />
                   <Button variant="ghost">Skip, doesn&apos;t apply</Button>
                 </form>
-                <ButtonLink variant="ghost" href={stepHref(next.id)}>
+                <ButtonLink variant="ghost" href={next.href}>
                   Do this step later →
                 </ButtonLink>
               </>
@@ -150,8 +159,8 @@ async function SetupContent({ searchParams }: { searchParams: PageProps<"/setup"
                   </form>
                 )}
               </div>
-              <ButtonLink size="lg" href={stepHref(next.id)} className="w-full sm:w-auto">
-                Continue →
+              <ButtonLink size="lg" href={next.href} className="w-full sm:w-auto">
+                {next.plan ? "See your plan →" : "Continue →"}
               </ButtonLink>
             </div>
           </div>
