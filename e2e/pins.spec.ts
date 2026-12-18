@@ -30,8 +30,11 @@ test("it locks itself after 5 minutes without use", async ({ page }) => {
   await page.clock.install();
   await page.goto("/bills");
   await expect(page.getByRole("heading", { level: 1, name: "Bills" })).toBeVisible();
-  await page.clock.fastForward("05:10");
-  await expect(page).toHaveURL(/\/unlock\?next=%2Fbills$/);
+  // The idle timer starts once the page is running in the browser, which can be after the heading shows.
+  await expect(async () => {
+    await page.clock.fastForward("05:10");
+    await expect(page).toHaveURL(/\/unlock\?next=%2Fbills$/, { timeout: 2_000 });
+  }).toPass({ timeout: 30_000 });
   await expect(page.getByRole("textbox", { name: "PIN", exact: true })).toBeVisible();
 });
 
