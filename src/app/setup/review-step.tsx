@@ -10,6 +10,13 @@ import type { Overview } from "@/services/overview";
 import type { SetupProgress, StillToAdd } from "@/services/setup-progress";
 import { SETUP_STEPS, type DataStepId } from "@/services/setup-progress";
 import { ACCOUNT_TYPE_LABEL, FREQ_LABEL, hint, KIND_LABEL, LOAN_TYPE_LABEL, moneyOr, pctOr, stepHref } from "./shared";
+import { prevBefore } from "./wizard/flow";
+
+/** Quick setup's steps for later, as Still to add shows them. */
+const LATER_TEXT: Partial<Record<DataStepId, string>> = {
+  retirement: "Retirement accounts: a 401(k) or IRA, and any employer match",
+  goals: "Savings goals: a trip, a car, a down payment",
+};
 
 interface ReviewItem {
   key: string;
@@ -115,7 +122,7 @@ export async function ReviewStep({ o, progress }: { o: Overview; progress: Setup
   return (
     <div className="grid gap-6">
       <Card title="Still to add">
-        {needed + low.length === 0 ? (
+        {needed + low.length + progress.later.length === 0 ? (
           <p className="text-base text-slate-700 dark:text-slate-300">Nothing left to add. Your plan has everything it needs.</p>
         ) : (
           <div className="grid gap-4">
@@ -129,6 +136,17 @@ export async function ReviewStep({ o, progress }: { o: Overview; progress: Setup
                   ))}
                   {high.map((f) => (
                     <ToAddRow key={`${f.kind}-${f.id}-${f.field}`} text={`${f.name} — ${f.label}`} href={f.href} label={`${f.label} for ${f.name}`} />
+                  ))}
+                </ul>
+              </div>
+            )}
+            {progress.later.length > 0 && (
+              <div>
+                <h3 className="text-base font-semibold">For later</h3>
+                <p className={hint}>Your plan works without these. Add them when you have a few minutes.</p>
+                <ul className="mt-2 divide-y divide-slate-200 dark:divide-slate-800">
+                  {progress.later.map((id) => (
+                    <ToAddRow key={id} text={LATER_TEXT[id] ?? id} href={stepHref(id)} label={LATER_TEXT[id] ?? id} />
                   ))}
                 </ul>
               </div>
@@ -228,7 +246,7 @@ export async function ReviewStep({ o, progress }: { o: Overview; progress: Setup
             : "From now on, just keep your balances up to date on Accounts."}
         </p>
         <div className="mt-4 flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <ButtonLink variant="secondary" href={stepHref("goals")}>
+          <ButtonLink variant="secondary" href={stepHref(prevBefore("review", progress) ?? "goals")}>
             ← Back
           </ButtonLink>
           <ButtonLink size="lg" href="/" className="w-full sm:w-auto">

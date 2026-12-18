@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { FIELD_KINDS, fieldsFor, type SetupField } from "@/core/setup-fields";
 import type { Overview } from "@/services/overview";
-import { controlsFor, SCREENS, screenFields, screensOf } from "./flow";
+import { controlsFor, nextAfter, prevBefore, QUICK_SCREENS, SCREENS, screenFields, screensOf } from "./flow";
+import { QUICK_STEPS } from "@/services/setup-progress";
 import { wizardInput } from "./inputs";
 
 const o = { accounts: [], bankAccounts: [], products: [], loans: [] } as unknown as Overview;
@@ -60,5 +61,37 @@ describe("setup wizard flow", () => {
     expect(controlsFor("card", field("card", "limit"))).toEqual({ canLater: true, canSkip: true });
     // Optional extras: an empty field already means "none".
     expect(controlsFor("card", field("card", "annualFee"))).toEqual({ canLater: false, canSkip: false });
+  });
+});
+
+describe("quick setup", () => {
+  const ctx = { cardAccountIds: new Set<number>() };
+  it("asks only what the plan needs: every high-impact question is on a quick screen", () => {
+    for (const kind of FIELD_KINDS) {
+      const quick = QUICK_SCREENS[kind];
+      if (!quick) continue;
+      for (const f of fieldsFor(kind)) if (f.planImpact === "high") expect(quick, `${kind}.${f.field}`).toContain(f.screen);
+    }
+    // A card: what it is and its balance, then due day and APR. Statement, fees and the rest wait.
+    const card = { promotions: [], account: {} } as never;
+    expect(screensOf("card", card, ctx, true)).toEqual([1, 2]);
+    expect(screensOf("card", card, ctx, false).length).toBeGreaterThan(2);
+    // Not part of quick setup: a retirement account keeps all its screens when added later.
+    const k401 = { account: { type: "401k" }, matchRate: 0.5, vestingSchedule: "cliff" } as never;
+    expect(screensOf("retirement", k401, ctx, true)).toEqual(screensOf("retirement", k401, ctx, false));
+    expect(QUICK_STEPS).not.toContain("retirement");
+  });
+
+  it("goes through its steps, then straight to the plan", () => {
+    const quick = { quick: true, flow: [...QUICK_STEPS] };
+    expect(nextAfter("cards", quick)).toMatchObject({ href: "/setup?step=loans", plan: false });
+    expect(nextAfter("loans", quick).href).toBe("/setup?step=recurring");
+    expect(nextAfter("recurring", quick)).toMatchObject({ href: "/", plan: true });
+    expect(nextAfter("retirement", quick).href).toBe("/setup?step=review");
+    expect(prevBefore("recurring", quick)).toBe("loans");
+    expect(prevBefore("accounts", quick)).toBeUndefined();
+    const full = { quick: false, flow: ["accounts", "income", "housing", "cards", "loans", "retirement", "recurring", "goals"] as never };
+    expect(nextAfter("loans", full).href).toBe("/setup?step=retirement");
+    expect(nextAfter("goals", full).href).toBe("/setup?step=review");
   });
 });

@@ -13,10 +13,12 @@ test("create profile → setup → plan and where you stand → update balance �
   await page.getByRole("textbox", { name: "The same PIN again" }).fill("2468");
   await page.getByRole("button", { name: "Save PIN and open" }).click();
   await expect(page).toHaveURL(/\/setup/);
-  await expect(page.getByRole("heading", { name: "Setup" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Setup", exact: true })).toBeVisible();
   // First visit: a welcome, then the steps.
   await expect(page.getByRole("heading", { name: "Let's set up your plan" })).toBeVisible();
-  await page.getByRole("link", { name: "Start setup →" }).click();
+  // Two ways to set up: this profile goes through every step (quick setup has its own spec).
+  await expect(page.getByText("About 10 minutes")).toBeVisible();
+  await page.getByRole("button", { name: "Start full setup" }).click();
   await expect(page).toHaveURL(/step=accounts/);
 
   // Income: the wizard's first screen adds it, the next screens fill in the rest.

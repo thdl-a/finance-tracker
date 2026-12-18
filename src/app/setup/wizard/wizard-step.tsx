@@ -29,9 +29,9 @@ import {
 import { loadHousing } from "@/services/housing";
 import type { Overview } from "@/services/overview";
 import { loadSkippedFields } from "@/services/setup";
-import { SETUP_STEPS, type SetupProgress } from "@/services/setup-progress";
+import type { SetupProgress } from "@/services/setup-progress";
 import { wizardInput } from "./inputs";
-import { controlsFor, NOUN, SCREENS, screenFields, screensOf, STEP_OF, stepUrl } from "./flow";
+import { controlsFor, nextAfter, NOUN, SCREENS, screenFields, screensOf, STEP_OF, stepUrl } from "./flow";
 import { HousingGuessNote, WhenMode } from "../housing-guess";
 import { suggestHousing } from "../housing-suggestion";
 import { SavedNote } from "./saved-note";
@@ -87,10 +87,14 @@ async function findRecord(kind: FieldKind, id: number, o: Overview): Promise<{ r
   }
 }
 
-/** The step after this one, for "Continue". */
-function nextStepOf(kind: FieldKind) {
-  const i = SETUP_STEPS.findIndex((s) => s.id === STEP_OF[kind]);
-  return SETUP_STEPS[i + 1];
+/** "Continue to Loans →", or at the end of quick setup "See your plan →". */
+function ContinueLink({ kind, progress, prefix = "Continue to" }: { kind: FieldKind; progress: SetupProgress; prefix?: string }) {
+  const next = nextAfter(STEP_OF[kind], progress);
+  return (
+    <ButtonLink size="lg" href={next.href} className="w-full sm:w-auto">
+      {next.plan ? "See your plan" : `${prefix} ${next.title}`} →
+    </ButtonLink>
+  );
 }
 
 export async function WizardStep({ kind, o, progress, params }: { kind: FieldKind; o: Overview; progress: SetupProgress; params: WizardParams }) {
@@ -118,10 +122,10 @@ export async function WizardStep({ kind, o, progress, params }: { kind: FieldKin
   }
 
   // The start of a step that already has something: ask before adding another.
-  if (params.screen == null && !params.done && count > 0 && kind !== "housing") return <AddAnother kind={kind} />;
+  if (params.screen == null && !params.done && count > 0 && kind !== "housing") return <AddAnother kind={kind} progress={progress} />;
   if (params.screen == null && !params.done && kind === "housing" && found) return <Finished kind={kind} found={found} progress={progress} />;
 
-  const screens = screensOf(kind, found?.record, ctx);
+  const screens = screensOf(kind, found?.record, ctx, progress.quick);
   const requested = params.screen ?? 1;
   // A screen with nothing that applies is passed over; past the last one, the record is done.
   const screen = found ? screens.find((n) => n >= requested) : 1;
@@ -241,7 +245,6 @@ function Finished({ kind, found, progress }: { kind: FieldKind; found: { record:
   const name = recordNameOf(kind, found.record as never);
   const id = kind === "retirement" ? (found.record as FieldRecords["retirement"]).accountId : found.record.id;
   const later = progress.stillToAdd.filter((x) => x.kind === kind && x.id === id);
-  const next = nextStepOf(kind);
   return (
     <Card className="max-w-2xl">
       <p role="status" className="text-lg font-semibold text-slate-900 dark:text-slate-100">
@@ -273,17 +276,14 @@ function Finished({ kind, found, progress }: { kind: FieldKind; found: { record:
             ＋ Add another {NOUN[kind]}
           </ButtonLink>
         )}
-        <ButtonLink size="lg" href={stepUrl(next.id)} className="w-full sm:w-auto">
-          Continue to {next.title} →
-        </ButtonLink>
+        <ContinueLink kind={kind} progress={progress} />
       </div>
     </Card>
   );
 }
 
 /** The start of a step that already has records: add another, or move on. */
-function AddAnother({ kind }: { kind: FieldKind }) {
-  const next = nextStepOf(kind);
+function AddAnother({ kind, progress }: { kind: FieldKind; progress: SetupProgress }) {
   return (
     <Card className="max-w-2xl">
       <p className="text-lg font-semibold text-slate-900 dark:text-slate-100">Do you have another {NOUN[kind]} to add?</p>
@@ -291,9 +291,7 @@ function AddAnother({ kind }: { kind: FieldKind }) {
         <ButtonLink variant="secondary" href={stepUrl(STEP_OF[kind], { screen: 1 })}>
           ＋ Yes, add another
         </ButtonLink>
-        <ButtonLink size="lg" href={stepUrl(next.id)} className="w-full sm:w-auto">
-          No, continue to {next.title} →
-        </ButtonLink>
+        <ContinueLink kind={kind} progress={progress} prefix="No, continue to" />
       </div>
     </Card>
   );

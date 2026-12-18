@@ -425,6 +425,21 @@ describe("setup progress", () => {
     await addSavingsGoal(db, { name: "Vacation", targetCents: 300_000 });
     expect(await loadSetupProgress(db)).toMatchObject({ doneCount: 8, nextStep: null, complete: true, counts: { accounts: 1, goals: 1 } });
   });
+
+  it("quick setup counts only its own steps; retirement and goals wait for later", async () => {
+    const { loadSetupProgress } = await import("./setup-progress");
+    const { saveSetupMode, loadSetupMode } = await import("./plan");
+    const db = await freshDb();
+    expect(await loadSetupMode(db)).toBe("full");
+    await saveSetupMode(db, "quick");
+    expect(await loadSetupMode(db)).toBe("quick");
+    expect(await loadSetupProgress(db)).toMatchObject({ quick: true, totalCount: 6, doneCount: 0, nextStep: "accounts", later: ["retirement", "goals"] });
+    await addAccount(db, { name: "Checking", type: "checking", balanceCents: 0 });
+    for (const step of ["income", "housing", "cards", "loans", "recurring"]) await setStepSkipped(db, step, true);
+    expect(await loadSetupProgress(db)).toMatchObject({ doneCount: 6, complete: true, nextStep: null, later: ["retirement", "goals"] });
+    await addSavingsGoal(db, { name: "Trip", targetCents: null });
+    expect((await loadSetupProgress(db)).later).toEqual(["retirement"]);
+  });
 });
 
 describe("paycheck timing", () => {
