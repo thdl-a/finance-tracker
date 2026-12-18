@@ -20,12 +20,14 @@ import { latestBalances, monthlyNetWorth, netWorth, utilization } from "@/core/n
 import { monthlyCashFlow } from "@/core/cashflow";
 import { buildAlerts } from "@/core/alerts";
 import { addDays, today as todayFn } from "@/core/dates";
+import { isLateActivation } from "@/core/rewards";
 import { nextChargeDate, setAside } from "@/core/bills";
 import { budgetsNeedingAttention } from "@/core/budgets";
 import { cardMinimumDue, cardPaidTowardNext, nextDueDate, paidToward, resolvePayStrategy, splitPaymentCents, statementPayment } from "@/core/statements";
 import { cardAprOf } from "@/core/stand-ins";
 import { loadBudgetStatuses } from "./budgets";
 import { vestingFor } from "./retirement";
+import { loadRewards, type RewardsData } from "./rewards";
 import { currentNetCents } from "./plan";
 import { PAYMENTS_LOOKBACK_DAYS } from "./overview";
 
@@ -151,7 +153,7 @@ export async function loadDashboard(db: DB, today = todayFn()) {
   const activeBills = pricedBills.map((r) => ({ name: r.name, amountCents: r.amountCents, frequency: r.frequency, nextChargeOn: r.nextChargeOn }));
   const budgetStatuses = await loadBudgetStatuses(db, today.slice(0, 7));
 
-  const thisQuarter = rotatingThisQuarter(rules, promos, cardViews, today);
+  const thisQuarter = rotatingThisQuarter(rules, promos, cardViews, (await loadRewards(db, today)).views, today);
   return {
     thisQuarter,
     isEmpty: live.length === 0 && income.length === 0 && recurring.length === 0,
@@ -200,17 +202,38 @@ function activationGroups(promos: PromoRow[], rules: RuleRow[], cardById: Map<nu
 }
 
 /** Current quarter's rotating categories for each rotating card held, for a one-line summary. */
-function rotatingThisQuarter(rules: RuleRow[], promos: PromoRow[], cards: { id: number; name: string; productId: number | null }[], today: string) {
-  const out: { cardName: string; categories: string[]; activated: boolean; activateBy: string | null }[] = [];
+function rotatingThisQuarter(rules: RuleRow[], promos: PromoRow[], cards: { id: number; name: string; productId: number | null }[], rewards: RewardsData["views"], today: string) {
+  const out: {
+    cardName: string;
+    categories: string[];
+    activated: boolean;
+    activateBy: string | null;
+    /** The day it was marked activated, and whether that was after the deadline (the bonus may not count). */
+    activatedOn: string | null;
+    activatedLate: boolean;
+    /** Spending that earned the bonus so far, the most that can, and the day that starts over. Null: no cap. */
+    usedCents: number | null;
+    capCents: number | null;
+    resetsOn: string | null;
+  }[] = [];
   for (const c of cards) {
     const current = rules.filter((r) => r.kind === "rotating" && r.cardProductId === c.productId && r.startsOn! <= today && today <= r.endsOn!);
     if (!current.length) continue;
     const acts = promos.filter((p) => p.kind === "activation" && p.creditCardId === c.id && current.some((r) => r.id === p.rewardRuleId));
+    const activated = !current[0].requiresActivation || (acts.length > 0 && acts.every((p) => p.activated));
+    const activatedOn = activated ? (acts[0]?.activatedOn ?? null) : null;
+    // A quarter's categories share one cap, so the first category's usage is the quarter's.
+    const use = rewards.find((v) => v.card.id === c.id)?.capUsage.get(current[0].id);
     out.push({
       cardName: c.name,
       categories: current.map((r) => catLabel(r.category)),
-      activated: !current[0].requiresActivation || (acts.length > 0 && acts.every((p) => p.activated)),
+      activated,
       activateBy: current[0].activateBy,
+      activatedOn,
+      activatedLate: isLateActivation(activatedOn, current[0].activateBy),
+      usedCents: use?.usedCents ?? null,
+      capCents: use?.capCents ?? null,
+      resetsOn: use?.resetsOn ?? null,
     });
   }
   return out;

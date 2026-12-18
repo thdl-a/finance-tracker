@@ -54,6 +54,8 @@ test("debit spending: import a checking file, then plan by category, mark a one-
   await expect(page.getByText(/from TD Checking/i).first()).toBeVisible();
 
   await page.getByRole("button", { name: /Undo Groceries: plan for your own amount/ }).click();
+  // Wait for the undo to save before loading the page again.
+  await expect(page.getByRole("button", { name: /Undo Groceries: plan for your own amount/ })).toHaveCount(0);
   await page.goto("/expenses?tab=debit");
   await expect(item("groceries")).not.toContainText("Your amount");
 });

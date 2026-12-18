@@ -1,17 +1,21 @@
 import { setActivationAction } from "@/app/actions/rewards";
+import { formatDate } from "@/core/dates";
+import { isLateActivation } from "@/core/rewards";
+import { cx } from "./ui";
 import { DeleteForm } from "./undo-toast";
 
-const short = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+const short = (iso: string) => formatDate(iso, { year: false });
 
 /**
  * A rotating quarter's activation on one card: "I activated it" when it isn't, else "✓ Activated <date>"
- * with a way to take it back (asks first). Each change shows a message with Undo.
+ * with a way to take it back (asks first). Marked after the deadline (`activateBy`), it says so instead of ✓. Each change shows a message with Undo.
  */
 export function ActivationToggle({
   creditCardId,
   startsOn,
   activated,
   activatedOn,
+  activateBy,
   label,
   compact,
 }: {
@@ -19,6 +23,8 @@ export function ActivationToggle({
   startsOn: string;
   activated: boolean;
   activatedOn?: string | null;
+  /** The card company's deadline for this quarter. */
+  activateBy?: string | null;
   /** e.g. "••0119's Oct–Dec bonus". */
   label: string;
   /** Short wording for tight spaces (the quarter grid). */
@@ -32,10 +38,11 @@ export function ActivationToggle({
       </DeleteForm>
     );
   }
+  const late = isLateActivation(activatedOn, activateBy);
+  const what = `${compact ? `${compact} activated` : "Activated"}${activatedOn ? ` ${short(activatedOn)}` : ""}`;
   return (
-    <span className="inline-flex flex-wrap items-center gap-1 text-sm text-green-800 dark:text-green-300">
-      ✓ {compact ? `${compact} activated` : "Activated"}
-      {activatedOn ? ` ${short(activatedOn)}` : ""}
+    <span className={cx("inline-flex flex-wrap items-center gap-1 text-sm", late ? "text-amber-800 dark:text-amber-300" : "text-green-800 dark:text-green-300")}>
+      {late ? `${what}: late, the deadline was ${short(activateBy!)}. Ask your card company if the bonus still counts.` : `✓ ${what}`}
       <DeleteForm
         action={setActivationAction}
         fields={fields}

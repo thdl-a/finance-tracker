@@ -59,6 +59,8 @@ export interface PayoffResult {
   months: number;
   totalInterestCents: number;
   order: { id: Debt["id"]; name: string; paidOffMonth: number }[];
+  /** The first debt that gets more than its minimum (none when the budget never leaves anything extra). */
+  firstExtra?: { id: Debt["id"]; name: string };
   /** Total remaining balance at the end of each month. */
   timeline: number[];
 }
@@ -93,6 +95,7 @@ export function planPayoff(debts: Debt[], monthlyBudgetCents: number, strategy: 
   let month = 0;
   let totalInterest = 0;
   const order: PayoffResult["order"] = [];
+  let firstExtra: PayoffResult["firstExtra"];
   const timeline: number[] = [];
 
   while (active.some((d) => d.balanceCents > 0) && month < maxMonths) {
@@ -119,6 +122,7 @@ export function planPayoff(debts: Debt[], monthlyBudgetCents: number, strategy: 
       if (remaining <= 0) break;
       if (d.balanceCents <= 0 || d.noExtra) continue;
       const pay = Math.min(d.balanceCents, remaining);
+      firstExtra ??= { id: d.id, name: d.name };
       d.balanceCents -= pay;
       remaining -= pay;
     }
@@ -145,6 +149,7 @@ export function planPayoff(debts: Debt[], monthlyBudgetCents: number, strategy: 
     months: month,
     totalInterestCents: totalInterest,
     order,
+    firstExtra,
     timeline,
   };
 }
@@ -169,12 +174,20 @@ export function paymentToPayOffBy(debt: Debt, months: number): number | null {
   return lo;
 }
 
+/**
+ * Both orders at the same budget. Highest rate first usually costs less interest, but not always: while a
+ * 0% rate runs it ranks last, so clearing that balance early (often the smallest) can win.
+ */
 export function compareStrategies(debts: Debt[], monthlyBudgetCents: number) {
   const avalanche = planPayoff(debts, monthlyBudgetCents, "avalanche");
   const snowball = planPayoff(debts, monthlyBudgetCents, "snowball");
+  const saved = snowball.totalInterestCents - avalanche.totalInterestCents;
+  // The cheaper order that actually finishes; a tie goes to highest rate first.
+  const cheapest: Strategy | null = avalanche.feasible && (!snowball.feasible || saved >= 0) ? "avalanche" : snowball.feasible ? "snowball" : null;
   return {
     avalanche,
     snowball,
-    interestSavedByAvalancheCents: snowball.totalInterestCents - avalanche.totalInterestCents,
+    cheapest,
+    interestSavedByAvalancheCents: saved,
   };
 }

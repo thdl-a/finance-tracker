@@ -3,8 +3,11 @@
 import { useState } from "react";
 import { formatMoney } from "@/core/money";
 import type { Currency, UsdRates } from "@/core/fx";
-import { Button, Card, Input, Select } from "@/components/ui";
+import { SelectField, TextField } from "@/components/field";
+import { Button, Card } from "@/components/ui";
 import { buildRateTable, CURRENCIES, convertAmount, formatRate } from "./helpers";
+
+const CURRENCY_OPTIONS = CURRENCIES.map((c) => [c, c] as const);
 
 export function Converter({ rates }: { rates: UsdRates }) {
   const [amount, setAmount] = useState("100");
@@ -17,16 +20,10 @@ export function Converter({ rates }: { rates: UsdRates }) {
     <div className="grid gap-6">
       <Card title="Convert">
         <div className="flex flex-wrap items-end gap-3">
-          <label className="grid gap-1 text-xs text-slate-500 dark:text-slate-400">
-            Amount
-            <Input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} className="w-40 tabular-nums" />
-          </label>
-          <label className="grid gap-1 text-xs text-slate-500 dark:text-slate-400">
-            From
-            <Select value={from} onChange={(e) => setFrom(e.target.value as Currency)}>
-              {CURRENCIES.map((c) => <option key={c}>{c}</option>)}
-            </Select>
-          </label>
+          <div className="w-40">
+            <TextField label="Amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
+          </div>
+          <SelectField label="From" value={from} onChange={(e) => setFrom(e.target.value as Currency)} options={CURRENCY_OPTIONS} />
           <Button
             type="button"
             variant="secondary"
@@ -38,12 +35,7 @@ export function Converter({ rates }: { rates: UsdRates }) {
           >
             ⇄
           </Button>
-          <label className="grid gap-1 text-xs text-slate-500 dark:text-slate-400">
-            To
-            <Select value={to} onChange={(e) => setTo(e.target.value as Currency)}>
-              {CURRENCIES.map((c) => <option key={c}>{c}</option>)}
-            </Select>
-          </label>
+          <SelectField label="To" value={to} onChange={(e) => setTo(e.target.value as Currency)} options={CURRENCY_OPTIONS} />
         </div>
         <div className="mt-5" aria-live="polite">
           {result ? (
@@ -59,12 +51,12 @@ export function Converter({ rates }: { rates: UsdRates }) {
         </div>
       </Card>
 
-      <Card title="All rates">
+      <Card title="Exchange rates">
         <div className="overflow-x-auto">
           <table className="w-full text-sm tabular-nums">
             <thead>
               <tr className="text-left text-xs text-slate-500 dark:text-slate-400">
-                <th className="py-1 pr-4 font-medium">1</th>
+                <th className="py-1 pr-4 font-medium">1 of</th>
                 {table.header.map((c) => <th key={c} className="px-3 py-1 text-right font-medium">{c}</th>)}
               </tr>
             </thead>

@@ -66,12 +66,12 @@ test("bank sync: connect, match an account, preview, save and sync, undo it from
   await page.goto("/history");
   // While the sync is in effect, the sidebar sends you here instead of undoing the link under it in one click.
   await expect(page.getByRole("link", { name: "Undo an older change in History" })).toBeVisible();
-  await expect(page.getByRole("button", { name: /Undo Linked 1 account to SimpleFIN/ })).toHaveCount(0);
+  await expect(page.getByRole("complementary").getByRole("button", { name: /Undo Linked 1 account to SimpleFIN/ })).toHaveCount(0);
   const entry = page.getByRole("listitem").filter({ hasText: "Synced 2 transactions and 1 balance from SimpleFIN" });
   await entry.getByRole("button", { name: "Undo" }).click();
   await expect(page.getByText("Undo: Synced 2 transactions and 1 balance from SimpleFIN")).toBeVisible();
   // The sidebar Undo skips bank-sync entries: it offers your own last change.
-  await expect(page.getByRole("button", { name: /Undo Linked 1 account to SimpleFIN/ }).first()).toBeVisible();
+  await expect(page.getByRole("complementary").getByRole("button", { name: /Undo Linked 1 account to SimpleFIN/ })).toBeVisible();
 
   // Sync now within the hour is refused, with a reason.
   await page.goto("/bank-sync");

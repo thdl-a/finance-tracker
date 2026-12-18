@@ -190,7 +190,8 @@ export async function revertBatch(db: DB, batchId: number, opts: { force?: boole
   if (batch.revertedByBatchId) return { ok: false, conflicts: [], alreadyReverted: true };
 
   const entries = await db.select().from(changeLog).where(eq(changeLog.batchId, batchId)).orderBy(desc(changeLog.id));
-  const label = batch.revertOfBatchId ? `Redo: ${stripPrefix(batch.label)}` : `Undo: ${batch.label}`;
+  // Reverting an undo is a redo; reverting that redo is an undo again.
+  const label = batch.revertOfBatchId && batch.label.startsWith("Undo: ") ? `Redo: ${stripPrefix(batch.label)}` : `Undo: ${batch.revertOfBatchId ? stripPrefix(batch.label) : batch.label}`;
 
   class ConflictAbort extends Error {
     constructor(readonly conflicts: RevertConflict[]) {

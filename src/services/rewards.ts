@@ -19,7 +19,7 @@ import { activationReminder, quarterBounds, quarterRuleValues } from "@/catalog/
 
 const isoDateOpt = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional();
 import { CATEGORY_KEYS } from "@/core/categories";
-import { bestCardsFor, quoteContext, rewardState, type CardForRewards, type RewardRule } from "@/core/rewards";
+import { bestCardsFor, capUsageOf, isRuleActive, quoteContext, rewardState, type CapUsage, type CardForRewards, type RewardRule } from "@/core/rewards";
 
 type ProductRow = typeof cardProducts.$inferSelect;
 type RuleRow = typeof rewardRules.$inferSelect;
@@ -120,7 +120,17 @@ export async function loadRewards(db: DB, today: ISODate) {
     quotes: bestCardsFor(engines, category, today, ctx),
   }));
 
-  return { views, products, bestByCategory, earnedYtd: state.earned, today };
+  // How much of each capped bonus running today is used, by reward-rule id (a bonus not turned on yet counts as 0).
+  const withCaps = views.map((v) => {
+    const capUsage = new Map<number, CapUsage>();
+    for (const r of v.engine.rules) {
+      const use = isRuleActive(r, today) ? capUsageOf(r, today, ctx.spent, v.engine.statementDay) : null;
+      if (use) capUsage.set(r.id, use);
+    }
+    return { ...v, capUsage };
+  });
+
+  return { views: withCaps, products, bestByCategory, earnedYtd: state.earned, today };
 }
 export type RewardsData = Awaited<ReturnType<typeof loadRewards>>;
 

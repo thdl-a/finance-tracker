@@ -31,7 +31,7 @@ test("add a manual expense, see it in the month total, delete and undo", async (
 
 test("a field with a problem is outlined and gets the cursor", async ({ page }) => {
   await page.goto("/expenses");
-  // The add form only: expenses already listed above it have hidden edit forms with the same labels.
+  // The add form only: the list and filters above it have fields with the same labels.
   const add = page.locator("#add-expense");
   const amount = add.getByLabel("Amount");
   await amount.fill("abc");

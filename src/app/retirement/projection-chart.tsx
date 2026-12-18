@@ -16,6 +16,11 @@ export function defaultYears(goalDate: string | null, now: string): number {
   return months > 0 ? Math.min(60, Math.max(1, Math.ceil(months / 12))) : 30;
 }
 
+/** A far-off amount, rounded so it doesn't look exact: "$953K", "$1.23M". */
+export function roughMoney(cents: number): string {
+  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", notation: "compact", minimumFractionDigits: 0, maximumSignificantDigits: 3 }).format(cents / 100);
+}
+
 export function ProjectionChart({ seeds, now }: { seeds: ProjectionSeed[]; now: string }) {
   const [id, setId] = useState(seeds[0]?.id ?? 0);
   const seed = seeds.find((s) => s.id === id) ?? seeds[0];
@@ -60,25 +65,25 @@ function Inner({ seed, seeds, now, onSelect }: { seed: ProjectionSeed; seeds: Pr
         </Field>
       </div>
       <p className="mb-2 text-sm text-slate-600 dark:text-slate-300">
-        In {years} years ({startYear + years}): <strong className="tabular-nums">{formatMoney(Math.round(final.balance * 100))}</strong>, of which{" "}
-        {formatMoney(Math.round(final.contributed * 100))} is money you put in and the rest is growth. What-if only; nothing is saved.
+        In {years} years ({startYear + years}): <strong className="tabular-nums">about {roughMoney(final.balance * 100)}</strong>, of which about{" "}
+        {roughMoney(final.contributed * 100)} is money you put in and the rest is growth. What-if only; nothing is saved.
       </p>
       <ul className="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600 dark:text-slate-400" aria-label="Chart legend">
-        <li className="flex items-center gap-1.5"><span aria-hidden className="inline-block h-0.5 w-5 bg-blue-600" /> Projected balance</li>
-        <li className="flex items-center gap-1.5"><span aria-hidden className="inline-block h-0.5 w-5 bg-slate-400" /> Money you put in</li>
-        {seed.goalCents ? <li className="flex items-center gap-1.5"><span aria-hidden className="inline-block w-5 border-t-2 border-dashed border-green-600" /> Goal</li> : null}
+        <li className="flex items-center gap-1.5"><span aria-hidden className="inline-block h-0.5 w-5 bg-(--chart-main)" /> Projected balance</li>
+        <li className="flex items-center gap-1.5"><span aria-hidden className="inline-block h-0.5 w-5 bg-(--chart-muted)" /> Money you put in</li>
+        {seed.goalCents ? <li className="flex items-center gap-1.5"><span aria-hidden className="inline-block w-5 border-t-2 border-dashed border-amber-600" /> Goal</li> : null}
       </ul>
       <div
         className="h-72 w-full"
         role="img"
-        aria-label={`Line chart for ${seed.name}: projected balance grows from ${formatMoney(seed.balanceCents)} today to ${formatMoney(Math.round(final.balance * 100))} in ${years} years, of which ${formatMoney(Math.round(final.contributed * 100))} is money you put in${seed.goalCents ? `. Goal: ${formatMoney(seed.goalCents)}` : ""}.`}
+        aria-label={`Line chart for ${seed.name}: projected balance grows from ${formatMoney(seed.balanceCents)} today to about ${roughMoney(final.balance * 100)} in ${years} years, of which about ${roughMoney(final.contributed * 100)} is money you put in${seed.goalCents ? `. Goal: ${formatMoney(seed.goalCents)}` : ""}.`}
       >
         <ResponsiveContainer width="100%" height="100%">
           <LineChart data={data} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
             <CartesianGrid strokeDasharray="3 3" stroke="#94a3b833" />
             <XAxis dataKey="year" tick={{ fontSize: 11 }} />
-            <YAxis tick={{ fontSize: 11 }} width={64} tickFormatter={(v: number) => formatMoney(v * 100, "USD", { compact: true })} />
-            <Tooltip formatter={(v, name) => [formatMoney(Math.round(Number(v) * 100)), name === "balance" ? "Projected balance" : "Money you put in"]} />
+            <YAxis tick={{ fontSize: 11 }} width={64} tickFormatter={(v: number) => roughMoney(v * 100)} />
+            <Tooltip formatter={(v, name) => [`about ${roughMoney(Number(v) * 100)}`, name === "balance" ? "Projected balance" : "Money you put in"]} />
             {seed.goalCents ? <ReferenceLine y={seed.goalCents / 100} stroke="var(--color-amber-600)" strokeDasharray="4 4" label={{ value: "Goal", fontSize: 11, fill: "var(--color-amber-600)" }} /> : null}
             <Line type="monotone" dataKey="contributed" stroke="var(--chart-muted)" strokeWidth={2} dot={false} isAnimationActive={false} />
             <Line type="monotone" dataKey="balance" stroke="var(--chart-main)" strokeWidth={2} dot={false} isAnimationActive={false} />

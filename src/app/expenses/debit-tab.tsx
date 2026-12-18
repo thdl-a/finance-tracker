@@ -52,7 +52,7 @@ export function DebitTab({
           key={a.id}
           href={`/expenses?tab=debit&account=${a.id}`}
           aria-current={a.id === account.id ? "page" : undefined}
-          className={`rounded-full border px-3 py-1 ${a.id === account.id ? "border-blue-600 bg-blue-50 font-medium text-blue-800 dark:border-blue-400 dark:bg-blue-950 dark:text-blue-200" : "border-slate-300 dark:border-slate-700"}`}
+          className={`inline-flex items-center rounded-full border px-3 py-1 pointer-coarse:min-h-11 ${a.id === account.id ? "border-blue-600 bg-blue-50 font-medium text-blue-800 dark:border-blue-400 dark:bg-blue-950 dark:text-blue-200" : "border-slate-300 dark:border-slate-700"}`}
         >
           {a.name}
         </Link>
@@ -179,7 +179,7 @@ export function DebitTab({
                   <input type="hidden" name="name" value={key} />
                   <input type="hidden" name="rule" value="" />
                   {key}
-                  <button className="rounded-full px-1.5 font-medium underline-offset-2 hover:underline" aria-label={`Undo: ${key} not spending`}>
+                  <button className="rounded-full px-2 font-medium underline underline-offset-2 pointer-coarse:min-h-11 pointer-coarse:min-w-11" aria-label={`Undo: ${key} not spending`}>
                     Undo
                   </button>
                 </form>
@@ -214,7 +214,7 @@ function CategoryItem({ row: r, accountId, hasPending }: { row: CategoryRow; acc
         <ul className="mt-2 grid gap-2">
           {r.merchants.slice(0, 15).map((m) => (
             <li key={m.key} className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <span className="min-w-0 flex-1 basis-40 truncate" title={m.name}>
+              <span className="min-w-0 flex-1 basis-40 [overflow-wrap:anywhere]" title={m.name}>
                 {m.name} <span className="text-slate-500 dark:text-slate-400">· {money(m.totalCents)} ({m.count})</span>
               </span>
               <form action={setMerchantRuleAction} className="flex items-center gap-1">
@@ -259,7 +259,7 @@ function PlanFor({ accountId, category, label, planned, suggested, overridden }:
       <input type="hidden" name="label" value={label} />
       <div className="flex items-center gap-2">
         <span className="relative">
-          <span className="pointer-events-none absolute left-2 top-2 text-slate-500 dark:text-slate-400">$</span>
+          <span className="pointer-events-none absolute inset-y-0 left-2 flex items-center text-slate-500 dark:text-slate-400">$</span>
           <Input name="amount" inputMode="decimal" defaultValue={dollars(planned)} aria-label={`${label}: plan for`} className="w-28 pl-5 text-right tabular-nums font-semibold" />
         </span>
         <Button size="sm" variant="secondary" aria-label={`Save ${label}`}>

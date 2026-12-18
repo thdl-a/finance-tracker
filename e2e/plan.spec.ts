@@ -45,7 +45,7 @@ test("bills and payments due open to show each item; a 0% offer shows its payoff
   // core-flow put part of a card on a 0% balance transfer ending in 2030
   const offers = page.locator("section", { has: page.getByRole("heading", { name: "0% offers" }) });
   await expect(offers).toContainText("balance transfer");
-  await expect(offers).toContainText("pay off by");
+  await expect(offers).toContainText(/pay it off by|clears it/);
   await offers.locator("summary", { hasText: "Update" }).first().click();
   const field = offers.getByLabel(/^Set aside so far for /).first();
   await field.fill("50");

@@ -24,7 +24,7 @@ export function HowItDecides({ plan }: { plan: Plan }) {
   return (
     <Card title="How the plan decides">
       <p className="text-sm text-slate-700 dark:text-slate-300">
-        <strong>Must-pay first</strong>, so nothing is late: bills, everyday spending, every minimum payment, a 0% balance on its payoff date (less what you&apos;ve set aside), and store financing that charges back-interest, cleared before its deadline. Only these count when a paycheck is short.
+        <strong>Must-pay first</strong>, so nothing is late: bills, everyday spending, every minimum payment, a 0% balance on its payoff date (less what you&apos;ve set aside), and store financing that charges back-interest, cleared before its deadline. What you buy on a card you pay in full counts once, when that card&apos;s bill is due. Only these count when a paycheck is short.
       </p>
       <p className="mt-3 text-sm font-medium text-slate-900 dark:text-slate-100">What&apos;s left goes down this list:</p>
       <ol className="mt-1 list-decimal space-y-2 pl-5 text-sm text-slate-700 dark:text-slate-300">
@@ -49,7 +49,7 @@ export function HowItDecides({ plan }: { plan: Plan }) {
           <strong>The rest of the emergency fund</strong>: {months(s.emergencyMonths)} of expenses = {formatMoney(plan.emergency.targetCents)}. You have {formatMoney(plan.emergency.balanceCents)}.
         </li>
         <li>
-          <strong>0% offers</strong>: a set-aside in savings, kept apart from your emergency fund, so the whole balance can be paid off a month before the offer ends. Only the minimum goes to the card until then. A skipped set-aside makes the later ones bigger. You get a heads-up 3 months ahead.
+          <strong>0% offers</strong>: a set-aside in savings, kept apart from your emergency fund, so the whole balance can be paid off a month before the offer ends. If paying it then would leave you short, the plan waits for the last due date before the end. Only the minimum goes to the card until then. A skipped set-aside makes the later ones bigger. You get a heads-up 3 months ahead.
         </li>
         <li>
           <strong>Your own savings goals.</strong>

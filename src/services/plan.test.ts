@@ -159,6 +159,30 @@ describe("spending estimate", () => {
     expect(est.detail).toBe("Your monthly average from October 2026 – November 2026, not counting bills");
     expect(await estimateSpending(db, [], TODAY, 12_300)).toMatchObject({ source: "override", monthlyCents: 12_300 });
   });
+  it("puts purchases on a card paid in full on that card's later bills, not in everyday spending too", async () => {
+    const db = await freshDb();
+    const checking = (await addAccount(db, { name: "Checking", type: "checking", balanceCents: 300_000 })).result;
+    await addIncome(db, { name: "Job", payFrequency: "biweekly", nextPayday: "2026-12-11", netPerPaycheckCents: 200_000 });
+    const card = (over: object) => addCreditCard(db, { last4: "1111", balanceCents: 50_000, statementBalanceCents: 50_000, creditLimitCents: 500_000, apr: 0.27, statementDay: 20, dueDay: 15, asOf: "2026-12-01", ...over } as Parameters<typeof addCreditCard>[1]);
+    await card({ nickname: "Full", payStrategy: "statement_full" });
+    await card({ nickname: "Minimum", last4: "2222", payStrategy: "minimum" });
+    const id = async (name: string) => (await loadOverview(db, TODAY)).accounts.find((a) => a.name === name)!.id;
+    for (const month of ["2026-10", "2026-11"]) {
+      await addExpense(db, { date: `${month}-02`, amountCents: 30_000, category: "groceries", accountId: await id("Full"), description: "Market" });
+      await addExpense(db, { date: `${month}-02`, amountCents: 10_000, category: "dining", accountId: await id("Minimum"), description: "Cafe" });
+      await addExpense(db, { date: `${month}-02`, amountCents: 5_000, category: "other", accountId: checking.id, description: "Cash" });
+    }
+    const input = await loadPlanInput(db, { today: TODAY });
+    expect(input.spending.monthlyCents).toBe(45_000);
+    expect(input.scheduled.find((x) => x.name === "Full")).toMatchObject({ amountCents: 50_000, usualSpendingCents: 30_000 });
+    expect(input.scheduled.find((x) => x.name === "Minimum")!.usualSpendingCents).toBeUndefined(); // it only adds to the balance
+    const jan = (await loadPlan(db, "month", { today: TODAY })).periods[1];
+    expect(jan.dues.find((d) => d.name === "Full")).toMatchObject({ amountCents: 30_000, estimated: true });
+    expect(jan.fixed.find((f) => f.key === "spending")!.amountCents).toBe(15_000);
+    // Your own figure keeps the same proportions.
+    await savePlanSettings(db, { expectedReturn: 0.075, cushionMonths: 1, emergencyMonths: 3, spendingMonthlyCents: 90_000 });
+    expect((await loadPlanInput(db, { today: TODAY })).scheduled.find((x) => x.name === "Full")!.usualSpendingCents).toBe(60_000);
+  });
   it("scales a first month that starts partway in, and says so", async () => {
     const db = await freshDb();
     const acct = (await addAccount(db, { name: "Checking", type: "checking", balanceCents: 0 })).result;
@@ -228,7 +252,7 @@ describe("0% offers", () => {
     const plan = await loadPlan(db, "paycheck", { today: TODAY });
     expect(plan.zeroOffers).toHaveLength(1);
     expect(plan.zeroOffers[0]).toMatchObject({ cardName: "Zero", payoffBy: "2026-12-19", urgent: true, balanceCents: 90_000 });
-    expect(plan.flags[0]).toMatch(/^Zero 0% ends Dec 31, 2026: \$900\.00 left\. Pay it off by Dec 19, 2026\.$/);
+    expect(plan.flags[0]).toMatch(/^Zero: \$900\.00 at 0% until Dec 31, 2026\. Pay it off by Dec 19, 2026\. The card only requires \$25\.00 then/);
     expect(plan.periods[0].fixed.find((f) => f.key === "cards")?.amountCents).toBe(90_000);
     expect(plan.periods[0].dues.find((d) => d.name === "Zero")).toMatchObject({ date: "2026-12-19", amountCents: 90_000 });
 
@@ -353,6 +377,37 @@ describe("0% offers", () => {
     await addCreditCard(db, { nickname: "Full", last4: "3333", balanceCents: 45_000, creditLimitCents: 300_000, apr: 0.25, dueDay: 20, payStrategy: "statement_full", asOf: "2026-12-01" });
     const input = await loadPlanInput(db, { today: TODAY });
     expect(input.scheduled[0]).toMatchObject({ name: "Full", amountCents: 45_000, estimated: true, laterAmountCents: null });
+  });
+});
+
+describe("0% balances that can't all be paid off", () => {
+  it("a pay-in-full card keeps a minimum due on what's left after the payoff", async () => {
+    const db = await freshDb();
+    await addAccount(db, { name: "TD", type: "checking", balanceCents: 100_000 });
+    await addIncome(db, { name: "Job", payFrequency: "biweekly", nextPayday: "2026-12-11", netPerPaycheckCents: 200_000 });
+    await addRecurring(db, { name: "Rent", kind: "bill", amountCents: 300_000, frequency: "monthly", nextChargeOn: "2026-12-28" });
+    await addCreditCard(db, { nickname: "Zero", last4: "5555", balanceCents: 900_000, creditLimitCents: 1_000_000, apr: 0.25, dueDay: 15, payStrategy: "statement_full", asOf: "2026-12-01", promotions: [{ kind: "intro_apr", endsOn: "2027-02-28", promoApr: 0 }] });
+    const plan = await loadPlan(db, "month", { today: TODAY });
+    expect(plan.zeroOffers[0].shortCents).toBeGreaterThan(0);
+    const march = plan.periods.flatMap((p) => p.dues).find((d) => d.name === "Zero" && d.date === "2027-03-15")!;
+    expect(march.amountCents).toBeGreaterThan(0);
+  });
+});
+
+describe("a paid-in-full card at $0", () => {
+  it("its next bill counts what you'll buy before the statement closes, and that isn't in everyday spending too", async () => {
+    const db = await freshDb();
+    await addAccount(db, { name: "TD", type: "checking", balanceCents: 300_000 });
+    await addIncome(db, { name: "Job", payFrequency: "biweekly", nextPayday: "2026-12-11", netPerPaycheckCents: 200_000 });
+    await addCreditCard(db, { nickname: "Full", last4: "7777", balanceCents: 0, creditLimitCents: 500_000, apr: 0.25, statementDay: 8, dueDay: 31, payStrategy: "statement_full", asOf: "2026-12-01" });
+    const full = (await loadOverview(db, TODAY)).accounts.find((a) => a.name === "Full")!.id;
+    await addRecurring(db, { name: "Music", kind: "subscription", amountCents: 1_000, frequency: "monthly", paidWithAccountId: full });
+    for (const month of ["2026-10", "2026-11"]) await addExpense(db, { date: `${month}-02`, amountCents: 60_000, category: "groceries", accountId: full, description: "Market" });
+    const first = (await loadPlanInput(db, { today: TODAY })).scheduled.find((x) => x.name === "Full")!;
+    expect(first.untilCloseCents).toBeGreaterThan(0); // Dec 5 to the Dec 8 close, due Dec 31
+    const due = (await loadPlan(db, "month", { today: TODAY })).periods.flatMap((p) => p.dues).find((d) => d.name === "Full")!;
+    expect(due.amountCents).toBe(1_000 + first.untilCloseCents!);
+    expect(due.detail).not.toContain("Everyday spending");
   });
 });
 

@@ -7,13 +7,22 @@ import { formatMoney, formatPct } from "@/core/money";
 import { deferredInterestCharge, deferredPromoMonths } from "@/core/payoff";
 import type { RewardsData } from "@/services/rewards";
 
-const KIND_LABEL: Record<string, string> = {
-  intro_apr: "0% on purchases",
-  balance_transfer: "Balance transfer",
-  deferred_interest: "Store financing (no interest if paid in time)",
-  signup_bonus: "Sign-up bonus",
-  other: "Special rate",
-};
+/** What the offer is, with its rate: "0% on purchases", "Balance transfer at 3.99%". */
+function offerLabel(p: RewardsData["views"][number]["promotions"][number]): string {
+  const at = (what: string) => (p.promoApr != null ? `${what} at ${formatPct(p.promoApr)}` : what);
+  switch (p.kind) {
+    case "intro_apr":
+      return `${formatPct(p.promoApr ?? 0)} on purchases`;
+    case "balance_transfer":
+      return at("Balance transfer");
+    case "deferred_interest":
+      return p.promoApr ? at("Store financing") : "Store financing (no interest if paid in time)";
+    case "signup_bonus":
+      return "Sign-up bonus";
+    default:
+      return at("Special rate");
+  }
+}
 
 /** The card's regular APR, or a plain phrase when it isn't added yet. */
 const regularRate = (apr: number | null) => (apr == null ? "the card's regular rate" : formatPct(apr));
@@ -43,8 +52,7 @@ export function Promotions({ data }: { data: RewardsData }) {
               <li key={p.id} className={cx("grid gap-2 py-3", p.completed && "opacity-60")}>
                 <div className="flex flex-wrap items-baseline gap-2">
                   <span className="font-medium">{v.engine.name}</span>
-                  <span className="text-sm">{KIND_LABEL[p.kind] ?? p.kind}</span>
-                  {p.promoApr != null && p.kind !== "signup_bonus" && <span className="text-sm text-slate-500 dark:text-slate-400">{formatPct(p.promoApr)} interest rate</span>}
+                  <span className="text-sm">{offerLabel(p)}</span>
                   {p.endsOn && (
                     <span className={cx("ml-auto text-xs", live && days! <= 60 ? "font-medium text-amber-700 dark:text-amber-400" : "text-slate-500")}>
                       {days != null && days >= 0 ? `ends in ${days} days (${formatDate(p.endsOn)})` : `ended ${formatDate(p.endsOn)}`}
@@ -62,7 +70,7 @@ export function Promotions({ data }: { data: RewardsData }) {
                       {formatMoney(p.spendProgressCents ?? 0)} of {formatMoney(p.spendTargetCents)}
                     </span>
                     <Input name="spent" defaultValue={((p.spendProgressCents ?? 0) / 100).toFixed(2)} className="w-28" aria-label="Spent so far" />
-                    <label className="flex items-center gap-1 text-xs">
+                    <label className="flex items-center gap-1.5 text-xs pointer-coarse:min-h-11 pointer-coarse:px-2">
                       <input type="checkbox" name="completed" defaultChecked={p.completed} /> earned
                     </label>
                     <Button variant="secondary">Update</Button>
@@ -85,9 +93,9 @@ export function Promotions({ data }: { data: RewardsData }) {
                       <input type="hidden" name="id" value={p.id} />
                       <label className="text-xs text-slate-500 dark:text-slate-400">
                         Still owed at the special rate
-                        <Input name="owed" defaultValue={((p.balanceCents ?? 0) / 100).toFixed(2)} className="ml-2 w-28" aria-label="Still owed at the special rate" />
+                        <Input name="owed" defaultValue={((p.balanceCents ?? 0) / 100).toFixed(2)} className="ml-2 w-28 text-slate-900 dark:text-slate-100" aria-label="Still owed at the special rate" />
                       </label>
-                      <label className="flex items-center gap-1 text-xs">
+                      <label className="flex items-center gap-1.5 text-xs pointer-coarse:min-h-11 pointer-coarse:px-2">
                         <input type="checkbox" name="completed" defaultChecked={p.completed} /> paid off
                       </label>
                       <Button variant="secondary">Update</Button>

@@ -3,7 +3,7 @@ import { toCents, formatMoney } from "./money";
 import { addMonths, billingCycleStart, quarterOf, nextDayOfMonth, monthlyEquivalent, rollForward, monthsBetween } from "./dates";
 import { amortize, paymentForTerm, extraPaymentImpact } from "./amortization";
 import { planPayoff, compareStrategies, type Debt } from "./payoff";
-import { employerMatchAnnualCents, matchGap, projectBalance, requiredMonthlyContribution, rothGoalCheck } from "./retirement";
+import { employerMatchAnnualCents, matchGap, projectBalance, requiredMonthlyContribution, rothGoalCheck, rothGoalStatus } from "./retirement";
 import { netWorth, latestBalances, utilization } from "./networth";
 import { monthlyCashFlow } from "./cashflow";
 import { convert, crossRate, isStale } from "./fx";
@@ -361,5 +361,20 @@ describe("non-retroactive activation", () => {
     ];
     expect(rewardState([card(true)], txns).earned.get(1)).toBe(1_000);
     expect(rewardState([card(false)], txns).earned.get(1)).toBe(600);
+  });
+});
+
+describe("rothGoalStatus", () => {
+  const goal = { feasible: true, requiredMonthlyCents: 48_934 };
+  it("within the limit is only possible, until the plan fills the year", () => {
+    expect(rothGoalStatus(goal, 2026, 400_000, { taxYear: 2026, shortCents: 331_791 })).toBe("possible");
+    expect(rothGoalStatus(goal, 2026, 400_000, null)).toBe("possible");
+    expect(rothGoalStatus(goal, 2026, 400_000, { taxYear: 2025, shortCents: 0 })).toBe("possible");
+    expect(rothGoalStatus(goal, 2026, 400_000, { taxYear: 2026, shortCents: 0 })).toBe("on_track");
+  });
+  it("on track once the year is full or nothing more is needed; out of reach above the limit", () => {
+    expect(rothGoalStatus(goal, 2026, 0, null)).toBe("on_track");
+    expect(rothGoalStatus({ feasible: true, requiredMonthlyCents: 0 }, 2026, 400_000, null)).toBe("on_track");
+    expect(rothGoalStatus({ ...goal, feasible: false }, 2026, 0, null)).toBe("out_of_reach");
   });
 });

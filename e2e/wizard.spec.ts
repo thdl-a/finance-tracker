@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 // Runs last (alphabetical): the profile already has income, a checking account, cards and bills.
 test("setup: edit an account's minimum balance, skip a step, review, then see the plan", async ({ page }) => {
   await page.goto("/setup?step=accounts");
-  await expect(page.getByText("Step 1 of 9", { exact: true })).toBeVisible();
+  await expect(page.getByText("Step 1 of 8", { exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { level: 2, name: "Bank accounts" })).toBeVisible();
   // The step list marks where you are and what's done.
   const steps = page.getByRole("navigation", { name: "Setup steps" });
@@ -25,7 +25,7 @@ test("setup: edit an account's minimum balance, skip a step, review, then see th
 
   // Savings goals: their own step, after Bills. The target date doesn't apply to this one.
   await page.goto("/setup?step=goals");
-  await expect(page.getByText("Step 8 of 9", { exact: true })).toBeVisible();
+  await expect(page.getByText("Step 8 of 8", { exact: true })).toBeVisible();
   await page.getByRole("textbox", { name: /^Goal/ }).fill("Vacation");
   await page.getByRole("textbox", { name: /^Target/ }).fill("3000");
   await page.locator('[data-wizard-field="targetDate"]').getByRole("button", { name: "Skip", exact: true }).click();
@@ -76,7 +76,7 @@ test("phone: the setup step list opens from the step name", async ({ page }) => 
   await page.setViewportSize({ width: 375, height: 800 });
   await page.goto("/setup?step=cards");
   const steps = page.getByRole("navigation", { name: "Setup steps" });
-  await steps.getByText("4 of 9 · Cards").click();
+  await steps.getByText("4 of 8 · Cards").click();
   await steps.getByRole("link", { name: /Bills/ }).click();
   await expect(page).toHaveURL(/step=recurring/);
 });
@@ -158,7 +158,7 @@ test("income: split a paycheck between accounts by percent; the plan counts what
   await expect(page.getByRole("listitem").filter({ hasText: "Acme" }).first()).toContainText("deposited into TD Checking (the rest), 25% to Ally HYSA");
 
   await page.goto("/");
-  await expect(page.getByText(/of it is deposited straight into Ally HYSA/).first()).toBeVisible();
+  await expect(page.getByText(/of this pay is deposited straight into Ally HYSA/).first()).toBeVisible();
   // The first paycheck can be short (it depends on today's date), so look in the later ones too.
   const later = page.getByRole("region", { name: "Next paychecks" }).locator("summary", { hasText: "Paycheck on" });
   for (const s of await later.all()) await s.click();

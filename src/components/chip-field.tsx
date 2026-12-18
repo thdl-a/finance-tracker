@@ -1,3 +1,5 @@
+import { useId } from "react";
+import { FieldError } from "./field-error";
 import { cx } from "./ui";
 
 /**
@@ -19,8 +21,9 @@ export function ChipField({
   required?: boolean;
   hint?: string;
 }) {
+  const id = useId();
   return (
-    <fieldset className="grid gap-2">
+    <fieldset data-field={id} className="grid gap-2">
       <legend className="mb-1 text-sm font-medium text-slate-800 dark:text-slate-200">{label}</legend>
       <div className="flex flex-wrap gap-2">
         {options.map(([value, text]) => (
@@ -41,6 +44,7 @@ export function ChipField({
         ))}
       </div>
       {hint && <p className="text-sm text-slate-600 dark:text-slate-400">{hint}</p>}
+      <FieldError id={id} />
     </fieldset>
   );
 }

@@ -6,6 +6,7 @@ import { markPaidAction, type MarkPaidState } from "@/app/actions/payments";
 import { Button, FormPendingContext } from "./button";
 import { DateField } from "./date-field";
 import { MoneyField, SelectField } from "./field";
+import { useFieldErrors } from "./field-error";
 import { useToast } from "./undo-toast";
 
 /** What "Mark paid" needs from the page: the accounts a payment can come from, and today's date. */
@@ -58,6 +59,7 @@ export function MarkPaid({
   }, undefined);
   const [, start] = useTransition();
   const id = useId();
+  const { formProps, wrap, clear } = useFieldErrors();
 
   const [seen, setSeen] = useState(state);
   if (state !== seen) {
@@ -71,6 +73,7 @@ export function MarkPaid({
   function submit(e: FormEvent<HTMLFormElement>, from: "inline" | "dialog") {
     e.preventDefault();
     if (pending) return;
+    clear();
     const fd = new FormData(e.currentTarget);
     setSource(from);
     start(() => action(fd));
@@ -91,6 +94,7 @@ export function MarkPaid({
 
   const openDialog = () => {
     setOpenedAt(state);
+    clear();
     setOpen(true);
   };
 
@@ -136,7 +140,7 @@ export function MarkPaid({
         className="m-auto w-[min(36rem,calc(100vw-2rem))] rounded-xl border border-slate-200 bg-white p-5 text-slate-900 shadow-xl backdrop:bg-slate-900/40 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
       >
         {open && (
-          <form onSubmit={onSubmit} className="grid gap-4">
+          <form onSubmit={onSubmit} {...formProps} className="grid gap-4">
             <div>
               <h2 id={id} className="text-lg font-semibold">
                 Mark {name} paid
@@ -149,14 +153,18 @@ export function MarkPaid({
             <input type="hidden" name="dueOn" value={dueOn} />
             <FormPendingContext.Provider value={pending}>
               <fieldset disabled={pending} className="grid gap-3">
-                <MoneyField label="Amount" name="amount" required autoFocus defaultValue={prefill} />
-                <DateField label="Date paid" name="paidOn" required defaultValue={payFrom.today} fromYear={year - 1} toYear={year} />
-                <SelectField
-                  label="Paid from"
-                  name="fromAccountId"
-                  defaultValue={fromId != null ? String(fromId) : ""}
-                  options={[...payFrom.accounts.map((a) => [String(a.id), a.name] as const), ["", "Not from an account here"] as const]}
-                />
+                {wrap(
+                  <>
+                    <MoneyField label="Amount" name="amount" required autoFocus defaultValue={prefill} />
+                    <DateField label="Date paid" name="paidOn" required defaultValue={payFrom.today} fromYear={year - 1} toYear={year} />
+                    <SelectField
+                      label="Paid from"
+                      name="fromAccountId"
+                      defaultValue={fromId != null ? String(fromId) : ""}
+                      options={[...payFrom.accounts.map((a) => [String(a.id), a.name] as const), ["", "Not from an account here"] as const]}
+                    />
+                  </>,
+                )}
               </fieldset>
               {error && (
                 <p role="alert" className="rounded-lg border border-rose-300 bg-rose-50 px-3 py-2 text-sm text-rose-800 dark:border-rose-800 dark:bg-rose-950 dark:text-rose-200">

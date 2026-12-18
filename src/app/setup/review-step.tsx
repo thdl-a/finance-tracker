@@ -27,7 +27,7 @@ interface Gap {
   href: string;
 }
 
-const link = "font-medium text-blue-700 underline dark:text-blue-400";
+const link = "font-medium text-blue-700 underline pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center dark:text-blue-400";
 
 /**
  * Review: what's still to add (plan-critical first, each opening its field), a short summary of every

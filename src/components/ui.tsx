@@ -50,6 +50,15 @@ export function ButtonLink({ variant = "primary", size = "md", className, ...pro
   return <Link {...props} className={buttonClass(variant, size, className)} />;
 }
 
+/** Points right on something that opens; give it the class that turns it down while open. */
+export function Chevron({ className }: { className?: string }) {
+  return (
+    <svg aria-hidden viewBox="0 0 16 16" className={cx("size-4 shrink-0 transition-transform", className)} fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+      <path d="m6 3.5 4.5 4.5L6 12.5" />
+    </svg>
+  );
+}
+
 /** "More options ▸": a collapsible section whose toggle looks clickable. */
 export function Disclosure({ summary, children, className, open }: { summary: ReactNode; children: ReactNode; className?: string; open?: boolean }) {
   return (
@@ -60,7 +69,7 @@ export function Disclosure({ summary, children, className, open }: { summary: Re
           FOCUS_RING,
         )}
       >
-        <span aria-hidden className="inline-block transition-transform [details[open]>summary>&]:rotate-90">▸</span>
+        <Chevron className="[details[open]>summary>&]:rotate-90" />
         {summary}
       </summary>
       <div className="mt-3">{children}</div>
@@ -73,7 +82,7 @@ export function Input(props: ComponentProps<"input">) {
     <input
       {...props}
       className={cx(
-        "rounded-lg border border-slate-300 bg-white px-3 py-2 text-base outline-none focus:border-blue-600 focus-visible:ring-2 focus-visible:ring-blue-600/40 aria-[invalid=true]:border-rose-500 dark:border-slate-600 dark:bg-slate-950",
+        "rounded-lg border border-slate-300 bg-white px-3 py-2 text-base outline-none pointer-coarse:min-h-11 focus:border-blue-600 focus-visible:ring-2 focus-visible:ring-blue-600/40 aria-[invalid=true]:border-rose-500 dark:border-slate-600 dark:bg-slate-950",
         props.className,
       )}
     />
@@ -85,7 +94,7 @@ export function Select(props: ComponentProps<"select">) {
     <select
       {...props}
       className={cx(
-        "rounded-lg border border-slate-300 bg-white px-3 py-2 text-base outline-none focus:border-blue-600 focus-visible:ring-2 focus-visible:ring-blue-600/40 aria-[invalid=true]:border-rose-500 dark:border-slate-600 dark:bg-slate-950",
+        "rounded-lg border border-slate-300 bg-white px-3 py-2 text-base outline-none pointer-coarse:min-h-11 focus:border-blue-600 focus-visible:ring-2 focus-visible:ring-blue-600/40 aria-[invalid=true]:border-rose-500 dark:border-slate-600 dark:bg-slate-950",
         props.className,
       )}
     />

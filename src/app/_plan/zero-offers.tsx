@@ -1,12 +1,12 @@
 import { ActionForm } from "@/components/action-form";
 import { MoneyField } from "@/components/field";
-import { Button, Disclosure } from "@/components/ui";
+import { Button, cx, Disclosure } from "@/components/ui";
 import { formatDate } from "@/core/dates";
 import { formatMoney } from "@/core/money";
-import type { ZeroOffer } from "@/core/plan";
+import { zeroAdvice, type ZeroOffer } from "@/core/plan";
 import { setPromoSetAsideAction } from "@/app/actions/plan";
 
-/** 0% offers: minimum now, monthly set-aside, payoff a month before the end. */
+/** 0% offers: what to pay and when, in the plan's own words (zeroAdvice), and the money set aside for it. */
 export function ZeroOffers({ offers }: { offers: ZeroOffer[] }) {
   return (
     <ul className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -16,20 +16,13 @@ export function ZeroOffers({ offers }: { offers: ZeroOffer[] }) {
             <span className="min-w-0 font-medium">{z.name}</span>
             <span className="shrink-0 whitespace-nowrap font-semibold tabular-nums">{formatMoney(z.balanceCents)} left</span>
           </div>
-          <p className="mt-0.5 text-sm text-slate-700 dark:text-slate-300">
-            pay off by <span className="font-medium">{formatDate(z.payoffBy)}</span>
-            {z.urgent && " (now)"}
+          <p className={cx("mt-0.5 max-w-prose text-sm", z.shortCents > 0 ? "text-rose-700 dark:text-rose-300" : "text-slate-700 dark:text-slate-300")}>{zeroAdvice(z)}</p>
+          <p className="mt-0.5 text-sm text-slate-600 dark:text-slate-400">
+            0% until {formatDate(z.endsOn)}
             {z.promoId != null && <> · set aside so far {formatMoney(z.setAsideCents)}</>}
-            {!z.urgent && z.setAsideMonthlyCents > 0 && <> · set aside {formatMoney(z.setAsideMonthlyCents)} a month</>}
           </p>
-          {z.shortCents > 0 && (
-            <p className="mt-1 text-sm text-rose-700 dark:text-rose-300">
-              Your budget leaves about {formatMoney(z.fundedMonthlyCents)} a month for this, so about {formatMoney(z.shortCents)} would still be owed
-              when it&apos;s due. Whatever is left starts charging interest after {formatDate(z.endsOn)}.
-            </p>
-          )}
           {z.promoId != null && (
-            <Disclosure className="mt-1" summary="Update">
+            <Disclosure className="mt-1" summary="Update what you've set aside">
               <ActionForm action={setPromoSetAsideAction} className="flex flex-wrap items-end gap-3">
                 <input type="hidden" name="promoId" value={z.promoId} />
                 <MoneyField

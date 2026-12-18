@@ -14,6 +14,7 @@ import { DateField } from "@/components/date-field";
 import { MONTH_OPTIONS, PAY_FREQUENCY_OPTIONS, MoneyField, PctField, SelectField, TextField } from "@/components/field";
 import { Card, Disclosure, Empty, Input } from "@/components/ui";
 import { CardPanel } from "@/components/card-panel";
+import { offersOnCard, type ZeroOffer } from "@/core/plan";
 import { PayFields } from "@/components/pay-fields";
 import { DepositFields } from "@/components/deposit-fields";
 import { splitLabel } from "@/core/deposits";
@@ -360,7 +361,7 @@ function CardForm({ card, o, focusField }: { card?: Overview["cards"][number]; o
             <PayFields card={card} />
           </div>
           <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" name="autopay" defaultChecked={card?.autopay} className="h-4 w-4" />
+            <input type="checkbox" name="autopay" defaultChecked={card?.autopay} className="h-4 w-4 pointer-coarse:my-2.5 pointer-coarse:h-6 pointer-coarse:w-6" />
             Autopay is turned on for this card
           </label>
         </div>
@@ -429,7 +430,7 @@ function CardForm({ card, o, focusField }: { card?: Overview["cards"][number]; o
 /** A card's facts for its panel. */
 const factsOf = (c: Overview["cards"][number]) => cardFactsFrom(c, c.product, c.account.balanceCents, c.promotions);
 
-export function CardsStep({ o, edit, field, add, progress }: StepProps & { field?: string }) {
+export function CardsStep({ o, edit, field, add, progress, offers = [] }: StepProps & { field?: string; offers?: ZeroOffer[] }) {
   const editId = numId(edit);
   const editing = o.cards.find((c) => c.id === editId);
   const now = today();
@@ -497,6 +498,7 @@ export function CardsStep({ o, edit, field, add, progress }: StepProps & { field
                 issuer={c.product?.issuer ?? c.account.institution}
                 network={c.product?.network}
                 facts={{ ...factsOf(c), limitSkipped: progress?.skippedFields.some((f) => f.kind === "card" && f.id === c.id && f.field === "limit") }}
+                offers={offersOnCard(offers, c.id)}
                 today={now}
                 actions={<EditLink step="cards" editKey={c.id} name={name} />}
                 fixHref={(f) => `${stepHref("cards", c.id)}&field=${f}#${anchorId(c.id)}`}

@@ -19,7 +19,8 @@ export function buttonClass(variant: ButtonVariant = "primary", size: ButtonSize
       "border border-slate-300 bg-white text-slate-800 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100 dark:hover:bg-slate-800",
     variant === "danger" && "bg-rose-600 text-white hover:bg-rose-700",
     variant === "danger-ghost" && "text-rose-700 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950",
-    variant === "ghost" && "text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800",
+    // Quiet, but still clearly a button: a soft tint in the action colour instead of the normal button's outline.
+    variant === "ghost" && "bg-blue-600/10 text-blue-800 hover:bg-blue-600/20 dark:bg-blue-400/15 dark:text-blue-200 dark:hover:bg-blue-400/25",
     extra,
   );
 }

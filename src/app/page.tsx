@@ -1,28 +1,25 @@
 import Link from "next/link";
-import { Suspense, type ReactNode } from "react";
+import { Suspense } from "react";
 import { requireProfile } from "@/server/profile-context";
 import { loadPlan } from "@/services/plan";
 import { loadSetupProgress } from "@/services/setup-progress";
-import { isMustPayNote } from "@/core/stand-ins";
 import { today } from "@/core/dates";
 import { statementToEnter } from "@/core/statements";
 import { loadOverview } from "@/services/overview";
 import { addDays, daysBetween, formatDate } from "@/core/dates";
 import { formatMoney } from "@/core/money";
-import { isPaidDue, type Plan, type PlanDue, type PlanView, type RothOutlook } from "@/core/plan";
+import { isPaidDue, type Plan, type PlanDue, type PlanView } from "@/core/plan";
 import { ButtonLink, Card, cx, Disclosure, Empty, PageHeader } from "@/components/ui";
 import { PageSkeleton } from "@/components/page-skeleton";
-import { DuesList, PeriodPlan } from "./_plan/period";
+import { Attention } from "./_plan/attention";
+import { DuesList, payoffWhy, PeriodPlan } from "./_plan/period";
 import type { PayFrom } from "@/components/mark-paid";
 import { payFromOf } from "@/services/payments";
 import { ZeroOffers } from "./_plan/zero-offers";
 import { balanceStrip, STALE_DAYS, type StripItem } from "@/core/balance-strip";
 import { loadDashboard } from "@/services/dashboard";
 import { loadHousing } from "@/services/housing";
-import { categoryLabel } from "@/core/categories";
-import type { Alert } from "@/core/alerts";
 import { NetWorthChart } from "@/components/net-worth-chart";
-import { ActivationToggle } from "@/components/activation-toggle";
 import { CreditScore } from "./_plan/credit-score";
 
 export default function PlanPage({ searchParams }: PageProps<"/">) {
@@ -99,16 +96,17 @@ async function PlanContent({ searchParams }: { searchParams: PageProps<"/">["sea
       <BalanceStrip items={balanceStrip(overview.accounts, now)} />
       {/* The next payment leads on every screen size, above the attention panel. */}
       <NextUp dues={[...plan.beforeNextPay.dues, ...(first?.dues ?? [])]} now={now} />
-      {/* Wide screens: the plan on the left, what needs attention beside it. Narrower: attention first. */}
-      <div className="grid items-start gap-6 xl:has-[>[data-attention]]:grid-cols-[minmax(0,1fr)_20rem]">
-        <Alerts plan={plan} progress={progress} closed={closed} cardAlerts={standing.alerts.filter((a) => !PLAN_COVERS.has(a.kind))} budgetAlerts={standing.budgetAlerts} />
-
-        <div className="grid min-w-0 gap-6 xl:col-start-1 xl:row-start-1">
+      {/* Wide screens: the plan on the left, what needs attention beside it. Narrower: what's due now, then attention, then the rest. */}
+      <div className="grid items-start gap-6 xl:has-[>[data-attention]]:grid-cols-[minmax(0,1fr)_20rem] xl:has-[>[data-attention]]:grid-rows-[auto_1fr]">
+        <div className="min-w-0 empty:hidden xl:col-start-1">
           <BeforeNextPay plan={plan} payFrom={payFrom} />
+        </div>
+        <Attention plan={plan} progress={progress} closed={closed} standing={standing} />
 
+        <div className="grid min-w-0 gap-6 xl:col-start-1">
           {first && (
             <section className="rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
-              <PeriodPlan title={first.label} p={first} view={view} payFrom={payFrom} />
+              <PeriodPlan title={first.label} p={first} view={view} payFrom={payFrom} duesNow={plan.beforeNextPay.dues.length > 0 ? plan.beforeNextPay.knownCents : 0} nextNeedsCents={Math.max(0, -(rest[0]?.spareCents ?? 0))} />
             </section>
           )}
 
@@ -124,8 +122,8 @@ async function PlanContent({ searchParams }: { searchParams: PageProps<"/">["sea
                     summary={
                       <span className="flex flex-1 flex-wrap items-baseline justify-between gap-x-4">
                         <span className="text-base font-semibold">{p.label}</span>
-                        <span className={cx("font-normal tabular-nums", p.spareCents < 0 ? "text-rose-700 dark:text-rose-300" : "text-slate-600 dark:text-slate-400")}>
-                          {formatMoney(p.incomeCents)} in, {p.spareCents < 0 ? `${formatMoney(-p.spareCents)} short` : `${formatMoney(p.spareCents)} left over`}
+                        <span className={cx("font-normal tabular-nums", p.uncovered ? "text-rose-700 dark:text-rose-300" : "text-slate-600 dark:text-slate-400")}>
+                          {formatMoney(p.incomeCents)} in, {p.uncovered ? `${formatMoney(p.uncovered.cents)} to move from savings` : p.spareCents < 0 ? `${formatMoney(p.toSavingsCents - p.spareCents)} more from checking` : `${formatMoney(p.spareCents)} left over`}
                         </span>
                       </span>
                     }
@@ -138,7 +136,7 @@ async function PlanContent({ searchParams }: { searchParams: PageProps<"/">["sea
           )}
 
           {plan.zeroOffers.length > 0 && (
-            <Card title="0% offers">
+            <Card id="zero-offers" title="0% offers">
               <ZeroOffers offers={plan.zeroOffers} />
             </Card>
           )}
@@ -156,190 +154,7 @@ async function PlanContent({ searchParams }: { searchParams: PageProps<"/">["sea
   );
 }
 
-type Progress = Awaited<ReturnType<typeof loadSetupProgress>>;
-
-/** Page-level alerts, most urgent first: money short now (red), 0% ending soon (amber), then setup and accuracy notes (blue). */
-function Alerts({
-  plan,
-  progress,
-  closed,
-  cardAlerts,
-  budgetAlerts,
-}: {
-  plan: Plan & { rothOutlook: RothOutlook | null };
-  progress: Progress;
-  closed: { id: number; name: string; on: string }[];
-  cardAlerts: Alert[];
-  budgetAlerts: Standing["budgetAlerts"];
-}) {
-  const roth = plan.rothOutlook;
-  const b = plan.beforeNextPay;
-  const noSpending = plan.spending.source === "limits" || plan.spending.source === "none";
-  const showSetup = !progress.complete && progress.nextStep;
-  const toAdd = progress.stillToAdd.length;
-  // Missing amounts the plan leaves out of Must pay: worth more than an accuracy note.
-  const mustPayNotes = plan.notes.filter(isMustPayNote);
-  const notes = plan.notes.filter((n) => !isMustPayNote(n));
-  const notInMustPay = progress.stillToAdd.filter((f) => (f.kind === "loan" && f.field === "payment") || (f.kind === "recurring" && f.field === "amount"));
-  if (!(b.until && b.shortCents > 0) && plan.flags.length === 0 && !roth && !showSetup && !toAdd && plan.notes.length === 0 && !noSpending && closed.length === 0 && cardAlerts.length === 0 && budgetAlerts.length === 0) return null;
-  return (
-    <section data-attention aria-labelledby="attention" className="rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900 xl:col-start-2 xl:row-start-1">
-      <h2 id="attention" className="border-b border-slate-200 px-5 py-3 text-lg font-semibold dark:border-slate-800">
-        Needs attention
-      </h2>
-      <div className="divide-y divide-slate-100 dark:divide-slate-800">
-        {b.until && b.shortCents > 0 && (
-          <Notice tone="urgent" role="alert">
-            <span className="font-semibold">Checking has {formatMoney(b.checkingCents)} but {formatMoney(b.knownCents)} is due.</span> Move {formatMoney(b.shortCents)} from savings, or pay the minimum on a card for now.
-          </Notice>
-        )}
-        {plan.flags.length > 0 && (
-          <Notice tone="warn" role="status">
-            <p className="font-semibold">0% ending soon</p>
-            {plan.flags.map((f) => (
-              <p key={f}>{f}</p>
-            ))}
-          </Notice>
-        )}
-        {roth && (
-          <Notice tone={roth.shortCents > 0 ? "warn" : "good"} role="status">
-            <span className="font-semibold">
-              {roth.taxYear} Roth IRA: {formatMoney(roth.contributedCents)} of {formatMoney(roth.limitCents)} so far.
-            </span>{" "}
-            {roth.shortCents > 0
-              ? `Following this plan adds ${formatMoney(roth.plannedCents)} by ${formatDate(roth.deadline)}: ${formatMoney(roth.shortCents)} short. Cover the rest from savings or extra pay.`
-              : `On track: this plan fills it on ${formatDate(roth.fullBy)}, before the ${formatDate(roth.deadline)} deadline.`}{" "}
-            <Link className="underline" href="/retirement">
-              Update what you&apos;ve put in
-            </Link>
-          </Notice>
-        )}
-        {cardAlerts.map((a, i) => (
-          <Notice key={`${a.kind}-${a.refId ?? i}`} tone={ALERT_TONE[a.severity]} role="status">
-            {a.message}
-            {a.activation && (
-              <span className="mt-2 flex flex-wrap items-center gap-2">
-                {a.activation.url ? (
-                  <a href={a.activation.url} target="_blank" rel="noopener noreferrer" className="font-medium underline">
-                    Activate on the card&apos;s site ↗
-                  </a>
-                ) : (
-                  <Link href="/cards#rotating" className="font-medium underline">
-                    How to activate
-                  </Link>
-                )}
-                <ActivationToggle creditCardId={a.activation.creditCardId} startsOn={a.activation.startsOn} activated={false} label={a.activation.label} />
-              </span>
-            )}
-          </Notice>
-        ))}
-        {budgetAlerts.length > 0 && (
-          <Notice
-            tone={budgetAlerts.some((b) => b.over) ? "urgent" : "warn"}
-            role="status"
-            action={
-              <Link className="underline" href="/expenses?tab=limits">
-                Spending limits
-              </Link>
-            }
-          >
-            {budgetAlerts.map((b) => (
-              <p key={b.category}>
-                {categoryLabel(b.category)}: {formatMoney(b.spentCents)} of {formatMoney(b.limitCents)} ({Math.round(b.ratio * 100)}%{b.over ? ", over" : ""})
-              </p>
-            ))}
-          </Notice>
-        )}
-        {mustPayNotes.length > 0 && (
-          <Notice
-            tone="warn"
-            role="status"
-            action={
-              <ButtonLink size="sm" variant="secondary" href={notInMustPay.length === 1 ? notInMustPay[0].href : "/setup?step=review"}>
-                {notInMustPay.length === 1 ? "Add it" : "Add them"}
-              </ButtonLink>
-            }
-          >
-            <p className="font-semibold">Not in Must pay yet</p>
-            {mustPayNotes.map((n) => (
-              <p key={n}>{n}</p>
-            ))}
-          </Notice>
-        )}
-        {closed.length > 0 && (
-          <Notice
-            role="status"
-            action={
-              <div className="flex flex-wrap items-center gap-3">
-                <Link className="underline" href="/import">
-                  Import spending
-                </Link>
-                <ButtonLink size="sm" href="/balances?edit=1">
-                  Update balances
-                </ButtonLink>
-              </div>
-            }
-          >
-            <p className="font-semibold">New card statement{closed.length === 1 ? "" : "s"} to enter</p>
-            {closed.map((c) => (
-              <p key={c.id}>
-                {c.name} closed {formatDate(c.on)}.
-              </p>
-            ))}
-          </Notice>
-        )}
-        {showSetup && (
-          <Notice
-            action={
-              <ButtonLink size="sm" href={`/setup?step=${progress.nextStep}`}>
-                Continue setup
-              </ButtonLink>
-            }
-          >
-            <span className="font-semibold">
-              Finish setup ({progress.doneCount}/{progress.totalCount})
-            </span>
-            . The more you add, the more accurate this plan is.
-            {toAdd > 0 && ` Plus ${toAdd} detail${toAdd === 1 ? "" : "s"} still to add.`}
-          </Notice>
-        )}
-        {!showSetup && toAdd > 0 && (
-          <Notice
-            action={
-              <ButtonLink size="sm" variant="secondary" href="/setup?step=review">
-                See what&apos;s left
-              </ButtonLink>
-            }
-          >
-            <span className="font-semibold">
-              {toAdd} detail{toAdd === 1 ? "" : "s"} still to add
-            </span>
-            , left for later in setup.
-          </Notice>
-        )}
-        {noSpending && (
-          <Notice>
-            Everyday spending is $0 until you log some or set a figure. <Link className="underline" href="/expenses">Add spending</Link> or <Link className="underline" href="/plan-settings">set your own figure</Link>.
-          </Notice>
-        )}
-        {notes.length > 0 && (
-          <Notice>
-            <p className="font-semibold">To make this plan more accurate</p>
-            {notes.map((n) => (
-              <p key={n}>{n}</p>
-            ))}
-          </Notice>
-        )}
-      </div>
-    </section>
-  );
-}
-
 type Standing = Awaited<ReturnType<typeof loadDashboard>>;
-
-/** Card reminders the plan already shows as due payments or 0% heads-ups: not repeated here. */
-const PLAN_COVERS = new Set<Alert["kind"]>(["payment_due", "statement_due", "intro_apr_ending", "subscription_charge"]);
-const ALERT_TONE = { critical: "urgent", warning: "warn", info: "note" } as const;
 
 /** Net worth, debt and credit use: the slower-moving numbers, below the plan. */
 function WhereYouStand({ d, housing }: { d: Standing; housing: Awaited<ReturnType<typeof loadHousing>> }) {
@@ -356,7 +171,7 @@ function WhereYouStand({ d, housing }: { d: Standing; housing: Awaited<ReturnTyp
     <Card title="Where you stand">
       <dl className="grid gap-x-8 gap-y-4 sm:grid-cols-3">
         {stat("Net worth", formatMoney(d.netWorth.netWorthCents), `${formatMoney(d.netWorth.assetsCents)} in assets`)}
-        {stat("Total debt", formatMoney(d.netWorth.liabilitiesCents), `${d.cards.length} card${d.cards.length === 1 ? "" : "s"} · ${loans} loan${loans === 1 ? "" : "s"}`)}
+        {stat("Total debt", formatMoney(d.netWorth.liabilitiesCents), `${d.cards.length} card${d.cards.length === 1 ? "" : "s"}, including ones you pay in full · ${loans} loan${loans === 1 ? "" : "s"}`)}
         {stat("Credit used", `${Math.round(d.utilization.overall * 100)}%`, `${formatMoney(d.utilization.totalBalanceCents)} of ${formatMoney(d.utilization.totalLimitCents)}; under 30% helps your score`)}
       </dl>
       {(housing || d.thisQuarter.length > 0) && (
@@ -372,7 +187,12 @@ function WhereYouStand({ d, housing }: { d: Standing; housing: Awaited<ReturnTyp
           )}
           {d.thisQuarter.map((q) => (
             <p key={q.cardName}>
-              5% this season on {q.cardName}: {q.categories.join(", ")}{" "}
+              5% this quarter on {q.cardName}: {q.categories.join(", ")}{" "}
+              {q.capCents != null && q.usedCents != null && (
+                <span className={q.usedCents >= q.capCents ? "text-amber-800 dark:text-amber-300" : undefined}>
+                  · {formatMoney(Math.min(q.usedCents, q.capCents))} of {formatMoney(q.capCents)} used{q.usedCents >= q.capCents && q.resetsOn ? `, so it earns the base rate until ${formatDate(q.resetsOn)}` : ""}{" "}
+                </span>
+              )}
               {q.activated ? (
                 <span className="text-green-800 dark:text-green-300">· activated</span>
               ) : (
@@ -385,21 +205,6 @@ function WhereYouStand({ d, housing }: { d: Standing; housing: Awaited<ReturnTyp
         </div>
       )}
     </Card>
-  );
-}
-
-const NOTICE_MARK = { urgent: "bg-rose-600", warn: "bg-amber-400", good: "bg-blue-500", note: "bg-slate-300 dark:bg-slate-600" };
-
-/** One row under "Needs attention": a mark showing how urgent it is, the message, and its button. */
-function Notice({ tone = "note", role, action, children }: { tone?: keyof typeof NOTICE_MARK; role?: "alert" | "status"; action?: ReactNode; children: ReactNode }) {
-  return (
-    <div role={role} className={cx("flex flex-wrap items-center justify-between gap-3 px-5 py-3 text-sm", tone === "urgent" && "bg-rose-50 text-rose-900 dark:bg-rose-950 dark:text-rose-200")}>
-      <div className="flex min-w-0 flex-1 basis-72 gap-3">
-        <span aria-hidden className={cx("mt-1.5 h-2.5 w-2.5 shrink-0 rounded-[2px]", NOTICE_MARK[tone])} />
-        <div className="min-w-0">{children}</div>
-      </div>
-      {action}
-    </div>
   );
 }
 
@@ -441,6 +246,12 @@ function whenDue(date: string, now: string) {
   return `due in ${days} days, ${formatDate(date, { year: false })}`;
 }
 
+/** The same for something you choose to pay that day, rather than owe. */
+function payWhen(date: string, now: string) {
+  const days = daysBetween(now, date);
+  return days <= 0 ? "today" : days === 1 ? "tomorrow" : `by ${formatDate(date, { year: false })}`;
+}
+
 /** The page's lead: the next unpaid payment(s) by date, so the first thing read is the first thing to do. */
 function NextUp({ dues, now }: { dues: PlanDue[]; now: string }) {
   const open = dues.filter((d) => !isPaidDue(d)).sort((a, b) => a.date.localeCompare(b.date));
@@ -451,17 +262,25 @@ function NextUp({ dues, now }: { dues: PlanDue[]; now: string }) {
   const names = group.length === 1 ? group[0].name : group.length === 2 ? `${group[0].name} and ${group[1].name}` : `${group[0].name} and ${group.length - 1} more`;
   const known = group.every((d) => d.amountCents != null);
   const total = group.reduce((sum, d) => sum + (d.amountCents ?? 0), 0);
+  // A 0% payoff is the plan's advice: only the card's minimum is actually due that day.
+  const payoffs = group.filter((d) => d.payoff);
+  const onlyPayoff = group.length === 1 && payoffs.length === 1;
   return (
     <section aria-labelledby="next-up" className="mb-6 grid max-w-3xl gap-1">
       <h2 id="next-up" className="text-2xl font-semibold text-balance sm:text-3xl">
-        <span className="text-slate-600 dark:text-slate-400">Next:</span> {names}
+        <span className="text-slate-600 dark:text-slate-400">Next:</span> {onlyPayoff ? `pay off ${names}` : names}
         {known && (
           <>
             , <span className="figure tabular-nums">{formatMoney(total)}</span>
           </>
         )}
-        , {whenDue(date, now)}
+        , {onlyPayoff ? payWhen(date, now) : whenDue(date, now)}
       </h2>
+      {payoffs.map((d) => (
+        <p key={d.name} className="text-base text-slate-700 dark:text-slate-300">
+          {payoffWhy(d)}
+        </p>
+      ))}
       {later.length > 0 && (
         <p className="text-sm text-slate-600 dark:text-slate-400">
           Then {later.length} more by {formatDate(later[later.length - 1].date, { year: false })}. All listed below.
@@ -477,13 +296,21 @@ function BeforeNextPay({ plan, payFrom }: { plan: Plan; payFrom: PayFrom }) {
   const hasSomething = b.dues.length > 0 || b.moveToSavingsCents > 0;
   return (
     <Card title={`Now – ${formatDate(addDays(b.until, -1), { year: false })}: paid from checking`}>
+      {b.shortCents > 0 && (
+        <p role="alert" className="mb-3 rounded-lg border border-rose-300 bg-rose-50 px-3 py-2 text-sm text-rose-900 dark:border-rose-800 dark:bg-rose-950 dark:text-rose-200">
+          <span className="font-semibold">
+            Checking has {formatMoney(b.checkingCents)} but {formatMoney(b.knownCents)} is due.
+          </span>{" "}
+          Move {formatMoney(b.shortCents)} from savings, or pay the minimum on a card for now.
+        </p>
+      )}
       <DuesList dues={b.dues} empty="Nothing with a due date in this stretch." payFrom={payFrom} />
       {b.moveToSavingsCents > 0 && (
         <p className="mt-3 rounded-lg bg-green-50 px-3 py-2 text-sm text-green-900 dark:bg-green-950 dark:text-green-200">
           Checking has more than you need. Move <strong>{formatMoney(b.moveToSavingsCents)}</strong> to savings. That still leaves your {formatMoney(plan.cushion.targetCents)} cushion and what&apos;s due above.
         </p>
       )}
-      {hasSomething && b.shortCents === 0 && <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">Paid from what&apos;s in checking now ({formatMoney(b.checkingCents)}).</p>}
+      {hasSomething && b.shortCents === 0 && <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">Checking has {formatMoney(b.checkingCents)} now, so about {formatMoney(b.checkingCents - b.knownCents - b.moveToSavingsCents)} is left after {b.moveToSavingsCents > 0 ? "this and the move" : "this"}.</p>}
     </Card>
   );
 }

@@ -4,6 +4,7 @@ import { PageSkeleton } from "@/components/page-skeleton";
 import { requireProfile } from "@/server/profile-context";
 import { loadOverview } from "@/services/overview";
 import { loadSkippedCommonBills } from "@/services/plan";
+import { loadPlan } from "@/services/plan";
 import { loadSetupProgress, SETUP_STEPS, type DataStepId, type SetupStepId } from "@/services/setup-progress";
 import { skipStepAction } from "./actions";
 import { HousingStep } from "./housing-step";
@@ -47,7 +48,7 @@ async function SetupContent({ searchParams }: { searchParams: PageProps<"/setup"
   const edit = typeof sp.edit === "string" ? sp.edit : undefined;
   // A field to put the cursor in when the edit form opens (from a "missing information" label).
   const field = typeof sp.field === "string" && /^[a-zA-Z]+$/.test(sp.field) ? sp.field : undefined;
-  const { db } = await requireProfile();
+  const { db, profile } = await requireProfile();
   const o = await loadOverview(db);
   const progress = await loadSetupProgress(db, o);
 
@@ -59,6 +60,9 @@ async function SetupContent({ searchParams }: { searchParams: PageProps<"/setup"
   const isReview = step === "review";
   const isSkipped = progress.skipped.includes(step as DataStepId);
   const hasItems = !isReview && progress.counts[step as DataStepId] > 0;
+
+  // The plan's 0% advice, so the cards here say what the Dashboard says.
+  const offers = step === "cards" ? (await loadPlan(db, "paycheck", { birthYear: profile.birthYear })).zeroOffers : [];
 
   // First visit: what setup covers, then Start.
   if (progress.doneCount === 0 && rawStep == null) return <Welcome />;
@@ -75,7 +79,7 @@ async function SetupContent({ searchParams }: { searchParams: PageProps<"/setup"
       <div className="grid min-w-0 gap-6">
         <div>
           <p className="text-sm font-medium text-slate-600 dark:text-slate-400">
-            Step {idx + 1} of {SETUP_STEPS.length}
+            {isReview ? "Last check" : `Step ${idx + 1} of ${progress.totalCount}`}
           </p>
           <h2 className="text-xl font-semibold tracking-tight">{current.title}</h2>
           <p className="mt-1 max-w-3xl text-base text-slate-600 dark:text-slate-400">{STEP_INFO[step].intro}</p>
@@ -97,7 +101,7 @@ async function SetupContent({ searchParams }: { searchParams: PageProps<"/setup"
         {step === "accounts" && <AccountsStep o={o} progress={progress} edit={edit} add={wizard} />}
         {step === "income" && <IncomeStep o={o} progress={progress} edit={edit} add={wizard} />}
         {step === "housing" && (wizard ?? <HousingStep o={o} />)}
-        {step === "cards" && <CardsStep o={o} progress={progress} edit={edit} field={field} add={wizard} />}
+        {step === "cards" && <CardsStep o={o} progress={progress} edit={edit} field={field} add={wizard} offers={offers} />}
         {step === "loans" && <LoansStep o={o} progress={progress} edit={edit} add={wizard} />}
         {step === "retirement" && <RetirementStep o={o} progress={progress} edit={edit} add={wizard} />}
         {step === "recurring" && <RecurringStep o={o} progress={progress} edit={edit} add={wizard} skippedBills={await loadSkippedCommonBills(db)} />}
