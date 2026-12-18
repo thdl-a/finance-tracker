@@ -8,6 +8,7 @@ import { ActionForm } from "@/components/action-form";
 import { Button, ButtonLink, cx, Empty, Input } from "@/components/ui";
 import { FOCUS_RING } from "@/components/button-styles";
 import { accountGroups, brandMark, updatedAgo } from "@/core/accounts-view";
+import { officialNameUnder } from "@/core/card-names";
 import { addMonths, formatDate, today } from "@/core/dates";
 import { formatMoney, formatPct } from "@/core/money";
 import { statementDueDate } from "@/core/statements";
@@ -112,6 +113,7 @@ function Row({ account: a, card, loan, ago }: { account: Account; card?: CardRow
             {a.name}
             {card && !a.name.includes(card.last4) && <span className="text-slate-500 dark:text-slate-400"> ••{card.last4}</span>}
           </span>
+          {card && officialNameUnder(card) && <span className="block text-sm text-slate-600 [overflow-wrap:anywhere] dark:text-slate-400">{officialNameUnder(card)}</span>}
           <span className="flex items-center gap-2 text-sm text-slate-500 dark:text-slate-400">
             {TYPE_LABEL[a.type] ?? a.type}
             {used != null && <Usage used={used} />}

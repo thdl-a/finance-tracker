@@ -22,6 +22,7 @@ import { incomeValues } from "@/server/setup-form-values";
 import { cardFactsFrom, dueSortKey, nextPayment } from "@/core/card-panel";
 import { Button } from "@/components/ui";
 import { missingCommonBills } from "@/core/bills";
+import { officialNameUnder, productLabel } from "@/core/card-names";
 import { formatDate, today } from "@/core/dates";
 import { formatMoney, formatPct } from "@/core/money";
 import type { Overview } from "@/services/overview";
@@ -320,7 +321,7 @@ export function AccountsStep({ o, edit, add, progress }: StepProps) {
 
 function CardForm({ card, o, focusField }: { card?: Overview["cards"][number]; o: Overview; focusField?: string }) {
   const editing = !!card;
-  const productOptions = [["", "Not in the list / other"] as const, ...o.products.map((p) => [String(p.id), `${p.issuer} — ${p.name}`] as const)];
+  const productOptions = [["", "Not in the list / other"] as const, ...o.products.map((p) => [String(p.id), productLabel(p)] as const)];
   // The account name is the nickname, or the card's name when there isn't one.
   const nickname = card && card.account.name !== card.product?.name && card.account.name !== "Credit card" ? card.account.name : "";
   const hasStatement = Boolean(card && (card.statementBalanceCents != null || card.statementDay || card.statementFeesCents || card.autopay || card.payStrategySetting !== "auto" || card.extraPaymentCents));
@@ -495,6 +496,7 @@ export function CardsStep({ o, edit, field, add, progress, offers = [] }: StepPr
                 key={c.id}
                 id={anchorId(c.id)}
                 name={name}
+                official={officialNameUnder(c)}
                 issuer={c.product?.issuer ?? c.account.institution}
                 network={c.product?.network}
                 facts={{ ...factsOf(c), limitSkipped: progress?.skippedFields.some((f) => f.kind === "card" && f.id === c.id && f.field === "limit") }}

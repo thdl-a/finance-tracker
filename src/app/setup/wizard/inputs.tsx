@@ -5,6 +5,7 @@
  * `names` lists every form field the input submits (a pay strategy also sends "Every month"), so the
  * save knows which values this screen owns, including an unticked box.
  */
+import { productLabel } from "@/core/card-names";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { ChipField } from "@/components/chip-field";
@@ -148,7 +149,7 @@ export function wizardInput<K extends FieldKind>(kind: K, f: SetupField<K>, v: F
 
     // ---------------------------------------------------------------- cards
     case "card.cardProductId":
-      return select("Card", [["", "Not in the list / other"], ...o.products.map((p) => [String(p.id), `${p.issuer} — ${p.name}`] as const)], "Pick it to see its rewards");
+      return select("Card", [["", "Not in the list / other"], ...o.products.map((p) => [String(p.id), productLabel(p)] as const)], "Pick it to see its rewards");
     case "card.nickname":
       return text("Nickname", { placeholder: "e.g. Groceries card" });
     case "card.last4":

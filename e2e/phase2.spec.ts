@@ -32,13 +32,16 @@ test("bills page: add a bill in one form, edit it, pause it and resume it", asyn
   await page.goto("/");
   await page.getByRole("link", { name: "Bills", exact: true }).first().click();
   await expect(page).toHaveURL(/\/bills$/);
+  await page.getByRole("link", { name: "Add bill" }).click();
   const add = page.locator("#add-bill");
   await add.getByLabel("Name", { exact: true }).fill("Spotify");
   await add.getByRole("textbox", { name: /^Amount/ }).fill("11.99");
   await add.getByRole("button", { name: "Add bill" }).click();
-  // Type and category come from the name.
-  const row = page.getByRole("listitem").filter({ has: page.getByRole("link", { name: "Edit Spotify" }) });
-  await expect(row).toContainText("Subscription · $11.99 monthly");
+  // One line per bill; type and category come from the name and show when it's opened.
+  const row = page.getByRole("listitem").filter({ hasText: "Spotify" });
+  await expect(row).toContainText("$11.99");
+  await row.locator("summary").click();
+  await expect(row).toContainText("Subscription");
 
   await row.getByRole("link", { name: "Edit Spotify" }).click();
   await expect(page).toHaveURL(/\/bills\?edit=\d+/);
@@ -46,19 +49,28 @@ test("bills page: add a bill in one form, edit it, pause it and resume it", asyn
   await page.getByRole("textbox", { name: /^Amount/ }).fill("12.99");
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect(page).toHaveURL(/\/bills$/);
-  await expect(row).toContainText("$12.99 monthly");
+  await expect(row).toContainText("$12.99");
+
+  // Grouped by type, the choice stays through an edit.
+  await page.getByRole("link", { name: "By type" }).click();
+  await expect(page).toHaveURL(/group=type/);
+  await expect(page.getByRole("region", { name: "Streaming" })).toContainText("Spotify");
 
   // Pause and Delete live inside Edit, away from the everyday buttons.
+  await page.goto("/bills");
+  await row.locator("summary").click();
   await expect(row.getByRole("button", { name: "Pause Spotify" })).toHaveCount(0);
   await row.getByRole("link", { name: "Edit Spotify" }).click();
   await page.getByRole("button", { name: "Pause Spotify" }).click();
   await expect(page.getByRole("button", { name: "Resume Spotify" })).toBeVisible();
   await page.goto("/bills");
-  const paused = page.getByRole("listitem").filter({ has: page.getByRole("button", { name: "Resume Spotify" }) });
-  await expect(paused).toContainText("Paused");
-  await expect(paused).toContainText("not in your plan until you resume it");
+  const paused = page.getByRole("region", { name: "Paused" });
+  await expect(paused).toContainText("Spotify");
+  await expect(paused).toContainText("Not in your plan until you resume");
+  await paused.locator("summary").filter({ hasText: "Spotify" }).click();
   await paused.getByRole("button", { name: "Resume Spotify" }).click();
-  await expect(row).toContainText("Subscription · $12.99 monthly");
+  await expect(page.getByRole("region", { name: "Paused" })).toHaveCount(0);
+  await expect(row).toContainText("$12.99");
 });
 
 test("set a category budget and see progress on Spending", async ({ page }) => {

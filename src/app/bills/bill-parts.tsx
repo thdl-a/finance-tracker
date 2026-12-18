@@ -7,7 +7,7 @@ import { FREQUENCY_OPTIONS, MoneyField, SelectField, TextField } from "@/compone
 import { Button, ButtonLink, Disclosure } from "@/components/ui";
 import { nextChargeDate } from "@/core/bills";
 import { CATEGORIES } from "@/core/categories";
-import { advance, formatDate, today, type Frequency } from "@/core/dates";
+import { addDays, formatDate, rollForward, today, type Frequency } from "@/core/dates";
 import { paidToward } from "@/core/statements";
 import { MarkPaid, type PayFrom } from "@/components/mark-paid";
 import type { Overview } from "@/services/overview";
@@ -21,7 +21,7 @@ const year = () => new Date().getFullYear();
 const withEdit = (base: string, id: number) => `${base}${base.includes("?") ? "&" : "?"}edit=${id}#${anchorId(id)}`;
 
 /** The next charge, and what's been marked paid toward it (bills paid from the bank). */
-function nextCharge(r: Bill, o: Overview) {
+export function nextCharge(r: Bill, o: Overview) {
   const dueDay = o.cards.find((c) => c.accountId === r.paidWithAccountId)?.dueDay;
   const next = nextChargeDate(r, dueDay, today());
   return { next, paidCents: next ? paidToward(r.payments, next) : 0 };
@@ -31,7 +31,7 @@ function nextCharge(r: Bill, o: Overview) {
 export function nextLabel(r: Bill, o: Overview) {
   const { next, paidCents } = nextCharge(r, o);
   if (!next) return "";
-  if (paidCents > 0 && r.amountCents != null && paidCents >= r.amountCents) return ` · paid ✓ for ${formatDate(next)} · next ${formatDate(advance(next, r.frequency as Frequency))}`;
+  if (paidCents > 0 && r.amountCents != null && paidCents >= r.amountCents) return ` · paid ✓ for ${formatDate(next)} · next ${formatDate(rollForward(r.nextChargeOn ?? next, r.frequency as Frequency, addDays(next, 1)))}`;
   return r.nextChargeOn ? ` · next ${formatDate(next)}` : ` · next ${formatDate(next)} (card due date)`;
 }
 
@@ -93,7 +93,7 @@ export function BillForm({ item, o, base }: { item?: Bill; o: Overview; base: st
   );
 }
 
-function PauseButton({ bill }: { bill: Bill }) {
+export function PauseButton({ bill }: { bill: Bill }) {
   return (
     <form action={pauseBillAction}>
       <input type="hidden" name="id" value={bill.id} />
